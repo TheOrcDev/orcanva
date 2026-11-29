@@ -30,6 +30,7 @@ describe("recent colours", () => {
       "#00ff00",
     ]);
     expect(addRecentColor(["#00ff00"], "not a colour")).toEqual(["#00ff00"]);
+    expect(addRecentColor(["#00ff00"], "#00000000")).toEqual(["#00ff00"]);
   });
 
   it("keeps only the newest few", () => {

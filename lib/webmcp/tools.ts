@@ -371,7 +371,7 @@ export const editorTools = (deps: EditorToolDeps): ModelContextTool[] => {
 
     defineTool(store, {
       description:
-        "Add text, shapes (rect, ellipse, line, arrow), graphics (icons/emoji/stickers) and images (from a URL) on top of a page, in the order given, as one undo step. Switches to that page and selects what it added.",
+        "Add text, shapes (rect, ellipse, line, arrow with fill/stroke), graphics (icons/emoji/stickers) and images (from a URL) on top of a page, in the order given, as one undo step. Switches to that page and selects what it added.",
       edits: true,
       input: {
         elements: z.array(elementSpec).min(1).max(50),

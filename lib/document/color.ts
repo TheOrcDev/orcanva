@@ -39,6 +39,22 @@ export const normalizeHex = (color: string): string | null => {
   return rgba ? formatHex(rgba) : null;
 };
 
+const NONE_NAMES = new Set(["none", "transparent"]);
+
+// No paint: unset, a CSS none/transparent, or a hex with alpha 0. A box
+// stores null for this; older rows may still have a see-through hex.
+export const isNonePaint = (color: string | null | undefined): boolean => {
+  if (color === null || color === undefined) {
+    return true;
+  }
+  const trimmed = color.trim().toLowerCase();
+  if (NONE_NAMES.has(trimmed)) {
+    return true;
+  }
+  const rgba = parseHex(trimmed);
+  return rgba !== null && rgba[3] === 0;
+};
+
 // The colour `amount` (0–1) of the way from one to the other
 export const mixRgba = (from: Rgba, to: Rgba, amount: number): Rgba => [
   from[0] + (to[0] - from[0]) * amount,

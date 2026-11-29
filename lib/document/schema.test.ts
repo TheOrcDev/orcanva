@@ -147,6 +147,23 @@ describe("design document schema", () => {
     ).toThrow();
   });
 
+  it("lets a box have no fill and rejects an empty colour", () => {
+    const rect = { ...createBoxElement("rect", PAGE), fill: null };
+    expect(elementSchema.parse(rect)).toEqual(rect);
+    expect(
+      elementSchema.parse(createBoxElement("ellipse", PAGE))
+    ).toMatchObject({ fill: "#ff3b30", type: "ellipse" });
+    expect(() =>
+      elementSchema.parse({ ...createBoxElement("rect", PAGE), fill: "" })
+    ).toThrow();
+    expect(() =>
+      elementSchema.parse({
+        ...createBoxElement("rect", PAGE),
+        stroke: "",
+      })
+    ).toThrow();
+  });
+
   it("rejects unknown element types (migrateDocument leaves them out)", () => {
     const document = {
       ...createDocument(PAGE),

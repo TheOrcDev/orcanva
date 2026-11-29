@@ -120,7 +120,10 @@ export const boxSpec = z.object({
   ...placement,
   advanced,
   cornerRadius: z.number().min(0).optional(),
-  fill: color.optional(),
+  fill: color
+    .nullable()
+    .optional()
+    .describe("Fill colour. Omit for the default red; null for no fill"),
   height: z.number().positive().optional(),
   name: z.string().max(120).optional(),
   stroke: color.optional(),
@@ -415,7 +418,7 @@ export const buildBox = (spec: BoxSpec, page: Size): DesignElement => {
       ...base,
       ...common(spec),
       cornerRadius: spec.cornerRadius ?? 0,
-      fill: spec.fill ?? base.fill,
+      fill: spec.fill === undefined ? base.fill : spec.fill,
       stroke: spec.stroke ?? base.stroke,
       strokeWidth: spec.strokeWidth ?? (spec.stroke ? 4 : 0),
       ...size,

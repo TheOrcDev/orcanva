@@ -139,6 +139,21 @@ describe("shapes, lines, graphics and images", () => {
     );
     expect(image).toMatchObject({ assetId: ASSET.id, height: 200, width: 400 });
   });
+
+  it("paints a box and can leave it with no fill", () => {
+    const filled = buildBox(
+      { fill: "#00ff00", stroke: "#000000", strokeWidth: 6, type: "rect" },
+      PAGE
+    );
+    expect(filled).toMatchObject({
+      fill: "#00ff00",
+      stroke: "#000000",
+      strokeWidth: 6,
+      type: "rect",
+    });
+    const hollow = buildBox({ fill: null, type: "ellipse" }, PAGE);
+    expect(hollow).toMatchObject({ fill: null, type: "ellipse" });
+  });
 });
 
 describe("patchElement", () => {
@@ -148,6 +163,7 @@ describe("patchElement", () => {
       fill: "#123456",
       id: box.id,
     });
+    expect(patchElement(box, { fill: null })).toMatchObject({ fill: null });
     expect(() => patchElement(box, { type: "ellipse" })).toThrow(/type/u);
     expect(() => patchElement(box, { opacity: 5 })).toThrow();
     expect(() => patchElement(box, { fontSize: 5 })).toThrow(/Unknown field/u);

@@ -109,6 +109,11 @@ describe("documentColors", () => {
     ]);
   });
 
+  it("leaves out a box with no fill", () => {
+    const hollow = { ...createBoxElement("rect", PAGE), fill: null };
+    expect(documentColors(page([hollow]))).toEqual(["#ffffff"]);
+  });
+
   it("leaves out colours that don't show", () => {
     const hidden = text({
       effect: {

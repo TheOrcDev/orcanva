@@ -36,6 +36,8 @@ export const createId = (): string =>
   typeof crypto.randomUUID === "function" ? crypto.randomUUID() : randomUuid();
 
 export const DEFAULT_BACKGROUND_COLOR = "#ffffff";
+export const DEFAULT_BOX_FILL = "#ff3b30";
+export const DEFAULT_SHAPE_STROKE = "#111111";
 
 export const createDocument = (size: Size): DesignDocument => ({
   background: { color: DEFAULT_BACKGROUND_COLOR, type: "solid" },
@@ -252,9 +254,9 @@ export const createBoxElement = (
   const fields = {
     ...baseFields(type === "rect" ? "Rectangle" : "Ellipse"),
     cornerRadius: 0,
-    fill: "#ff3b30",
+    fill: DEFAULT_BOX_FILL,
     height: size.height,
-    stroke: "#111111",
+    stroke: DEFAULT_SHAPE_STROKE,
     strokeWidth: 0,
     width: size.width,
     x: origin.x,
@@ -299,7 +301,7 @@ export const createLinearElement = (
   const fields = {
     ...baseFields(type === "line" ? "Line" : "Arrow"),
     points: [0, 0, length, 0] as [number, number, number, number],
-    stroke: "#111111",
+    stroke: DEFAULT_SHAPE_STROKE,
     strokeWidth: Math.max(2, Math.round(page.height * 0.012)),
     x: (page.width - length) / 2,
     y: page.height / 2,

@@ -126,6 +126,15 @@ describe("editor WebMCP tools", () => {
     expect(elements()).toHaveLength(0);
   });
 
+  it("adds a shape with no fill", async () => {
+    const { call, elements } = setup();
+    const result = await call("add_elements", {
+      elements: [{ fill: null, type: "ellipse" }],
+    });
+    expect(result.error).toBeUndefined();
+    expect(elements()[0]).toMatchObject({ fill: null, type: "ellipse" });
+  });
+
   it("accepts arguments as a JSON string", async () => {
     const { call, elements } = setup();
     await call(

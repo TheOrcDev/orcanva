@@ -18,6 +18,7 @@ import {
 } from "@/components/editor/panels/arrange-actions";
 import { IconAction } from "@/components/editor/panels/icon-action";
 import { PanelSection } from "@/components/editor/panels/panel-section";
+import { ShapePaintProperties } from "@/components/editor/panels/shape-paint-properties";
 import { TransactionSlider } from "@/components/editor/panels/transaction-slider";
 import { Button } from "@/components/ui/button";
 import { useAlign } from "@/hooks/use-align";
@@ -176,6 +177,10 @@ export const SelectionProperties = ({
           ))}
         </div>
       </PanelSection>
+
+      <ShapePaintProperties
+        elements={elements.filter((element) => !element.locked)}
+      />
 
       <PanelSection title="Layer">
         <TransactionSlider

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { normalizeHex } from "@/lib/document/color";
+import { isNonePaint, normalizeHex } from "@/lib/document/color";
 
 // Colours this browser picked lately, newest first, for the colour
 // picker's "Recent" row. Per browser, not per account.
@@ -15,7 +15,7 @@ export const addRecentColor = (
   color: string
 ): string[] => {
   const normal = normalizeHex(color);
-  if (!normal) {
+  if (!normal || isNonePaint(normal)) {
     return [...colors];
   }
   return [normal, ...colors.filter((item) => item !== normal)].slice(

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   formatHex,
+  isNonePaint,
   mixRgba,
   normalizeHex,
   parseHex,
@@ -28,6 +29,18 @@ describe("hex colours", () => {
     expect(normalizeHex("#FF8800FF")).toBe("#ff8800");
     expect(normalizeHex("#ff880080")).toBe("#ff880080");
     expect(normalizeHex("orange")).toBeNull();
+  });
+
+  it("treats unset, named none and zero-alpha as no paint", () => {
+    expect(isNonePaint(null)).toBe(true);
+    expect(isNonePaint(undefined)).toBe(true);
+    expect(isNonePaint("none")).toBe(true);
+    expect(isNonePaint("Transparent")).toBe(true);
+    expect(isNonePaint("#00000000")).toBe(true);
+    expect(isNonePaint("#fff0")).toBe(true);
+    expect(isNonePaint("#ff3b30")).toBe(false);
+    expect(isNonePaint("#ff3b3080")).toBe(false);
+    expect(isNonePaint("red")).toBe(false);
   });
 
   it("mixes channel by channel", () => {

@@ -259,7 +259,8 @@ export const textElementSchema = z.object({
 const boxShapeFields = {
   ...baseElement,
   cornerRadius: z.number().min(0),
-  fill: color,
+  // null = no fill (a hole); a colour string paints the interior
+  fill: color.nullable(),
   height: length,
   stroke: color,
   strokeWidth: z.number().min(0).max(500),
