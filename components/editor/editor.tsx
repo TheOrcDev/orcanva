@@ -11,9 +11,14 @@ import { EditorSidebar } from "@/components/editor/editor-sidebar";
 import {
   EditorStoreProvider,
   useEditor,
+  useEditorStoreApi,
 } from "@/components/editor/editor-store-context";
 import { ExportPopover } from "@/components/editor/export-popover";
 import { VersionPreview } from "@/components/editor/history/version-preview";
+import {
+  MobileTabBar,
+  MobileToolPanel,
+} from "@/components/editor/mobile-tools";
 import { OutdatedDialog } from "@/components/editor/outdated-dialog";
 import { PageStrip } from "@/components/editor/page-strip";
 import { PropertiesPanel } from "@/components/editor/panels/properties-panel";
@@ -26,6 +31,7 @@ import { useClipboard } from "@/hooks/use-clipboard";
 import { useEditorShortcuts } from "@/hooks/use-editor-shortcuts";
 import { useFileDrop } from "@/hooks/use-file-drop";
 import { useLimitNotice } from "@/hooks/use-limit-notice";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useNewerElementsNotice } from "@/hooks/use-newer-elements-notice";
 import { useOutbox } from "@/hooks/use-outbox";
 import { usePresence } from "@/hooks/use-presence";
@@ -46,6 +52,13 @@ const EditorShell = ({
   const accessLost = useEditor((state) => state.accessLost);
   const outdated = useEditor((state) => state.outdated);
   const previewing = useEditor((state) => state.previewVersionId !== null);
+  const isMobile = useIsMobile();
+  // Phones: the tool whose panel is open under the page, if any. A link to
+  // a comment opens the comments, as the sidebar does on a desktop.
+  const store = useEditorStoreApi();
+  const [mobileTool, setMobileTool] = useState<string | null>(() =>
+    store.getState().openThreadId === null ? null : "comments"
+  );
   const { flush: flushSave, setAwaitSync } = useOutbox(live !== null);
   // Nothing to stream or show others once the design is gone for us
   const connected = live !== null && !accessLost;
@@ -78,10 +91,11 @@ const EditorShell = ({
       <YouTubePreviewProvider>
         <EditorToolbar
           flush={flush}
+          compact={isMobile}
           actions={
             <>
-              <YouTubePreviewDialog />
-              <ExportPopover />
+              <YouTubePreviewDialog showTrigger={!isMobile} />
+              <ExportPopover compact={isMobile} />
             </>
           }
         />
@@ -89,12 +103,23 @@ const EditorShell = ({
           {/* Stays mounted under a version preview, so live edits, the
               gallery preview and downloads keep working */}
           <div className="flex min-h-0 min-w-0 flex-1" inert={previewing}>
-            <EditorSidebar />
+            {isMobile ? null : <EditorSidebar />}
             <div className="flex min-w-0 flex-1 flex-col">
               <WorkspaceStage />
-              <PageStrip />
+              {/* On a phone an open panel takes the pages' place */}
+              {isMobile && mobileTool ? (
+                <MobileToolPanel
+                  open={mobileTool}
+                  onClose={() => setMobileTool(null)}
+                />
+              ) : (
+                <PageStrip />
+              )}
+              {isMobile ? (
+                <MobileTabBar open={mobileTool} onOpenChange={setMobileTool} />
+              ) : null}
             </div>
-            <PropertiesPanel />
+            {isMobile ? null : <PropertiesPanel />}
           </div>
           <VersionPreview />
         </div>

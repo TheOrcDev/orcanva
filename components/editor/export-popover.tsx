@@ -201,7 +201,8 @@ const downloadPages = async ({
   downloadBlob(zipBlob(files), `${name}-${pixels}.zip`);
 };
 
-export const ExportPopover = () => {
+// Compact (phones): the button is just its icon
+export const ExportPopover = ({ compact = false }: { compact?: boolean }) => {
   const id = useId();
   const store = useEditorStoreApi();
   const pageNodeRef = usePageNodeRef();
@@ -260,9 +261,11 @@ export const ExportPopover = () => {
 
   return (
     <Popover>
-      <PopoverTrigger render={<Button />}>
+      <PopoverTrigger
+        render={<Button size={compact ? "icon-lg" : "default"} />}
+      >
         <RiDownload2Line data-icon="inline-start" />
-        Download
+        {compact ? <span className="sr-only">Download</span> : "Download"}
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80">
         <PopoverHeader>

@@ -9,7 +9,12 @@ import {
   collectSnapTargets,
   isFreeMove,
 } from "@/components/editor/canvas/snap-targets";
+import {
+  TOUCH_ANCHOR_SIZE,
+  widenAnchorHit,
+} from "@/components/editor/canvas/touch-handles";
 import { useEditorStoreApi } from "@/components/editor/editor-store-context";
+import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { isInsidePopup, isTypingTarget } from "@/hooks/use-editor-shortcuts";
 import type { Point, Rect as Box, Size } from "@/lib/document/geometry";
 import { MIN_CANVAS_SIZE } from "@/lib/document/schema";
@@ -74,6 +79,7 @@ export const PageCropOverlay = ({
   zoom: number;
 }) => {
   const store = useEditorStoreApi();
+  const coarse = useCoarsePointer();
   const pageNodeRef = usePageNodeRef();
   const groupRef = useRef<Konva.Group>(null);
   // What the box snaps to, measured when a gesture starts
@@ -286,7 +292,8 @@ export const PageCropOverlay = ({
         name={TOOL_UI_NAME}
         anchorCornerRadius={3}
         anchorFill="#ffffff"
-        anchorSize={10}
+        anchorSize={coarse ? TOUCH_ANCHOR_SIZE : 10}
+        anchorStyleFunc={coarse ? widenAnchorHit : undefined}
         anchorStroke={ACCENT}
         borderStroke={ACCENT}
         anchorDragBoundFunc={snapAnchor}

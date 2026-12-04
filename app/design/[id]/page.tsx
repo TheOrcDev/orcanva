@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { z } from "zod";
@@ -20,6 +20,15 @@ import {
   isDesignSharedWith,
 } from "@/lib/db/queries/designs";
 import { getLiveConfig } from "@/lib/realtime/server";
+
+// The editor zooms the page itself (pinch on the canvas): on a phone the
+// browser mustn't zoom the whole editor too, as Safari does when a small
+// input takes focus
+export const viewport: Viewport = {
+  initialScale: 1,
+  maximumScale: 1,
+  width: "device-width",
+};
 
 const commentId = z.uuid();
 

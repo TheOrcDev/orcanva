@@ -7,7 +7,9 @@ import { SelectionProperties } from "@/components/editor/panels/selection-proper
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { selectDocument } from "@/lib/editor/store";
 
-const SelectedProperties = () => {
+// The selection's properties, or the page's when nothing is selected (also
+// the Edit sheet on phones)
+export const SelectedProperties = () => {
   const selectedIds = useEditor((state) => state.selectedIds);
   const elements = useEditor((state) => selectDocument(state).elements);
   const selected = elements.filter((element) =>

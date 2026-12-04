@@ -95,7 +95,12 @@ const WhileEditingFields = () => {
 // thumbnails. Modal: the design can't be edited while it's open, but
 // collaborators' edits still show. The details stay in this browser, and
 // the title is kept per design.
-export const YouTubePreviewDialog = () => {
+// Without its button (phones), the toolbar's menu opens it
+export const YouTubePreviewDialog = ({
+  showTrigger = true,
+}: {
+  showTrigger?: boolean;
+}) => {
   const store = useEditorStoreApi();
   const {
     channelPlaceholder,
@@ -134,10 +139,12 @@ export const YouTubePreviewDialog = () => {
         setDialogOpen(next);
       }}
     >
-      <DialogTrigger render={<Button variant="outline" />}>
-        <RiEyeLine data-icon="inline-start" />
-        Preview
-      </DialogTrigger>
+      {showTrigger ? (
+        <DialogTrigger render={<Button variant="outline" />}>
+          <RiEyeLine data-icon="inline-start" />
+          Preview
+        </DialogTrigger>
+      ) : null}
       <DialogContent className="flex max-h-[90svh] max-w-[95vw] flex-col sm:max-w-[min(1200px,95vw)]">
         <DialogHeader>
           <DialogTitle>Preview</DialogTitle>

@@ -10,6 +10,7 @@ import {
   isFreeMove,
 } from "@/components/editor/canvas/snap-targets";
 import { useEditorStoreApi } from "@/components/editor/editor-store-context";
+import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import type { Point, Rect } from "@/lib/document/geometry";
 import type { LinearElement } from "@/lib/document/schema";
 import { updateElement } from "@/lib/editor/document-ops";
@@ -17,6 +18,9 @@ import { SNAP_DISTANCE_PX, snapPoint } from "@/lib/editor/snapping";
 import { selectDocument } from "@/lib/editor/store";
 
 const HANDLE_RADIUS = 7;
+// Under a finger: drawn bigger, and pressable about 40px across
+const TOUCH_HANDLE_RADIUS = 10;
+const TOUCH_HANDLE_HIT = 20;
 const ACCENT = "#2563eb";
 
 // Endpoint handles for lines/arrows (a Transformer would distort them).
@@ -30,6 +34,8 @@ export const LineHandles = ({
   zoom: number;
 }) => {
   const store = useEditorStoreApi();
+  const coarse = useCoarsePointer();
+  const radius = coarse ? TOUCH_HANDLE_RADIUS : HANDLE_RADIUS;
   const pageNodeRef = usePageNodeRef();
   const targetsRef = useRef<Rect[] | null>(null);
   const [x1, y1, x2, y2] = element.points;
@@ -96,7 +102,8 @@ export const LineHandles = ({
           key={handle.index}
           x={handle.x}
           y={handle.y}
-          radius={HANDLE_RADIUS / zoom}
+          radius={radius / zoom}
+          hitStrokeWidth={coarse ? TOUCH_HANDLE_HIT / zoom : "auto"}
           fill="#ffffff"
           stroke={ACCENT}
           strokeWidth={2 / zoom}

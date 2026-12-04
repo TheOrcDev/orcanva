@@ -11,10 +11,15 @@ import {
 } from "react-konva";
 
 import {
+  TOUCH_ANCHOR_SIZE,
+  widenAnchorHit,
+} from "@/components/editor/canvas/touch-handles";
+import {
   useEditor,
   useEditorStoreApi,
 } from "@/components/editor/editor-store-context";
 import { useAssetImage } from "@/hooks/use-asset-image";
+import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { useFilteredImage } from "@/hooks/use-filtered-image";
 import {
   containRect,
@@ -69,6 +74,7 @@ export const CropOverlay = ({
   zoom: number;
 }) => {
   const store = useEditorStoreApi();
+  const coarse = useCoarsePointer();
   const frameRef = useRef<Konva.Rect>(null);
   const photoRef = useRef<Konva.Group>(null);
   const photoImageRef = useRef<Konva.Image>(null);
@@ -234,7 +240,8 @@ export const CropOverlay = ({
         name={TOOL_UI_NAME}
         anchorCornerRadius={3}
         anchorFill="#ffffff"
-        anchorSize={10}
+        anchorSize={coarse ? TOUCH_ANCHOR_SIZE : 10}
+        anchorStyleFunc={coarse ? widenAnchorHit : undefined}
         anchorStroke={ACCENT}
         borderStroke={ACCENT}
         // A frame keeps its size: only the photo moves inside it

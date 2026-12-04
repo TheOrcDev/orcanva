@@ -401,8 +401,13 @@ const VersionList = ({ history }: { history: VersionHistory }) => {
 
 // The clock button in the toolbar and the sheet it opens: the design's
 // versions, newest first, and a way to name the current one. Only for the
-// owner and people it's shared with (canManageHistory).
-export const HistorySheet = () => {
+// owner and people it's shared with (canManageHistory). Without the button
+// (phones), the toolbar's menu opens it through the store.
+export const HistorySheet = ({
+  showTrigger = true,
+}: {
+  showTrigger?: boolean;
+}) => {
   const store = useEditorStoreApi();
   const role = useEditor((state) => state.role);
   const open = useEditor((state) => state.historyOpen);
@@ -423,24 +428,26 @@ export const HistorySheet = () => {
         store.getState().setHistoryOpen(next);
       }}
     >
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <SheetTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Version history"
-                />
-              }
-            />
-          }
-        >
-          <RiHistoryLine />
-        </TooltipTrigger>
-        <TooltipContent>Version history</TooltipContent>
-      </Tooltip>
+      {showTrigger ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <SheetTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Version history"
+                  />
+                }
+              />
+            }
+          >
+            <RiHistoryLine />
+          </TooltipTrigger>
+          <TooltipContent>Version history</TooltipContent>
+        </Tooltip>
+      ) : null}
       <SheetContent>
         <SheetHeader>
           <SheetTitle>Version history</SheetTitle>

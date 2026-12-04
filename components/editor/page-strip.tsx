@@ -42,6 +42,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { usePageThumbnails } from "@/hooks/use-page-thumbnails";
 import type { PageView } from "@/lib/collab/changeset";
 import { peerPageId } from "@/lib/collab/presence";
@@ -112,6 +113,8 @@ const PageTile = ({
   peers: readonly Peer[];
 }) => {
   const store = useEditorStoreApi();
+  // Bigger menu buttons for a finger
+  const isMobile = useIsMobile();
   const { isDragging, listeners, setNodeRef, transform } = useSortable({
     id: page.id,
   });
@@ -188,7 +191,7 @@ const PageTile = ({
             render={
               <Button
                 variant="ghost"
-                size="icon-xs"
+                size={isMobile ? "icon-sm" : "icon-xs"}
                 aria-label={`Actions for page ${index + 1}`}
               />
             }
@@ -247,6 +250,7 @@ export const PageStrip = () => {
   const activePageId = useEditor((state) => state.activePageId);
   const peers = useEditor((state) => state.peers);
   const urls = usePageThumbnails(pages, TILE);
+  const isMobile = useIsMobile();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } })
   );
@@ -300,15 +304,17 @@ export const PageStrip = () => {
           </ol>
         </SortableContext>
       </DndContext>
+      {/* Just its icon on a phone, where the pages need the room */}
       <Button
         variant="outline"
-        size="sm"
+        size={isMobile ? "icon-lg" : "sm"}
         className="shrink-0"
+        aria-label={isMobile ? "Add page" : undefined}
         disabled={pages.length >= MAX_PAGES}
         onClick={() => store.getState().addPage()}
       >
         <RiAddLine data-icon="inline-start" />
-        Add page
+        {isMobile ? null : "Add page"}
       </Button>
       <output
         aria-label={`Page ${activeIndex + 1} of ${pages.length}`}
