@@ -1,0 +1,110 @@
+"use client";
+
+import { RiArrowDownSLine, RiEqualizerLine } from "@remixicon/react";
+
+import { TABS } from "@/components/editor/editor-sidebar";
+import type { SidebarTab } from "@/components/editor/editor-sidebar";
+import { useEditor } from "@/components/editor/editor-store-context";
+import { SelectedProperties } from "@/components/editor/panels/properties-panel";
+import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+
+export const EDIT_TAB = "edit";
+
+// The properties panel, which has the right-hand column on a desktop
+const EDIT: SidebarTab = {
+  icon: RiEqualizerLine,
+  label: "Edit",
+  panel: <SelectedProperties />,
+  value: EDIT_TAB,
+};
+
+const MOBILE_TABS = [EDIT, ...TABS];
+
+// The open tool's panel, docked above the tab bar so the page stays in
+// view (and can be tapped and dragged) while it's used. The workspace above
+// shrinks to make room, and refits the page if it was fitted.
+export const MobileToolPanel = ({
+  open,
+  onClose,
+}: {
+  open: string;
+  onClose: () => void;
+}) => {
+  const hasSelection = useEditor((state) => state.selectedIds.length > 0);
+  const tab = MOBILE_TABS.find((item) => item.value === open);
+  if (!tab) {
+    return null;
+  }
+  const title = tab === EDIT && !hasSelection ? "Page" : tab.label;
+
+  return (
+    <section
+      aria-label={title}
+      className="bg-background flex h-[45svh] shrink-0 flex-col border-t"
+    >
+      <header className="flex h-12 shrink-0 items-center justify-between border-b pr-1 pl-4">
+        <h2 className="font-heading text-sm font-medium">{title}</h2>
+        <Button
+          variant="ghost"
+          size="icon-lg"
+          aria-label={`Close ${title}`}
+          onClick={onClose}
+        >
+          <RiArrowDownSLine />
+        </Button>
+      </header>
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="flex flex-col gap-6 p-4">{tab.panel}</div>
+      </ScrollArea>
+    </section>
+  );
+};
+
+// Phones: the sidebar's tabs (and the properties panel, as Edit) along the
+// bottom. A tab opens its panel above the bar; tapping it again closes it.
+// Scrolls sideways when the tabs don't fit.
+export const MobileTabBar = ({
+  open,
+  onOpenChange,
+}: {
+  open: string | null;
+  onOpenChange: (open: string | null) => void;
+}) => {
+  const hasSelection = useEditor((state) => state.selectedIds.length > 0);
+
+  return (
+    <nav
+      aria-label="Tools"
+      className="bg-background flex shrink-0 overflow-x-auto border-t p-1"
+    >
+      <ToggleGroup
+        aria-label="Tools"
+        spacing={0.5}
+        className="w-full"
+        value={open ? [open] : []}
+        onValueChange={(value) => {
+          const [next = null] = value;
+          onOpenChange(next);
+        }}
+      >
+        {MOBILE_TABS.map((tab) => {
+          const label = tab === EDIT && !hasSelection ? "Page" : tab.label;
+          return (
+            <ToggleGroupItem
+              key={tab.value}
+              value={tab.value}
+              aria-label={label}
+              className="relative h-14 min-w-15 flex-1 flex-col"
+            >
+              <tab.icon />
+              <span className="text-xs">{label}</span>
+              {tab.badge}
+            </ToggleGroupItem>
+          );
+        })}
+      </ToggleGroup>
+    </nav>
+  );
+};

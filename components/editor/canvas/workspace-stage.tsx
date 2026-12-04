@@ -50,8 +50,10 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { useElementDrag } from "@/hooks/use-element-drag";
 import { useEraseMode } from "@/hooks/use-erase-mode";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { usePeersHere } from "@/hooks/use-peers-here";
 import { useSelectionBox } from "@/hooks/use-selection-box";
+import { useTouchViewport } from "@/hooks/use-touch-viewport";
 import { useUpload } from "@/hooks/use-upload";
 import { anchorFor, pinPoint } from "@/lib/comments/anchor";
 import { refitFrameCrop } from "@/lib/document/crop";
@@ -97,10 +99,19 @@ import type {
   ImageJob,
   TableCellTarget,
 } from "@/lib/editor/store";
+import { pagePointAt, panToPin } from "@/lib/editor/viewport";
 import { graphicEntrySchema } from "@/lib/graphics/entry";
 import type { GraphicEntry } from "@/lib/graphics/entry";
 
 const PINCH_ZOOM_SPEED = 0.01;
+
+// Room around the page when it's fitted to the workspace (screen pixels):
+// less on a phone, where every pixel of the page counts
+const FIT_PADDING = 48;
+const MOBILE_FIT_PADDING = 16;
+
+const clampZoom = (zoom: number) =>
+  Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 
 // How close to the workspace's edge a comment pin may be and still count as
 // in view (screen pixels)
@@ -290,6 +301,7 @@ export const WorkspaceStage = () => {
   const [viewport, setViewport] = useState({ height: 0, width: 0 });
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const upload = useUpload();
+  const isMobile = useIsMobile();
 
   const document = useEditor(selectDocument);
   const zoom = useEditor((state) => state.zoom);
@@ -332,8 +344,14 @@ export const WorkspaceStage = () => {
     }
     store
       .getState()
-      .setFitZoom(fitZoom({ height: pageHeight, width: pageWidth }, viewport));
-  }, [store, zoomMode, viewport, pageWidth, pageHeight]);
+      .setFitZoom(
+        fitZoom(
+          { height: pageHeight, width: pageWidth },
+          viewport,
+          isMobile ? MOBILE_FIT_PADDING : FIT_PADDING
+        )
+      );
+  }, [store, zoomMode, viewport, pageWidth, pageHeight, isMobile]);
 
   // Selecting something else (e.g. in Layers) ends typing
   useEffect(() => {
@@ -379,6 +397,42 @@ export const WorkspaceStage = () => {
   const { boundDrag, endDrag, moveDrag, recordPress, startDrag } =
     useElementDrag();
   const { box: selectionBox, startBox } = useSelectionBox();
+
+  // Fingers move the view: two pinch, one drags empty canvas
+  const { startPan } = useTouchViewport(containerRef, {
+    // Whatever a finger was moving or resizing stays where it is
+    cancelCanvasGestures: () => {
+      const stage = pageNodeRef.current?.getStage();
+      if (!stage) {
+        return;
+      }
+      for (const node of stage.find((found: Konva.Node) =>
+        found.isDragging()
+      )) {
+        node.stopDrag();
+      }
+      for (const transformer of stage.find<Konva.Transformer>("Transformer")) {
+        transformer.stopTransform();
+      }
+    },
+    pin: (pagePoint, screenPoint, nextZoom) => {
+      const clamped = clampZoom(nextZoom);
+      setPan(
+        panToPin(
+          pagePoint,
+          screenPoint,
+          clamped,
+          { height: pageHeight, width: pageWidth },
+          viewport
+        )
+      );
+      store.getState().setZoom(clamped);
+    },
+    // A tap on empty canvas clears the selection (a press would, but a
+    // finger pressing there may be about to pan)
+    tap: () => store.getState().clearSelection(),
+    view: () => ({ origin, zoom }),
+  });
 
   // Pressing an element picks its whole group; Shift toggles that in or out.
   // Pressing something already selected keeps the selection, so it can be
@@ -489,6 +543,12 @@ export const WorkspaceStage = () => {
     if (!(stage && onEmpty)) {
       return;
     }
+    // A finger on empty canvas pans it, and clears the selection if it
+    // lifts without moving
+    if ("touches" in event.evt) {
+      startPan(event.evt, origin, zoom);
+      return;
+    }
     const additive = event.evt.shiftKey;
     if (!additive) {
       store.getState().clearSelection();
@@ -514,22 +574,16 @@ export const WorkspaceStage = () => {
     if (!pointer) {
       return;
     }
-    const nextZoom = Math.min(
-      MAX_ZOOM,
-      Math.max(MIN_ZOOM, zoom * Math.exp(-deltaY * PINCH_ZOOM_SPEED))
+    const nextZoom = clampZoom(zoom * Math.exp(-deltaY * PINCH_ZOOM_SPEED));
+    setPan(
+      panToPin(
+        pagePointAt(pointer, origin, zoom),
+        pointer,
+        nextZoom,
+        { height: pageHeight, width: pageWidth },
+        viewport
+      )
     );
-    const pagePoint = {
-      x: (pointer.x - origin.x) / zoom,
-      y: (pointer.y - origin.y) / zoom,
-    };
-    const centered = {
-      x: (viewport.width - pageWidth * nextZoom) / 2,
-      y: (viewport.height - pageHeight * nextZoom) / 2,
-    };
-    setPan({
-      x: pointer.x - pagePoint.x * nextZoom - centered.x,
-      y: pointer.y - pagePoint.y * nextZoom - centered.y,
-    });
     store.getState().setZoom(nextZoom);
   };
 
@@ -773,7 +827,7 @@ export const WorkspaceStage = () => {
   return (
     <div
       ref={containerRef}
-      className="bg-muted/60 relative min-h-0 min-w-0 flex-1 overflow-hidden"
+      className="bg-muted/60 relative min-h-0 min-w-0 flex-1 touch-none overflow-hidden"
       onDragOver={handleDragOver}
       onPointerMove={reportPointer}
       onPointerLeave={clearPointer}

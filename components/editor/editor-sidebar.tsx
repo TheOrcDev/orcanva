@@ -26,7 +26,7 @@ import { UploadsPanel } from "@/components/editor/panels/uploads-panel";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-interface SidebarTab {
+export interface SidebarTab {
   value: string;
   label: string;
   icon: RemixiconComponentType;
@@ -35,7 +35,8 @@ interface SidebarTab {
   badge?: ReactNode;
 }
 
-const TABS: SidebarTab[] = [
+// Phones show the same tabs along the bottom (mobile-tools.tsx)
+export const TABS: SidebarTab[] = [
   {
     icon: RiLayoutMasonryLine,
     label: "Templates",

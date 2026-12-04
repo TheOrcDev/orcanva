@@ -224,7 +224,8 @@ const SharePeople = ({
 
 // Owners share the design with people by email, choose whether anyone can
 // open it, and copy its link. Everyone else sees why they can open it.
-export const SharePopover = () => {
+// Compact (phones): the button and badges are just their icons.
+export const SharePopover = ({ compact = false }: { compact?: boolean }) => {
   const store = useEditorStoreApi();
   const role = useEditor((state) => state.role);
   const visibility = useEditor((state) => state.visibility);
@@ -234,11 +235,15 @@ export const SharePopover = () => {
   const [link, setLink] = useState("");
   const [people, setPeople] = useState<SharePerson[] | null>(null);
 
+  // The words on the button or badge, only for screen readers when compact
+  const shown = (text: string) =>
+    compact ? <span className="sr-only">{text}</span> : text;
+
   if (role === "member") {
     return (
       <Badge variant="secondary">
         <RiTeamLine />
-        Shared with you
+        {shown("Shared with you")}
       </Badge>
     );
   }
@@ -246,7 +251,7 @@ export const SharePopover = () => {
     return (
       <Badge variant="secondary">
         <RiGlobalLine />
-        Public
+        {shown("Public")}
       </Badge>
     );
   }
@@ -302,13 +307,17 @@ export const SharePopover = () => {
         }
       }}
     >
-      <PopoverTrigger render={<Button variant="outline" />}>
+      <PopoverTrigger
+        render={
+          <Button variant="outline" size={compact ? "icon-lg" : "default"} />
+        }
+      >
         {isPublic ? (
           <RiShareLine data-icon="inline-start" />
         ) : (
           <RiLockLine data-icon="inline-start" />
         )}
-        {isPublic ? "Public" : "Private"}
+        {shown(isPublic ? "Public" : "Private")}
       </PopoverTrigger>
       <PopoverContent align="end" className="w-96">
         <PopoverHeader>

@@ -53,7 +53,7 @@ export const CropToolbar = ({ element }: { element: PhotoElement }) => {
   };
 
   return (
-    <div className="bg-background absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 rounded-full border px-3 py-1.5 shadow-md">
+    <div className="bg-background absolute top-3 left-1/2 z-10 flex w-max max-w-full -translate-x-1/2 flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-3xl border px-3 py-1.5 shadow-md">
       <RiCropLine className="text-muted-foreground size-4" aria-hidden />
       <label htmlFor={zoomId} className="text-sm">
         Zoom

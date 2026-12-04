@@ -8,6 +8,7 @@ import {
   useEditor,
   useEditorStoreApi,
 } from "@/components/editor/editor-store-context";
+import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import type { TableElement } from "@/lib/document/schema";
 import { findElement, replaceElement } from "@/lib/editor/document-ops";
 import { selectTableCell } from "@/lib/editor/store";
@@ -26,6 +27,8 @@ import { canvasMeasurer } from "@/lib/text/canvas";
 const ACCENT = "#2563eb";
 // How wide the grab area along a line is, in screen pixels
 const GRAB_PX = 10;
+// Under a finger (a coarse pointer)
+const TOUCH_GRAB_PX = 24;
 
 interface EdgeProps {
   table: TableElement;
@@ -61,6 +64,7 @@ const minimumSizes = (table: TableElement, axis: TableAxis): number[] => {
 // (see dragTrackEdge); one drag is one undo step
 const TableEdge = ({ table, axis, index, at, zoom }: EdgeProps) => {
   const store = useEditorStoreApi();
+  const coarse = useCoarsePointer();
   const [active, setActive] = useState(false);
   // The table, where the line was and how small each track may get, as the
   // drag began
@@ -70,7 +74,7 @@ const TableEdge = ({ table, axis, index, at, zoom }: EdgeProps) => {
     min: number[];
   } | null>(null);
   const isColumn = axis === "columns";
-  const grab = GRAB_PX / zoom;
+  const grab = (coarse ? TOUCH_GRAB_PX : GRAB_PX) / zoom;
   const length = isColumn ? table.height : table.width;
 
   const handleDragStart = () => {

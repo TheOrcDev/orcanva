@@ -9,7 +9,13 @@ import {
   collectSnapTargets,
   isFreeMove,
 } from "@/components/editor/canvas/snap-targets";
+import {
+  TOUCH_ANCHOR_SIZE,
+  TOUCH_ROTATE_OFFSET,
+  widenAnchorHit,
+} from "@/components/editor/canvas/touch-handles";
 import { useEditorStoreApi } from "@/components/editor/editor-store-context";
+import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import type { Point, Rect } from "@/lib/document/geometry";
 import type { DesignElement, ImageElement } from "@/lib/document/schema";
 import { edgeOfAnchor, roomToEdge } from "@/lib/editor/bake";
@@ -157,6 +163,7 @@ export const SelectionTransformer = ({
   const transformerRef = useRef<Konva.Transformer>(null);
   const pageNodeRef = usePageNodeRef();
   const store = useEditorStoreApi();
+  const coarse = useCoarsePointer();
   // What the handles snap to, measured when a resize starts
   const targetsRef = useRef<Rect[] | null>(null);
   const [single] = elements.length === 1 ? elements : [];
@@ -282,7 +289,8 @@ export const SelectionTransformer = ({
       name={SELECTION_HANDLES_NAME}
       anchorCornerRadius={3}
       anchorFill="#ffffff"
-      anchorSize={9}
+      anchorSize={coarse ? TOUCH_ANCHOR_SIZE : 9}
+      anchorStyleFunc={coarse ? widenAnchorHit : undefined}
       anchorStroke={ACCENT}
       borderStroke={ACCENT}
       anchorDragBoundFunc={snapAnchor}
@@ -293,7 +301,7 @@ export const SelectionTransformer = ({
       padding={0}
       keepRatio={single ? keepsRatio(single) : true}
       resizeEnabled={!locked}
-      rotateAnchorOffset={24}
+      rotateAnchorOffset={coarse ? TOUCH_ROTATE_OFFSET : 24}
       rotateEnabled={!locked}
       rotationSnapTolerance={4}
       rotationSnaps={ROTATION_SNAPS}
