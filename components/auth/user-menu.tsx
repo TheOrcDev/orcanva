@@ -48,15 +48,18 @@ export const UserAvatar = ({
 );
 
 // "Sign in" for guests; the account, settings and sign-out for everyone else.
-// `large` sizes the avatar to a `lg` button; `signOutTo` is where signing out
-// lands (the studio by default)
+// `size="lg"` fits the trigger to a `lg` button, `glow` lights the avatar up
+// on hover, focus and open; `signOutTo` is where signing out lands (the
+// studio by default)
 export const UserMenu = ({
   viewer,
-  large = false,
+  size = "default",
+  glow = false,
   signOutTo,
 }: {
   viewer: UserMenuViewer | null;
-  large?: boolean;
+  size?: "default" | "lg";
+  glow?: boolean;
   signOutTo?: string;
 }) => {
   const pathname = usePathname();
@@ -77,12 +80,16 @@ export const UserMenu = ({
         render={
           <Button
             variant="ghost"
-            size={large ? "icon-lg" : "icon"}
+            size={size === "lg" ? "icon-lg" : "icon"}
             aria-label={`Account: ${viewer.name}`}
           />
         }
       >
-        <UserAvatar viewer={viewer} size={large ? "lg" : "sm"} glow={large} />
+        <UserAvatar
+          viewer={viewer}
+          size={size === "lg" ? "lg" : "sm"}
+          glow={glow}
+        />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuGroup>

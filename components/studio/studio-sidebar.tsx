@@ -32,7 +32,7 @@ export const StudioSidebar = ({
               Orcanva
             </span>
           </SidebarMenuButton>
-          <SidebarSeparator className="mx-auto mt-1 mb-4" />
+          <SidebarSeparator className="mt-1 mb-4" />
         </SidebarMenuItem>
         {/* Guests make public designs; private ones need an account */}
         <SidebarMenuItem>

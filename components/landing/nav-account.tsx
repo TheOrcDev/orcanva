@@ -8,6 +8,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { authClient } from "@/lib/auth/client";
 import { signInUrl } from "@/lib/auth/redirect";
 import { STUDIO_PATH } from "@/lib/routes";
+import { cn } from "@/lib/utils";
 
 // Read in the browser so the marketing pages stay static: "Sign in" for
 // guests, the account menu once a session turns up
@@ -20,7 +21,8 @@ export const NavAccount = () => {
   if (user) {
     return (
       <UserMenu
-        large
+        size="lg"
+        glow
         signOutTo={pathname}
         viewer={{
           email: user.email,
@@ -31,17 +33,16 @@ export const NavAccount = () => {
     );
   }
 
-  // Nothing while the session loads, so a signed-in visitor never sees
-  // "Sign in" flash before their avatar
-  if (isPending) {
-    return null;
-  }
-
+  // While the session loads, "Sign in" holds its space invisibly (hidden from
+  // the tab order and assistive tech too), so a signed-in visitor never sees
+  // it flash and a guest's nav doesn't shift when it appears
   return (
     <Link
       href={signInUrl(STUDIO_PATH)}
+      aria-hidden={isPending || undefined}
+      tabIndex={isPending ? -1 : undefined}
       className={buttonVariants({
-        className: "hidden sm:inline-flex",
+        className: cn("hidden sm:inline-flex", isPending && "invisible"),
         size: "lg",
         variant: "outline",
       })}
