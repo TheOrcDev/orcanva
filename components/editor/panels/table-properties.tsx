@@ -26,6 +26,7 @@ import {
   useEditorStoreApi,
 } from "@/components/editor/editor-store-context";
 import { ColorPicker } from "@/components/editor/panels/color-picker";
+import type { ColorPickerProps } from "@/components/editor/panels/color-picker";
 import { FontPicker } from "@/components/editor/panels/font-picker";
 import { IconAction } from "@/components/editor/panels/icon-action";
 import { NumberInput } from "@/components/editor/panels/number-input";
@@ -101,6 +102,15 @@ const BORDER_STYLES: { label: string; value: TableBorderStyle }[] = [
   { label: "Rows", value: "horizontal" },
   { label: "None", value: "none" },
 ];
+
+// A colour picker with its name shown above it: the table has several
+// side by side, which a section title alone wouldn't tell apart
+const ColorField = (props: ColorPickerProps) => (
+  <div className="flex min-w-0 flex-col gap-1">
+    <span className="text-muted-foreground text-xs">{props.label}</span>
+    <ColorPicker {...props} />
+  </div>
+);
 
 // Runs a table edit as one undo step (or as part of the open one)
 const useChangeTable = (id: string) => {
@@ -344,14 +354,14 @@ const CellSection = ({
           }
         />
       </div>
-      <ColorPicker
+      <ColorField
         label="Cell fill"
         value={style.fill}
         noneLabel="No fill"
         onChange={(fill) => patchCell({ fill })}
         onNone={() => patchCell({ fill: null })}
       />
-      <ColorPicker
+      <ColorField
         label="Cell text color"
         value={style.color}
         onChange={(color) => patchCell({ color })}
@@ -434,7 +444,7 @@ const TextSection = ({ table }: { table: TableElement }) => {
           value={table.fontSize}
           onCommit={(fontSize) => update({ fontSize })}
         />
-        <ColorPicker
+        <ColorField
           label="Text color"
           value={table.color}
           onChange={(color) => update({ color })}
@@ -512,14 +522,14 @@ const FillSection = ({ table }: { table: TableElement }) => {
       </Field>
       {table.header ? (
         <div className="grid grid-cols-2 gap-2">
-          <ColorPicker
+          <ColorField
             label="Header fill"
             value={table.headerFill}
             noneLabel="No fill"
             onChange={(headerFill) => update({ headerFill })}
             onNone={() => update({ headerFill: null })}
           />
-          <ColorPicker
+          <ColorField
             label="Header text"
             value={table.headerColor}
             onChange={(headerColor) => update({ headerColor })}
@@ -527,14 +537,14 @@ const FillSection = ({ table }: { table: TableElement }) => {
         </div>
       ) : null}
       <div className="grid grid-cols-2 gap-2">
-        <ColorPicker
+        <ColorField
           label="Cell fill"
           value={table.fill}
           noneLabel="No fill"
           onChange={(fill) => update({ fill })}
           onNone={() => update({ fill: null })}
         />
-        <ColorPicker
+        <ColorField
           label="Banded rows"
           value={table.stripeFill}
           noneLabel="No bands"
@@ -584,7 +594,7 @@ const LinesSection = ({ table }: { table: TableElement }) => {
       </ToggleGroup>
       {style === "none" ? null : (
         <>
-          <ColorPicker
+          <ColorField
             label="Line color"
             value={table.borderColor}
             onChange={(borderColor) => update({ borderColor })}

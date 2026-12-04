@@ -65,6 +65,11 @@ export const tableLayoutOf = (node: Konva.Node): TableLayout => {
   return layout;
 };
 
+// How far a cell's fill reaches under the next filled cell, in page px
+const FILL_OVERLAP = 1;
+
+const hasFill = (fill: string | null): boolean => !isNonePaint(fill);
+
 const isHidden = (cell: CellRef, hidden: CellRef | null) =>
   hidden !== null && hidden.row === cell.row && hidden.column === cell.column;
 
@@ -74,10 +79,24 @@ const drawTable = (context: Konva.Context, shape: Konva.Shape) => {
   const native = context._context;
   const layout = tableLayoutOf(shape);
 
+  // Each fill reaches a little under the filled cells after it (drawn
+  // later, on top), so no hairline of the page shows between them
+  const filled = new Set(
+    layout.cells
+      .filter((cell) => hasFill(cell.style.fill))
+      .map((cell) => `${cell.row}:${cell.column}`)
+  );
   for (const cell of layout.cells) {
-    if (!isNonePaint(cell.style.fill) && cell.style.fill) {
+    if (cell.style.fill && hasFill(cell.style.fill)) {
+      const right = filled.has(`${cell.row}:${cell.column + 1}`);
+      const below = filled.has(`${cell.row + 1}:${cell.column}`);
       native.fillStyle = cell.style.fill;
-      native.fillRect(cell.x, cell.y, cell.width, cell.height);
+      native.fillRect(
+        cell.x,
+        cell.y,
+        cell.width + (right ? FILL_OVERLAP : 0),
+        cell.height + (below ? FILL_OVERLAP : 0)
+      );
     }
   }
 

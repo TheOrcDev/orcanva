@@ -16,7 +16,7 @@ import { layoutTable } from "@/lib/table/layout";
 import {
   MIN_TABLE_TRACK,
   columnWidths,
-  moveTrackEdge,
+  dragTrackEdge,
   rowHeights,
   trackEdges,
 } from "@/lib/table/ops";
@@ -57,8 +57,8 @@ const minimumSizes = (table: TableElement, axis: TableAxis): number[] => {
   return layoutTable(table, canvasMeasurer, isFontReady).neededRows;
 };
 
-// A line between two columns (or rows) that drags to trade room between
-// them; one drag is one undo step
+// A line between two columns, or under a row, that drags to resize them
+// (see dragTrackEdge); one drag is one undo step
 const TableEdge = ({ table, axis, index, at, zoom }: EdgeProps) => {
   const store = useEditorStoreApi();
   const [active, setActive] = useState(false);
@@ -91,7 +91,7 @@ const TableEdge = ({ table, axis, index, at, zoom }: EdgeProps) => {
       return;
     }
     const delta = (isColumn ? node.x() : node.y()) + grab / 2 - start.at;
-    const next = moveTrackEdge(start.table, axis, index, delta, start.min);
+    const next = dragTrackEdge(start.table, axis, index, delta, start.min);
     store.getState().change((doc) => {
       const current = findElement(doc, table.id);
       return current?.type === "table" ? replaceElement(doc, next) : doc;
@@ -187,7 +187,8 @@ export const TableHandles = ({
           zoom={zoom}
         />
       ))}
-      {rowEdges.slice(1, -1).map((at, index) => (
+      {/* Under every row, the last one too, so it can be resized alone */}
+      {rowEdges.slice(1).map((at, index) => (
         <TableEdge
           // oxlint-disable-next-line react/no-array-index-key -- a line is its place between two rows
           key={`row-${index}`}

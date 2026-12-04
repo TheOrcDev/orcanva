@@ -26,6 +26,7 @@ import {
   cellAt,
   columnWidths,
   distributeTracks,
+  dragTrackEdge,
   fitRows,
   insertColumn,
   insertRow,
@@ -181,6 +182,17 @@ describe("table sizes", () => {
     // Each side keeps its minimum
     const limited = moveTrackEdge(table(), "rows", 1, -100, [0, 30, 0]);
     expect(rowHeights(limited)).toEqual([40, 30, 50]);
+  });
+
+  it("drags a line under a row to resize that row and the table", () => {
+    const next = dragTrackEdge(table(), "rows", 1, 25);
+    expect(rowHeights(next)).toEqual([40, 65, 40]);
+    expect(next.height).toBe(145);
+    // Not below what its text needs
+    const limited = dragTrackEdge(table(), "rows", 0, -30, [36, 0, 0]);
+    expect(rowHeights(limited)).toEqual([36, 40, 40]);
+    // Between columns it trades width
+    expect(dragTrackEdge(table(), "columns", 0, 30).width).toBe(300);
   });
 
   it("evens out columns and rows", () => {

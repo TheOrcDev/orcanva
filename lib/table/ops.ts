@@ -324,6 +324,33 @@ export const moveTrackEdge = (
     : { ...table, rows: sizes };
 };
 
+// What dragging the line after track `index` by `delta` does. Between
+// columns it trades width, so the table keeps its width. Under a row it
+// resizes that row and the table grows or shrinks with it: rows already
+// hug their text, so trading height with the next row would rarely have
+// room to move. Each keeps at least `min` (or MIN_TABLE_TRACK).
+export const dragTrackEdge = (
+  table: TableElement,
+  axis: TableAxis,
+  index: number,
+  delta: number,
+  min: readonly number[] = []
+): TableElement => {
+  if (axis === "columns") {
+    return moveTrackEdge(table, axis, index, delta, min);
+  }
+  const height = rowHeights(table)[index];
+  if (height === undefined) {
+    return table;
+  }
+  return setTrackSize(
+    table,
+    "rows",
+    index,
+    Math.max(min[index] ?? 0, height + delta)
+  );
+};
+
 // Every column (or row) the same size; the table keeps its size
 export const distributeTracks = (
   table: TableElement,
