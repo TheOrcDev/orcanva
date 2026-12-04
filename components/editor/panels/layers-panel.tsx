@@ -32,6 +32,7 @@ import {
   RiShapeLine,
   RiStackLine,
   RiSubtractLine,
+  RiTable2,
   RiText,
 } from "@remixicon/react";
 import type { RemixiconComponentType } from "@remixicon/react";
@@ -74,6 +75,7 @@ const TYPE_ICONS: Record<ElementType, RemixiconComponentType> = {
   image: RiImageLine,
   line: RiSubtractLine,
   rect: RiCheckboxBlankLine,
+  table: RiTable2,
   text: RiText,
 };
 

@@ -125,6 +125,14 @@ export type LimitKind = "pages" | "elements";
 export type ImageJob = "background" | "erase" | "upscale";
 
 // The signed-in person using the editor
+// A cell of a table, picked or being typed in
+export interface TableCellTarget {
+  id: string;
+  row: number;
+  column: number;
+  editing: boolean;
+}
+
 export interface EditorViewer {
   id: string;
   name: string;
@@ -213,6 +221,9 @@ export interface EditorState {
   // The characters selected in the text being edited, kept while the
   // panel has focus so its controls can style them
   textSelection: { start: number; end: number } | null;
+  // The table cell picked (for its own styles) or being typed in. Only
+  // counts while its table alone is selected (see selectTableCell).
+  tableCell: TableCellTarget | null;
   // The image being cropped (one undo step from start to finish). The
   // workspace finishes the crop if someone deletes the image meanwhile.
   cropTargetId: string | null;
@@ -331,6 +342,8 @@ export interface EditorActions {
   clearSelection: () => void;
   setEditingText: (id: string | null) => void;
   setTextSelection: (selection: { start: number; end: number } | null) => void;
+  // Picks a cell of a table (selecting the table alone), or none
+  setTableCell: (target: TableCellTarget | null) => void;
   startCrop: (id: string) => void;
   // Opens the magic eraser on an image (finishing a crop first), or closes it
   startErase: (id: string) => void;
@@ -595,6 +608,7 @@ const LEAVE_PAGE = {
   openThreadId: null,
   pointer: null,
   selectedIds: [],
+  tableCell: null,
   textSelection: null,
 } satisfies Partial<EditorState>;
 
@@ -907,7 +921,9 @@ export const createEditorStore = (init: EditorInit) => {
       }),
     clearSelection: () =>
       set((state) =>
-        state.selectedIds.length === 0 ? state : { selectedIds: [] }
+        state.selectedIds.length === 0 && state.tableCell === null
+          ? state
+          : { selectedIds: [], tableCell: null }
       ),
     clientId: createId(),
     commentEchoes: new Map(),
@@ -1207,7 +1223,15 @@ export const createEditorStore = (init: EditorInit) => {
         };
       }),
     saveStatus: "saved",
-    select: (ids) => set({ selectedIds: ids }),
+    // Selecting anything but a cell's table alone lets go of the cell
+    select: (ids) =>
+      set((state) => ({
+        selectedIds: ids,
+        ...(state.tableCell &&
+        !(ids.length === 1 && ids[0] === state.tableCell.id)
+          ? { tableCell: null }
+          : {}),
+      })),
     selectedIds: [],
     seq: 0,
     serverOffset: 0,
@@ -1321,6 +1345,12 @@ export const createEditorStore = (init: EditorInit) => {
         state.saveStatus === status ? state : { saveStatus: status }
       ),
     setServerOffset: (offset) => set({ serverOffset: offset }),
+    setTableCell: (target) =>
+      set(
+        target
+          ? { editingTextId: null, selectedIds: [target.id], tableCell: target }
+          : { tableCell: null }
+      ),
     setTextSelection: (selection) =>
       set((state) =>
         state.textSelection?.start === selection?.start &&
@@ -1380,6 +1410,7 @@ export const createEditorStore = (init: EditorInit) => {
     },
     storedPages: true,
     synced: syncedFrom(contentOf(opened), init.name),
+    tableCell: null,
     textSelection: null,
     undo: () =>
       set((state) => {
@@ -1437,3 +1468,24 @@ export const selectWholeDesign = (state: EditorStore): DesignDocument => ({
   ...state.doc.document,
   elements: state.pages.flatMap((page) => page.doc.document.elements),
 });
+
+// The picked table cell, while it still counts: its table is the one thing
+// selected, unlocked, and still has that cell
+export const selectTableCell = (state: EditorStore): TableCellTarget | null => {
+  const target = state.tableCell;
+  if (
+    !target ||
+    state.selectedIds.length !== 1 ||
+    state.selectedIds[0] !== target.id
+  ) {
+    return null;
+  }
+  const table = state.doc.document.elements.find(
+    (element) => element.id === target.id
+  );
+  return table?.type === "table" &&
+    !table.locked &&
+    table.cells[target.row]?.[target.column] !== undefined
+    ? target
+    : null;
+};

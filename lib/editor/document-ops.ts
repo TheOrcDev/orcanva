@@ -9,6 +9,7 @@ import type {
 import { regroupCopies } from "@/lib/editor/groups";
 import { cropGradient, isFullPage, wholeBox } from "@/lib/editor/page-crop";
 import { scalePhotoEffects } from "@/lib/photo-effects/geometry";
+import { scaleTableStyle } from "@/lib/table/ops";
 
 type DistributivePartial<T> = T extends unknown
   ? Partial<Omit<T, "id" | "type">>
@@ -288,6 +289,15 @@ const scaleElement = (
         ...position,
         points: [x1 * sx, y1 * sy, x2 * sx, y2 * sy],
         strokeWidth: element.strokeWidth * uniform,
+      };
+    }
+    case "table": {
+      return {
+        ...element,
+        ...position,
+        ...scaleTableStyle(element, uniform),
+        height: element.height * sy,
+        width: element.width * sx,
       };
     }
     case "graphic": {

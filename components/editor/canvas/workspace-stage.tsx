@@ -29,6 +29,9 @@ import { SelectionTransformer } from "@/components/editor/canvas/selection-trans
 import type { TransformedElement } from "@/components/editor/canvas/selection-transformer";
 import { selectionView } from "@/components/editor/canvas/selection-view";
 import { SnapGuides } from "@/components/editor/canvas/snap-guides";
+import { TableCellEditor } from "@/components/editor/canvas/table-cell-editor";
+import { TableHandles } from "@/components/editor/canvas/table-handles";
+import { TABLE_BODY_NAME } from "@/components/editor/canvas/table-node";
 import { TextEditOverlay } from "@/components/editor/canvas/text-edit-overlay";
 import { TEXT_BODY_NAME } from "@/components/editor/canvas/text-node";
 import { RemoteCursors } from "@/components/editor/collab/remote-cursors";
@@ -58,10 +61,11 @@ import {
 } from "@/lib/document/factories";
 import { fitZoom } from "@/lib/document/geometry";
 import type { Point } from "@/lib/document/geometry";
-import type { DesignElement } from "@/lib/document/schema";
+import type { DesignElement, TableElement } from "@/lib/document/schema";
 import {
   bakeBoxTransform,
   bakeLineTransform,
+  bakeTableTransform,
   bakeTextTransform,
 } from "@/lib/editor/bake";
 import type { NodeTransform } from "@/lib/editor/bake";
@@ -82,8 +86,17 @@ import {
 } from "@/lib/editor/node-names";
 import { ratioValue } from "@/lib/editor/page-crop";
 import { toggleUnit } from "@/lib/editor/selection";
-import { MAX_ZOOM, MIN_ZOOM, selectDocument } from "@/lib/editor/store";
-import type { ImageJob } from "@/lib/editor/store";
+import {
+  MAX_ZOOM,
+  MIN_ZOOM,
+  selectDocument,
+  selectTableCell,
+} from "@/lib/editor/store";
+import type {
+  EditorStoreApi,
+  ImageJob,
+  TableCellTarget,
+} from "@/lib/editor/store";
 import { graphicEntrySchema } from "@/lib/graphics/entry";
 import type { GraphicEntry } from "@/lib/graphics/entry";
 
@@ -118,6 +131,67 @@ const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
   event.preventDefault();
   event.dataTransfer.dropEffect = "copy";
 };
+
+// Side handles resized the table live (see resizeTableLive)
+const bakeTable = (
+  element: TableElement,
+  transform: NodeTransform,
+  node: Konva.Node
+): TableElement => {
+  const body = (node as Konva.Group).findOne(`.${TABLE_BODY_NAME}`);
+  return bakeTableTransform(element, transform, {
+    height: body?.height() ?? element.height,
+    width: body?.width() ?? element.width,
+  });
+};
+
+// A lone, unlocked table gets lines to resize its columns and rows by, and
+// its handles step aside while one of its cells is typed in
+const tableView = (
+  targets: DesignElement[],
+  cell: TableCellTarget | null
+): {
+  table: TableElement | undefined;
+  typingCell: TableCellTarget | null;
+  transformTargets: DesignElement[];
+} => {
+  const [only] = targets.length === 1 ? targets : [];
+  const table = only?.type === "table" && !only.locked ? only : undefined;
+  const typingCell =
+    table && cell?.id === table.id && cell.editing ? cell : null;
+  return { table, transformTargets: typingCell ? [] : targets, typingCell };
+};
+
+// Pressing the canvas ends typing in a table cell (pressing another cell
+// picks that one)
+const stopTypingInCell = (store: EditorStoreApi) => {
+  const typing = selectTableCell(store.getState());
+  if (typing?.editing) {
+    store.getState().setTableCell({ ...typing, editing: false });
+  }
+};
+
+// The text editor of the table cell being typed in, if any
+const CellEditorSlot = ({
+  table,
+  target,
+  origin,
+  zoom,
+}: {
+  table: TableElement | undefined;
+  target: TableCellTarget | null;
+  origin: Point;
+  zoom: number;
+}) =>
+  table && target ? (
+    <TableCellEditor
+      key={table.id}
+      table={table}
+      target={target}
+      origin={origin}
+      zoom={zoom}
+    />
+  ) : null;
 
 const bakeTransform = (
   element: DesignElement,
@@ -157,6 +231,9 @@ const bakeTransform = (
     case "line":
     case "arrow": {
       return bakeLineTransform(element, transform);
+    }
+    case "table": {
+      return bakeTable(element, transform, node);
     }
     default: {
       return element;
@@ -228,6 +305,7 @@ export const WorkspaceStage = () => {
   const pageCrop = useEditor((state) => state.pageCrop);
   const pageCropRatio = useEditor((state) => state.pageCropRatio);
   const commentMode = useEditor((state) => state.commentMode);
+  const tableCell = useEditor(selectTableCell);
 
   const { height: pageHeight, width: pageWidth } = document;
 
@@ -402,6 +480,7 @@ export const WorkspaceStage = () => {
     if (store.getState().editingTextId) {
       store.getState().setEditingText(null);
     }
+    stopTypingInCell(store);
     if (isToolUi(event.target)) {
       return;
     }
@@ -475,7 +554,7 @@ export const WorkspaceStage = () => {
     erasing,
     line: selectedLine,
     outlinedIds,
-    transformTargets,
+    transformTargets: selectionTargets,
   } = selectionView(
     document,
     selectedIds,
@@ -483,6 +562,11 @@ export const WorkspaceStage = () => {
     cropTargetId,
     eraseTargetId
   );
+  const {
+    table: selectedTable,
+    transformTargets,
+    typingCell,
+  } = tableView(selectionTargets, tableCell);
 
   // Where this session's pointer is on the page, for everyone else's view
   const reportPointer = (event: PointerEvent<HTMLDivElement>) => {
@@ -772,6 +856,11 @@ export const WorkspaceStage = () => {
                 <LineHandles element={selectedLine} zoom={zoom} />
               </Group>
             ) : null}
+            {selectedTable ? (
+              <Group x={origin.x} y={origin.y} scaleX={zoom} scaleY={zoom}>
+                <TableHandles table={selectedTable} zoom={zoom} />
+              </Group>
+            ) : null}
             {cropping ? (
               <Group x={origin.x} y={origin.y} scaleX={zoom} scaleY={zoom}>
                 <CropOverlay key={cropping.id} element={cropping} zoom={zoom} />
@@ -819,6 +908,12 @@ export const WorkspaceStage = () => {
           </Layer>
         </Stage>
       ) : null}
+      <CellEditorSlot
+        table={selectedTable}
+        target={typingCell}
+        origin={origin}
+        zoom={zoom}
+      />
       {editingText ? (
         <TextEditOverlay
           key={editingText.id}

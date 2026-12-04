@@ -7,9 +7,11 @@ import type {
   GraphicElement,
   LinearElement,
   PhotoElement,
+  TableElement,
   TextElement,
 } from "@/lib/document/schema";
 import { paintedIndexes } from "@/lib/graphics/paint";
+import { cellStyleOf } from "@/lib/table/layout";
 import { effectControls } from "@/lib/text/effects";
 
 // The colour picker's "In this design" row
@@ -44,6 +46,20 @@ const boxColors = (shape: BoxShapeElement): Colors => [
 ];
 
 const lineColors = (line: LinearElement): Colors => [line.stroke];
+
+// What every cell paints, once per cell that shows it
+const tableColors = (table: TableElement): Colors => {
+  const lines = table.borders !== "none" && table.borderWidth > 0;
+  return [
+    lines ? table.borderColor : null,
+    ...table.cells.flatMap((cells, row) =>
+      cells.flatMap((cell, column) => [
+        cellStyleOf(table, { column, row }).fill,
+        cell.text.trim() ? cellStyleOf(table, { column, row }).color : null,
+      ])
+    ),
+  ];
+};
 
 // An empty frame draws no effects; a zero-size outline or glow and a shadow
 // right behind the photo don't show
@@ -91,6 +107,9 @@ const elementColors = (element: DesignElement): Colors => {
     }
     case "graphic": {
       return graphicColors(element);
+    }
+    case "table": {
+      return tableColors(element);
     }
     default: {
       // Unreachable while every type is listed; a new one fails to compile

@@ -21,6 +21,7 @@ import { ImageProperties } from "@/components/editor/panels/image-properties";
 import { LineProperties } from "@/components/editor/panels/line-properties";
 import { NumberInput } from "@/components/editor/panels/number-input";
 import { PanelSection } from "@/components/editor/panels/panel-section";
+import { TableProperties } from "@/components/editor/panels/table-properties";
 import { TextEffectPicker } from "@/components/editor/panels/text-effect-picker";
 import { TextProperties } from "@/components/editor/panels/text-properties";
 import { TransactionSlider } from "@/components/editor/panels/transaction-slider";
@@ -42,6 +43,7 @@ const TYPE_LABELS: Record<DesignElement["type"], string> = {
   image: "Image",
   line: "Line",
   rect: "Rectangle",
+  table: "Table",
   text: "Text",
 };
 
@@ -64,7 +66,8 @@ const hasBox = (
   element.type === "frame" ||
   element.type === "rect" ||
   element.type === "ellipse" ||
-  element.type === "graphic";
+  element.type === "graphic" ||
+  element.type === "table";
 
 // A graphic keeps its shape when one side is typed in, as its corners do
 const sizePatch = (
@@ -153,6 +156,9 @@ const TypeProperties = ({ element }: { element: DesignElement }) => {
     }
     case "graphic": {
       return <GraphicProperties element={element} />;
+    }
+    case "table": {
+      return <TableProperties element={element} />;
     }
     case "text": {
       return (

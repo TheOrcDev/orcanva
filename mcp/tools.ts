@@ -11,6 +11,7 @@ import {
   buildGraphic,
   buildImage,
   buildLine,
+  buildTable,
   buildText,
   elementSpec,
   patchElement,
@@ -121,6 +122,9 @@ const buildElement = async (
     }
     case "image": {
       return buildImage(spec, await uploadImage(spec.source), page);
+    }
+    case "table": {
+      return buildTable(spec, page);
     }
     default: {
       throw new Error("Unknown element type");
@@ -301,7 +305,7 @@ export const createServer = (): McpServer => {
     "add_elements",
     {
       description:
-        "Add text, shapes (rect, ellipse, line, arrow with fill/stroke), graphics (icons/emoji/stickers) and images to a page, on top of what's there, in the order given",
+        "Add text, shapes (rect, ellipse, line, arrow with fill/stroke), graphics (icons/emoji/stickers), tables (rows of cell text) and images to a page, on top of what's there, in the order given",
       inputSchema: {
         design_id: designId,
         elements: z.array(elementSpec).min(1).max(50),

@@ -4,6 +4,7 @@ import type { DesignComment } from "@/lib/comments/schema";
 import {
   createBoxElement,
   createDocument,
+  createTableElement,
   createTextElement,
 } from "@/lib/document/factories";
 import { DOCUMENT_VERSION } from "@/lib/document/schema";
@@ -14,7 +15,11 @@ import {
   updateElement,
 } from "@/lib/editor/document-ops";
 import { resizeWithLayout } from "@/lib/editor/magic-resize";
-import { createEditorStore, selectDocument } from "@/lib/editor/store";
+import {
+  createEditorStore,
+  selectDocument,
+  selectTableCell,
+} from "@/lib/editor/store";
 import type { EditorInit } from "@/lib/editor/store";
 
 const PAGE = { height: 720, width: 1280 };
@@ -35,6 +40,61 @@ const setup = () => {
   store.getState().change((doc) => insertElement(doc, rect));
   return { rect, store };
 };
+
+const withTable = () => {
+  const { store } = setup();
+  const table = createTableElement(PAGE);
+  store.getState().change((doc) => insertElement(doc, table));
+  return { store, table };
+};
+
+describe("table cells", () => {
+  it("picks a cell, selecting its table alone", () => {
+    const { store, table } = withTable();
+    store
+      .getState()
+      .setTableCell({ column: 1, editing: true, id: table.id, row: 2 });
+    expect(store.getState().selectedIds).toEqual([table.id]);
+    expect(selectTableCell(store.getState())).toMatchObject({
+      column: 1,
+      editing: true,
+      row: 2,
+    });
+  });
+
+  it("lets go of the cell when something else is selected", () => {
+    const { store, table } = withTable();
+    const target = { column: 0, editing: false, id: table.id, row: 0 };
+    store.getState().setTableCell(target);
+    store.getState().select([table.id]);
+    expect(store.getState().tableCell).toEqual(target);
+    store.getState().select(["other"]);
+    expect(store.getState().tableCell).toBeNull();
+    store.getState().setTableCell(target);
+    store.getState().clearSelection();
+    expect(store.getState().tableCell).toBeNull();
+  });
+
+  it("only counts a cell the table still has, while it's unlocked", () => {
+    const { store, table } = withTable();
+    store
+      .getState()
+      .setTableCell({ column: 2, editing: false, id: table.id, row: 2 });
+    store.getState().change((doc) =>
+      updateElement(doc, table.id, {
+        cells: table.cells.slice(0, 2),
+        rows: [1, 1],
+      })
+    );
+    expect(selectTableCell(store.getState())).toBeNull();
+    store.getState().undo();
+    expect(selectTableCell(store.getState())).not.toBeNull();
+    store
+      .getState()
+      .change((doc) => updateElement(doc, table.id, { locked: true }));
+    expect(selectTableCell(store.getState())).toBeNull();
+  });
+});
 
 describe("editor store", () => {
   it("revises the document without an undo step", () => {

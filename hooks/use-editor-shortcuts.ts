@@ -8,13 +8,16 @@ import {
   duplicateElements,
   findElement,
   removeElements,
+  replaceElement,
   updateElement,
 } from "@/lib/editor/document-ops";
 import type { ArrangeDirection } from "@/lib/editor/document-ops";
 import { groupElements, ungroupElements } from "@/lib/editor/groups";
 import { selectableIds } from "@/lib/editor/selection";
 import type { EditorStoreApi } from "@/lib/editor/store";
-import { selectDocument } from "@/lib/editor/store";
+import { selectDocument, selectTableCell } from "@/lib/editor/store";
+import { stepCell, updateCell } from "@/lib/table/ops";
+import type { CellRef } from "@/lib/table/ops";
 
 const ZOOM_STEP = 1.25;
 const NUDGE_SETTLE_MS = 500;
@@ -159,6 +162,91 @@ const handleModifierShortcut = (
   return false;
 };
 
+const CELL_ARROWS: Record<string, [number, number]> = {
+  ArrowDown: [1, 0],
+  ArrowLeft: [0, -1],
+  ArrowRight: [0, 1],
+  ArrowUp: [-1, 0],
+};
+
+// The cell an arrow key moves to from `cell`, or null at the table's edge
+const cellToward = (
+  cell: CellRef,
+  key: string,
+  size: { rows: number; columns: number }
+): CellRef | null => {
+  const [down, across] = CELL_ARROWS[key] ?? [0, 0];
+  const next = { column: cell.column + across, row: cell.row + down };
+  return next.row >= 0 &&
+    next.row < size.rows &&
+    next.column >= 0 &&
+    next.column < size.columns
+    ? next
+    : null;
+};
+
+// With a table cell picked, keys act on the cell: Enter types in it,
+// Delete clears it, Tab and the arrows pick another, Escape picks none
+// (the table stays selected). Enter on a lone table types in its first cell.
+const handleTableCellShortcut = (
+  event: KeyboardEvent,
+  store: EditorStoreApi
+): boolean => {
+  const state = store.getState();
+  const target = selectTableCell(state);
+  const document = selectDocument(state);
+  if (!target) {
+    const [id] = state.selectedIds.length === 1 ? state.selectedIds : [];
+    const element = id ? findElement(document, id) : undefined;
+    if (event.key !== "Enter" || element?.type !== "table" || element.locked) {
+      return false;
+    }
+    state.setTableCell({ column: 0, editing: true, id: element.id, row: 0 });
+    return true;
+  }
+  const table = findElement(document, target.id);
+  if (table?.type !== "table") {
+    return false;
+  }
+  const pick = (cell: CellRef | null) => {
+    if (cell) {
+      state.setTableCell({ ...cell, editing: false, id: table.id });
+    }
+  };
+  const size = { columns: table.columns.length, rows: table.rows.length };
+  switch (event.key) {
+    case "Escape": {
+      state.setTableCell(null);
+      return true;
+    }
+    case "Enter": {
+      state.setTableCell({ ...target, editing: true });
+      return true;
+    }
+    case "Delete":
+    case "Backspace": {
+      state.change((doc) =>
+        replaceElement(doc, updateCell(table, target, { text: "" }))
+      );
+      return true;
+    }
+    case "Tab": {
+      pick(stepCell(table, target, event.shiftKey ? -1 : 1));
+      return true;
+    }
+    case "ArrowDown":
+    case "ArrowLeft":
+    case "ArrowRight":
+    case "ArrowUp": {
+      pick(cellToward(target, event.key, size));
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+
 const handlePlainShortcut = (
   event: KeyboardEvent,
   store: EditorStoreApi,
@@ -234,9 +322,15 @@ export const useEditorShortcuts = () => {
         return;
       }
       const hasModifier = event.metaKey || event.ctrlKey;
-      const handled = hasModifier
-        ? handleModifierShortcut(event, store)
-        : !event.altKey && handlePlainShortcut(event, store, nudge);
+      const plain = !(hasModifier || event.altKey);
+      let handled = false;
+      if (plain && handleTableCellShortcut(event, store)) {
+        handled = true;
+      } else if (hasModifier) {
+        handled = handleModifierShortcut(event, store);
+      } else {
+        handled = !event.altKey && handlePlainShortcut(event, store, nudge);
+      }
       if (handled) {
         event.preventDefault();
       }

@@ -51,7 +51,8 @@ const anchorSize = (
     case "frame":
     case "rect":
     case "ellipse":
-    case "graphic": {
+    case "graphic":
+    case "table": {
       return { height: element.height, width: element.width };
     }
     default: {
