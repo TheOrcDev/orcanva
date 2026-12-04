@@ -5,6 +5,7 @@ import {
   buildGraphic,
   buildImage,
   buildLine,
+  buildTable,
   buildText,
   elementSpec,
   patchElement,
@@ -12,7 +13,7 @@ import {
   summarizeElement,
   toBackground,
 } from "@/lib/agent/specs";
-import type { TextSpec } from "@/lib/agent/specs";
+import type { TableSpec, TextSpec } from "@/lib/agent/specs";
 import { findBuiltinGraphic } from "@/lib/graphics/builtin";
 
 const PAGE = { height: 720, width: 1280 };
@@ -153,6 +154,51 @@ describe("shapes, lines, graphics and images", () => {
     });
     const hollow = buildBox({ fill: null, type: "ellipse" }, PAGE);
     expect(hollow).toMatchObject({ fill: null, type: "ellipse" });
+  });
+});
+
+const table = (spec: Omit<TableSpec, "type">) =>
+  buildTable(elementSpec.parse({ ...spec, type: "table" }) as TableSpec, PAGE);
+
+describe("tables", () => {
+  it("builds a table from rows of text, padding short rows", () => {
+    const element = table({
+      columnWidths: [2, 1],
+      rows: [["Plan", "Price"], ["Pro"], ["Team", "$20", "extra"]],
+      stripeFill: "#eeeeee",
+    });
+    if (element.type !== "table") {
+      throw new Error("Expected a table");
+    }
+    expect(element.cells.map((row) => row.map((cell) => cell.text))).toEqual([
+      ["Plan", "Price", ""],
+      ["Pro", "", ""],
+      ["Team", "$20", "extra"],
+    ]);
+    expect(element.columns).toEqual([2, 1, 1]);
+    expect(element.stripeFill).toBe("#eeeeee");
+    expect(element.header).toBe(true);
+  });
+
+  it("places, styles and checks a table like other elements", () => {
+    const element = table({
+      borders: "horizontal",
+      fill: null,
+      place: "top-left",
+      rows: [["A"]],
+      width: 400,
+    });
+    expect(element).toMatchObject({
+      borders: "horizontal",
+      fill: null,
+      width: 400,
+      x: 36,
+      y: 36,
+    });
+    expect(() => table({ font: "nope", rows: [["A"]] })).toThrow(/font/u);
+    expect(() => table({ advanced: { cellz: [] }, rows: [["A"]] })).toThrow(
+      /Unknown field/u
+    );
   });
 });
 

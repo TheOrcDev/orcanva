@@ -10,10 +10,18 @@ import {
   createGraphicElement,
   createImageElement,
   createLinearElement,
+  createTableElement,
   createTextElement,
 } from "@/lib/document/factories";
 import type { Size } from "@/lib/document/geometry";
-import { elementSchema, keepUnknownFields } from "@/lib/document/schema";
+import {
+  MAX_TABLE_CELL_TEXT,
+  MAX_TABLE_COLUMNS,
+  MAX_TABLE_ROWS,
+  TABLE_BORDER_STYLES,
+  elementSchema,
+  keepUnknownFields,
+} from "@/lib/document/schema";
 import type {
   Background,
   DesignElement,
@@ -188,12 +196,75 @@ export const imageSpec = z.object({
     .describe("Give width or height; the other keeps the photo's aspect"),
 });
 
+export const tableSpec = z.object({
+  ...placement,
+  advanced,
+  align: z.enum(["left", "center", "right"]).optional(),
+  borderColor: color.optional(),
+  borderWidth: z.number().min(0).max(100).optional(),
+  borders: z
+    .enum(TABLE_BORDER_STYLES)
+    .optional()
+    .describe(
+      "Which grid lines show: all, outer, inner, horizontal (between rows) or none. Default all"
+    ),
+  color: color.optional().describe("Text colour. Default #111111"),
+  columnWidths: z
+    .array(z.number().positive())
+    .max(MAX_TABLE_COLUMNS)
+    .optional()
+    .describe(
+      "Relative column widths (e.g. [2, 1, 1]); the table's width is shared by them. Default even"
+    ),
+  fill: color
+    .nullable()
+    .optional()
+    .describe("Every cell's background; null for none. Default white"),
+  font: z
+    .string()
+    .optional()
+    .describe("Font id from list_fonts. Default inter"),
+  fontSize: z
+    .number()
+    .min(1)
+    .max(4000)
+    .optional()
+    .describe("Pixels. Default 3% of the page's shorter side"),
+  header: z
+    .boolean()
+    .optional()
+    .describe(
+      "Style the first row as a header (bold, its own fill). Default true"
+    ),
+  headerColor: color.optional(),
+  headerFill: color.nullable().optional(),
+  name: z.string().max(120).optional(),
+  rows: z
+    .array(z.array(z.string().max(MAX_TABLE_CELL_TEXT)).max(MAX_TABLE_COLUMNS))
+    .min(1)
+    .max(MAX_TABLE_ROWS)
+    .describe(
+      "Cell text, row by row from the top (the first row is the header). Shorter rows are padded with empty cells."
+    ),
+  stripeFill: color
+    .nullable()
+    .optional()
+    .describe("Background of every other body row (banded rows)"),
+  type: z.literal("table"),
+  width: z
+    .number()
+    .positive()
+    .optional()
+    .describe("Pixels. Default 70% of the page. Rows grow to fit their text"),
+});
+
 export const elementSpec = z.discriminatedUnion("type", [
   textSpec,
   boxSpec,
   lineSpec,
   graphicSpec,
   imageSpec,
+  tableSpec,
 ]);
 export type ElementSpec = z.infer<typeof elementSpec>;
 export type TextSpec = z.infer<typeof textSpec>;
@@ -201,6 +272,7 @@ export type BoxSpec = z.infer<typeof boxSpec>;
 export type LineSpec = z.infer<typeof lineSpec>;
 export type GraphicSpec = z.infer<typeof graphicSpec>;
 export type ImageSpec = z.infer<typeof imageSpec>;
+export type TableSpec = z.infer<typeof tableSpec>;
 
 export const backgroundSpec = z
   .object({
@@ -501,6 +573,63 @@ export const buildImage = (
       ...base,
       ...common(spec),
       cornerRadius: spec.cornerRadius ?? 0,
+      ...size,
+      ...position(spec, size, page, {
+        x: (page.width - size.width) / 2,
+        y: (page.height - size.height) / 2,
+      }),
+      ...spec.advanced,
+    },
+    spec.advanced
+  );
+};
+
+// The table's look on top of the factory's
+const tableStyle = (spec: TableSpec) => ({
+  ...(spec.align === undefined ? {} : { align: spec.align }),
+  ...(spec.borderColor === undefined ? {} : { borderColor: spec.borderColor }),
+  ...(spec.borderWidth === undefined ? {} : { borderWidth: spec.borderWidth }),
+  ...(spec.borders === undefined ? {} : { borders: spec.borders }),
+  ...(spec.color === undefined ? {} : { color: spec.color }),
+  ...(spec.fill === undefined ? {} : { fill: spec.fill }),
+  ...(spec.header === undefined ? {} : { header: spec.header }),
+  ...(spec.headerColor === undefined ? {} : { headerColor: spec.headerColor }),
+  ...(spec.headerFill === undefined ? {} : { headerFill: spec.headerFill }),
+  ...(spec.stripeFill === undefined ? {} : { stripeFill: spec.stripeFill }),
+});
+
+// Rows start a line of text tall (with padding) and grow to fit their text
+// once an editor measures it
+export const buildTable = (spec: TableSpec, page: Size): DesignElement => {
+  if (spec.font && !findFont(spec.font)) {
+    throw new Error(`Unknown font "${spec.font}"; see list_fonts`);
+  }
+  const columns = Math.max(1, ...spec.rows.map((row) => row.length));
+  const base = createTableElement(page, { columns, rows: spec.rows.length });
+  const fontSize = spec.fontSize ?? base.fontSize;
+  const padding = Math.round(fontSize * 0.6);
+  const rowHeight = Math.round(fontSize * base.lineHeight + padding * 2);
+  const size = {
+    height: rowHeight * spec.rows.length,
+    width: spec.width ?? base.width,
+  };
+  const widths = spec.columnWidths ?? [];
+  return finishElement(
+    {
+      ...base,
+      ...common(spec),
+      ...tableStyle(spec),
+      borderWidth: spec.borderWidth ?? Math.max(1, Math.round(fontSize / 16)),
+      cells: spec.rows.map((row) =>
+        Array.from({ length: columns }, (_cell, column) => ({
+          text: row[column] ?? "",
+        }))
+      ),
+      columns: base.columns.map((share, column) => widths[column] ?? share),
+      fontId: spec.font ?? base.fontId,
+      fontSize,
+      padding,
+      rows: spec.rows.map(() => 1),
       ...size,
       ...position(spec, size, page, {
         x: (page.width - size.width) / 2,

@@ -50,12 +50,14 @@ const anchorsFor = (element: DesignElement): string[] => {
   return ALL_ANCHORS;
 };
 
-// Images, text and graphics keep their ratio (Shift frees it); shapes are
-// free (Shift locks it). Konva's default shiftBehavior toggles keepRatio.
+// Images, text, graphics and tables keep their ratio from a corner (Shift
+// frees it); shapes are free (Shift locks it). Konva's default
+// shiftBehavior toggles keepRatio. Side handles are always free.
 const keepsRatio = (element: DesignElement): boolean =>
   element.type === "image" ||
   element.type === "text" ||
-  element.type === "graphic";
+  element.type === "graphic" ||
+  element.type === "table";
 
 // Mirrors how Konva decides whether a corner keeps the box's ratio
 const keepsProportion = (transformer: Konva.Transformer, event: unknown) => {
@@ -158,13 +160,18 @@ export const SelectionTransformer = ({
   // What the handles snap to, measured when a resize starts
   const targetsRef = useRef<Rect[] | null>(null);
   const [single] = elements.length === 1 ? elements : [];
-  // Text's box can change without the selection changing (auto-width, type)
+  // Text's box can change without the selection changing (auto-width,
+  // type), and so can a table's (rows growing to fit, rows added)
   const layoutKey = elements
-    .map((element) =>
-      element.type === "text"
-        ? `${element.id}:${element.width}:${element.fontSize}:${element.letterSpacingEm}:${element.weight}:${element.fontId}:${element.text}:${element.uppercase}:${element.italic}:${element.autoWidth}`
-        : element.id
-    )
+    .map((element) => {
+      if (element.type === "text") {
+        return `${element.id}:${element.width}:${element.fontSize}:${element.letterSpacingEm}:${element.weight}:${element.fontId}:${element.text}:${element.uppercase}:${element.italic}:${element.autoWidth}`;
+      }
+      if (element.type === "table") {
+        return `${element.id}:${element.width}:${element.height}`;
+      }
+      return element.id;
+    })
     .join(" ");
 
   useEffect(() => {

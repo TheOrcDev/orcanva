@@ -7,6 +7,7 @@ import {
   nearestWeight,
 } from "@/lib/fonts/catalog";
 import type { FontDefinition } from "@/lib/fonts/catalog";
+import { tableFontRequests } from "@/lib/table/layout";
 
 const FONT_FACE_BLOCK = /@font-face\s*\{(?<body>[^}]*)\}/gu;
 const FAMILY_DESCRIPTOR = /font-family:\s*['"]?(?<value>[^;'"]+)['"]?;/u;
@@ -104,9 +105,13 @@ export const ensureFont = async (request: FontRequest): Promise<void> => {
   await document.fonts.load(faceSpec(request), sample(request.text));
 };
 
-// Every face a text draws with: its own, and any its marks switch to
+// Every face a text draws with (its own, and any its marks switch to), and
+// every face a table's cells draw with
 export const waitForFonts = async (document: DesignDocument): Promise<void> => {
   const requests = document.elements.flatMap((element) => {
+    if (element.type === "table" && element.visible) {
+      return tableFontRequests(element);
+    }
     if (element.type !== "text" || !element.visible) {
       return [];
     }

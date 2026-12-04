@@ -1,7 +1,11 @@
 import { DEFAULT_FRAME_SHAPE } from "@/lib/document/frame-shapes";
 import { centerIn, fitWithin } from "@/lib/document/geometry";
 import type { Point, Size } from "@/lib/document/geometry";
-import { DOCUMENT_VERSION } from "@/lib/document/schema";
+import {
+  DOCUMENT_VERSION,
+  MAX_TABLE_COLUMNS,
+  MAX_TABLE_ROWS,
+} from "@/lib/document/schema";
 import type {
   DesignDocument,
   DesignElement,
@@ -11,6 +15,7 @@ import type {
   ImageElement,
   LinearElement,
   RectElement,
+  TableElement,
   TextElement,
 } from "@/lib/document/schema";
 import { DEFAULT_FONT_ID } from "@/lib/fonts/catalog";
@@ -339,6 +344,69 @@ export const createGraphicElement = (
     strokeScale: 1,
     type: "graphic",
     viewBox: entry.viewBox,
+    width: size.width,
+    x: origin.x,
+    y: origin.y,
+  };
+};
+
+// Tables land at most this share of the page wide, with type sized to the
+// page like body text
+const TABLE_PAGE_RATIO = 0.7;
+const TABLE_FONT_RATIO = 0.03;
+const TABLE_MIN_FONT_SIZE = 8;
+const TABLE_LINE_HEIGHT = 1.3;
+const TABLE_PADDING_EM = 0.6;
+export const DEFAULT_TABLE_SIZE = { columns: 3, rows: 3 } as const;
+
+export const createTableElement = (
+  page: Size,
+  grid: { rows: number; columns: number } = DEFAULT_TABLE_SIZE
+): TableElement => {
+  const rows = Math.max(1, Math.min(MAX_TABLE_ROWS, Math.round(grid.rows)));
+  const columns = Math.max(
+    1,
+    Math.min(MAX_TABLE_COLUMNS, Math.round(grid.columns))
+  );
+  const fontSize = Math.max(
+    TABLE_MIN_FONT_SIZE,
+    Math.round(Math.min(page.width, page.height) * TABLE_FONT_RATIO)
+  );
+  const padding = Math.round(fontSize * TABLE_PADDING_EM);
+  const rowHeight = Math.round(fontSize * TABLE_LINE_HEIGHT + padding * 2);
+  const size = {
+    height: rowHeight * rows,
+    width: Math.round(page.width * TABLE_PAGE_RATIO),
+  };
+  const origin = centerIn(size, page);
+  return {
+    ...baseFields("Table"),
+    align: "left",
+    borderColor: "#d4d4d8",
+    borderWidth: Math.max(1, Math.round(fontSize / 16)),
+    borders: "all",
+    cells: Array.from({ length: rows }, (_row, row) =>
+      Array.from({ length: columns }, (_cell, column) => ({
+        text: row === 0 ? `Heading ${column + 1}` : "",
+      }))
+    ),
+    color: "#111111",
+    columns: Array.from({ length: columns }, () => 1),
+    fill: "#ffffff",
+    fontId: "inter",
+    fontSize,
+    header: true,
+    headerColor: "#ffffff",
+    headerFill: "#18181b",
+    height: size.height,
+    italic: false,
+    lineHeight: TABLE_LINE_HEIGHT,
+    padding,
+    rows: Array.from({ length: rows }, () => 1),
+    stripeFill: null,
+    type: "table",
+    verticalAlign: "middle",
+    weight: 400,
     width: size.width,
     x: origin.x,
     y: origin.y,

@@ -355,6 +355,78 @@ export const graphicElementSchema = z.object({
   width: length,
 });
 
+// Tables: a grid of cells sized by shares of the table's box, so resizing
+// the box resizes every column and row with it. Rows grow to fit their text
+// (the editor measures it), so a stored share is a row's smallest height.
+export const MAX_TABLE_ROWS = 30;
+export const MAX_TABLE_COLUMNS = 12;
+export const MAX_TABLE_CELL_TEXT = 500;
+// A column's or row's share; only its ratio to the others counts
+const tableTrack = z.number().positive().max(1_000_000);
+
+// One cell's text and the styles it sets for itself (unset = the table's).
+// Loose, so fields from newer code survive an older tab's edit.
+export const tableCellSchema = z.looseObject({
+  align: textAlignSchema.optional(),
+  color: color.optional(),
+  fill: color.nullable().optional(),
+  italic: z.boolean().optional(),
+  text: z.string().max(MAX_TABLE_CELL_TEXT),
+  weight: z.number().int().min(100).max(900).optional(),
+});
+
+// Which lines the grid draws. Plain strings, like frame shapes: a client
+// that doesn't know a newer one still keeps the table (it draws "all").
+export const TABLE_BORDER_STYLES = [
+  "all",
+  "outer",
+  "inner",
+  "horizontal",
+  "none",
+] as const;
+export const TABLE_VERTICAL_ALIGNS = ["top", "middle", "bottom"] as const;
+
+export const tableElementSchema = z
+  .object({
+    ...baseElement,
+    // Text alignment in every cell that doesn't set its own
+    align: textAlignSchema,
+    borderColor: color,
+    borderWidth: z.number().min(0).max(100),
+    borders: z.string().min(1).max(16),
+    // Rows of cells, top to bottom; each as long as `columns`
+    cells: z.array(z.array(tableCellSchema)),
+    // Text colour
+    color,
+    columns: z.array(tableTrack).min(1).max(MAX_TABLE_COLUMNS),
+    // Every cell's background; null = see-through
+    fill: color.nullable(),
+    fontId: z.string().min(1).max(64),
+    fontSize: z.number().min(1).max(4000),
+    // The first row as a header: its own fill, colour and bold type
+    header: z.boolean(),
+    headerColor: color,
+    headerFill: color.nullable(),
+    height: length,
+    italic: z.boolean(),
+    lineHeight: z.number().min(0.5).max(4),
+    // Room between a cell's edge and its text
+    padding: z.number().min(0).max(1000),
+    rows: z.array(tableTrack).min(1).max(MAX_TABLE_ROWS),
+    // Every other body row's background (banded rows); null = none
+    stripeFill: color.nullable(),
+    type: z.literal("table"),
+    verticalAlign: z.string().min(1).max(16),
+    weight: z.number().int().min(100).max(900),
+    width: length,
+  })
+  .refine(
+    (table) =>
+      table.cells.length === table.rows.length &&
+      table.cells.every((row) => row.length === table.columns.length),
+    { message: "A table has one cell per row and column" }
+  );
+
 export const elementSchema = z.discriminatedUnion("type", [
   imageElementSchema,
   frameElementSchema,
@@ -364,6 +436,7 @@ export const elementSchema = z.discriminatedUnion("type", [
   lineElementSchema,
   arrowElementSchema,
   graphicElementSchema,
+  tableElementSchema,
 ]);
 
 export const designDocumentSchema = z.object({
@@ -403,6 +476,10 @@ export type ArrowElement = z.infer<typeof arrowElementSchema>;
 export type GraphicElement = z.infer<typeof graphicElementSchema>;
 export type GraphicLayer = z.infer<typeof graphicLayerSchema>;
 export type GraphicOutline = z.infer<typeof graphicOutlineSchema>;
+export type TableElement = z.infer<typeof tableElementSchema>;
+export type TableCell = z.infer<typeof tableCellSchema>;
+export type TableBorderStyle = (typeof TABLE_BORDER_STYLES)[number];
+export type TableVerticalAlign = (typeof TABLE_VERTICAL_ALIGNS)[number];
 export type BoxShapeElement = RectElement | EllipseElement;
 export type LinearElement = LineElement | ArrowElement;
 export type DesignElement = z.infer<typeof elementSchema>;

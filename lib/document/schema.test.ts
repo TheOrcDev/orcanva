@@ -7,6 +7,7 @@ import {
   createGraphicElement,
   createImageElement,
   createLinearElement,
+  createTableElement,
   createTextElement,
 } from "@/lib/document/factories";
 import { migrateDocument } from "@/lib/document/migrate";
@@ -38,6 +39,7 @@ describe("design document schema", () => {
       createBoxElement("ellipse", PAGE),
       createLinearElement("line", PAGE),
       createLinearElement("arrow", PAGE),
+      createTableElement(PAGE),
       ...BUILTIN_GRAPHICS.map((graphic) => createGraphicElement(graphic, PAGE))
     );
 

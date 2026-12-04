@@ -12,6 +12,7 @@ import { resizeDocument } from "@/lib/editor/document-ops";
 import { selectionUnits } from "@/lib/editor/groups";
 import { unionRect } from "@/lib/editor/snapping";
 import { scalePhotoEffects } from "@/lib/photo-effects/geometry";
+import { scaleTableStyle } from "@/lib/table/ops";
 
 // Magic Resize: a design laid out again at another size, adapting its
 // layout instead of stretching or cropping the page.
@@ -191,6 +192,16 @@ export const scaleElementEvenly = <T extends DesignElement>(
         y,
       } as T;
     }
+    case "table": {
+      return {
+        ...next,
+        ...scaleTableStyle(next, factor),
+        height: clampLength(next.height * factor),
+        width: clampLength(next.width * factor),
+        x,
+        y,
+      } as T;
+    }
     case "text": {
       return {
         ...next,
@@ -297,6 +308,9 @@ const withBox = (
         ...scalePhotoEffects(element, factor),
         crop,
       };
+    }
+    case "table": {
+      return { ...element, ...placed, ...scaleTableStyle(element, resize.lo) };
     }
     default: {
       return element;

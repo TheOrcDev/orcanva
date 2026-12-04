@@ -12,9 +12,11 @@ import type {
   ImageElement,
   LinearElement,
   PhotoEffects,
+  TableElement,
   TextElement,
 } from "@/lib/document/schema";
 import { scalePhotoEffects } from "@/lib/photo-effects/geometry";
+import { scaleTableStyle } from "@/lib/table/ops";
 
 // Konva writes gestures into scale; documents store real sizes with scale 1
 export interface NodeTransform {
@@ -103,6 +105,28 @@ export const bakeTextTransform = (
     ...base,
     autoWidth: false,
     width: Math.max(MIN_ELEMENT_SIZE, liveWidth * sx),
+  };
+};
+
+// A table's side handles only resize its box (the node folds their drag
+// into its live size, `live`); its corners scale it, type and all
+export const bakeTableTransform = (
+  element: TableElement,
+  transform: NodeTransform,
+  live: { width: number; height: number }
+): TableElement => {
+  const sx = Math.abs(transform.scaleX);
+  const sy = Math.abs(transform.scaleY);
+  const isCornerScale =
+    Math.abs(sx - 1) > SCALE_EPSILON && Math.abs(sy - 1) > SCALE_EPSILON;
+  return {
+    ...element,
+    ...(isCornerScale ? scaleTableStyle(element, Math.sqrt(sx * sy)) : {}),
+    height: Math.max(MIN_ELEMENT_SIZE, live.height * sy),
+    rotation: normalizeRotation(transform.rotation),
+    width: Math.max(MIN_ELEMENT_SIZE, live.width * sx),
+    x: transform.x,
+    y: transform.y,
   };
 };
 

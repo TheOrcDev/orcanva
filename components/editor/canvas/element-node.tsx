@@ -11,6 +11,10 @@ import { ImageNode } from "@/components/editor/canvas/image-node";
 import { LineNode } from "@/components/editor/canvas/line-node";
 import { SELECTION_HANDLES_NAME } from "@/components/editor/canvas/selection-transformer";
 import {
+  TABLE_BODY_NAME,
+  TableNode,
+} from "@/components/editor/canvas/table-node";
+import {
   HIGHLIGHT_NODE_NAME,
   TEXT_BODY_NAME,
   TextNode,
@@ -79,6 +83,9 @@ const ElementContent = ({ element }: { element: DesignElement }) => {
     case "graphic": {
       return <GraphicNode element={element} />;
     }
+    case "table": {
+      return <TableNode element={element} />;
+    }
     default: {
       return null;
     }
@@ -113,6 +120,24 @@ const rewrapText = (event: Konva.KonvaEventObject<Event>) => {
   if (highlight) {
     layoutHighlight(text, highlight);
   }
+};
+
+// Side handles on a table resize its box instead of squashing its type:
+// fold the scale into the table's size while the drag is live (its columns
+// and rows keep their shares of it). Corners scale it, type and all.
+const resizeTableLive = (event: Konva.KonvaEventObject<Event>) => {
+  const group = event.currentTarget as Konva.Group;
+  if (!edgeOfAnchor(activeAnchor(group))) {
+    return;
+  }
+  const body = group.findOne(`.${TABLE_BODY_NAME}`);
+  if (!body) {
+    return;
+  }
+  const width = Math.max(MIN_ELEMENT_SIZE, body.width() * group.scaleX());
+  const height = Math.max(MIN_ELEMENT_SIZE, body.height() * group.scaleY());
+  group.scale({ x: 1, y: 1 });
+  body.size({ height, width });
 };
 
 export interface LiveCrop {
@@ -250,6 +275,8 @@ export const ElementNode = ({
           rewrapText(event);
         } else if (element.type === "image") {
           recropImage(event, element);
+        } else if (element.type === "table") {
+          resizeTableLive(event);
         }
       }}
     >
