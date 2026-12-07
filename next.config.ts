@@ -39,6 +39,7 @@ const nextConfig: NextConfig = {
       source: "/:path((?!api/).*)",
     },
   ],
+  serverExternalPackages: ["@modelcontextprotocol/sdk", "sharp"],
 };
 
 export default nextConfig;

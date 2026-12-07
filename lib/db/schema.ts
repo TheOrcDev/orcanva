@@ -446,6 +446,26 @@ export const brandKitItems = pgTable(
   ]
 );
 
+// Personal API tokens for the hosted MCP server. Only the SHA-256 of the
+// token is stored; the plaintext is shown once at creation. References
+// neon_auth."user"(id) in drizzle/0017_*, like owner_id on designs.
+export const apiTokens = pgTable(
+  "api_tokens",
+  {
+    createdAt: timestamps.createdAt,
+    id: uuid("id").primaryKey().defaultRandom(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    name: text("name").notNull(),
+    prefix: text("prefix").notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    tokenHash: text("token_hash").notNull().unique(),
+    userId: uuid("user_id").notNull(),
+  },
+  (table) => [
+    index("api_tokens_user_created_idx").on(table.userId, table.createdAt),
+  ]
+);
+
 export type DesignRow = typeof designs.$inferSelect;
 export type DesignElementRow = typeof designElements.$inferSelect;
 export type DesignPageRow = typeof designPages.$inferSelect;
@@ -454,3 +474,4 @@ export type DesignShareRow = typeof designShares.$inferSelect;
 export type BrandKitItemRow = typeof brandKitItems.$inferSelect;
 export type DesignVersionRow = typeof designVersions.$inferSelect;
 export type DesignCommentRow = typeof designComments.$inferSelect;
+export type ApiTokenRow = typeof apiTokens.$inferSelect;
