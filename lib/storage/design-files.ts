@@ -12,12 +12,7 @@ export const removeDesignFiles = async ({
   thumbnailKey,
   versionKeys,
 }: DesignFileKeys): Promise<void> => {
-  if (thumbnailKey) {
-    await deleteObject(thumbnailKey);
-  }
-  await Promise.allSettled(versionKeys.map((key) => deleteObject(key)));
-  await purgeStorageCache([
-    ...(thumbnailKey ? [thumbnailKey] : []),
-    ...versionKeys,
-  ]).catch(() => null);
+  const keys = [...(thumbnailKey ? [thumbnailKey] : []), ...versionKeys];
+  await Promise.allSettled(keys.map((key) => deleteObject(key)));
+  await purgeStorageCache(keys).catch(() => null);
 };

@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { parse as parseOpenType } from "opentype.js";
@@ -99,6 +99,17 @@ const cacheTmp = async (fileName: string, bytes: Uint8Array): Promise<void> => {
   }
 };
 
+const forgetTmp = async (fileName: string): Promise<void> => {
+  try {
+    await unlink(path.join(tmpFontDir(), fileName));
+  } catch {
+    // Missing or unwritable /tmp is fine; the next source still runs
+  }
+};
+
+const usableFontBytes = (bytes: Uint8Array | null): bytes is Uint8Array =>
+  Boolean(bytes && bytes.byteLength > 0 && parseFont(bytes));
+
 const fontOrigin = (): string => {
   const vercel = process.env.VERCEL_URL?.replace(/^https?:\/\//u, "");
   if (vercel) {
@@ -173,11 +184,14 @@ const loadFaceBytes = async (
   const italic = request.italic && font.italic;
   const fileName = catalogFontFileName(font.id, weight, italic);
   const local = await readLocalFont(fileName);
-  if (local) {
+  if (usableFontBytes(local)) {
     return local;
   }
+  if (local) {
+    await forgetTmp(fileName);
+  }
   const fromCdn = await fetchFromCdn(fileName);
-  if (fromCdn) {
+  if (usableFontBytes(fromCdn)) {
     await cacheTmp(fileName, fromCdn);
     return fromCdn;
   }
@@ -187,7 +201,7 @@ const loadFaceBytes = async (
     italic,
     weight,
   });
-  if (fromGoogle) {
+  if (usableFontBytes(fromGoogle)) {
     await cacheTmp(fileName, fromGoogle);
     return fromGoogle;
   }

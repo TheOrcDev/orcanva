@@ -573,7 +573,8 @@ export const buildText = (spec: TextSpec, page: Size): DesignElement => {
   }
   const base = createTextElement("heading", page);
   const wrapping = spec.width !== undefined;
-  const fontSize = spec.fontSize ?? base.fontSize;
+  const fontSize =
+    finiteNumber(spec.advanced?.fontSize) ?? spec.fontSize ?? base.fontSize;
   const draft: TextElement = {
     ...base,
     ...common(spec),
@@ -781,7 +782,11 @@ export const patchElement = (
   const fontSize =
     finiteNumber(changes.fontSize) ??
     ("fontSize" in element ? element.fontSize : undefined);
-  const next = canonicalizeElementChanges(changes, fontSize);
+  // Images and frames store shadows in px; only text uses em aliases.
+  const next =
+    element.type === "text"
+      ? canonicalizeElementChanges(changes, fontSize)
+      : changes;
   return finishElement({ ...element, ...next }, next);
 };
 

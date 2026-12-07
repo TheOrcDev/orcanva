@@ -78,6 +78,16 @@ describe("buildText", () => {
     expect(fromPx).toMatchObject({
       shadow: { blurEm: 0.2, offsetXEm: 0.4, offsetYEm: 0.3 },
     });
+    const fromAdvanced = text({
+      advanced: { fontSize: 100 },
+      fontSize: 50,
+      shadow: { blur: 10, offsetX: 20, offsetY: 15 },
+      text: "Hi",
+    });
+    expect(fromAdvanced).toMatchObject({
+      fontSize: 100,
+      shadow: { blurEm: 0.1, offsetXEm: 0.2, offsetYEm: 0.15 },
+    });
   });
 
   it("centres by default and honours explicit x/y", () => {
@@ -258,6 +268,21 @@ describe("patchElement", () => {
     });
     expect(fromPx).toMatchObject({
       shadow: { blurEm: 0.1, offsetXEm: 0.2, offsetYEm: 0.3 },
+    });
+  });
+
+  it("keeps image and frame shadows in pixels", () => {
+    const image = buildImage(
+      { source: "https://example.com/x.png", type: "image", width: 400 },
+      ASSET,
+      PAGE
+    );
+    expect(
+      patchElement(image, {
+        shadow: { blur: 8, color: "#000000", offsetX: 16, offsetY: 24 },
+      })
+    ).toMatchObject({
+      shadow: { blur: 8, offsetX: 16, offsetY: 24 },
     });
   });
 
