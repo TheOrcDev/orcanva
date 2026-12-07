@@ -5,7 +5,7 @@ import {
   hashApiToken,
   viewerForApiToken,
 } from "@/lib/auth/api-token";
-import { mayReadDesign } from "@/lib/mcp/visibility";
+import { mayDeleteOwnedDesign, mayReadDesign } from "@/lib/mcp/visibility";
 
 const OWNER = "8f1c0e1e-6c5d-4c71-9f7b-0b5a3a1d2e01";
 const OTHER = "2b7d4c3a-1e9f-4a8b-b6c5-d4e3f2a1b0c9";
@@ -49,5 +49,36 @@ describe("mayReadDesign", () => {
         false
       )
     ).toBe(false);
+  });
+});
+
+describe("mayDeleteOwnedDesign", () => {
+  it("lets the owner delete their design", () => {
+    expect(mayDeleteOwnedDesign({ ownerId: OWNER }, OWNER)).toBe(true);
+  });
+
+  it("refuses another user's design, even when it is public", () => {
+    expect(mayDeleteOwnedDesign({ ownerId: OWNER }, OTHER)).toBe(false);
+  });
+
+  it("refuses ownerless public designs", () => {
+    expect(mayDeleteOwnedDesign({ ownerId: null }, OWNER)).toBe(false);
+  });
+
+  it("a token for one user cannot delete another user's design", () => {
+    const { token } = createApiToken();
+    const viewer = viewerForApiToken(token, {
+      id: "token-2",
+      revokedAt: null,
+      tokenHash: hashApiToken(token),
+      userId: OTHER,
+      userName: "Pat",
+    });
+    expect(mayDeleteOwnedDesign({ ownerId: OWNER }, viewer?.id ?? "")).toBe(
+      false
+    );
+    expect(mayDeleteOwnedDesign({ ownerId: OTHER }, viewer?.id ?? "")).toBe(
+      true
+    );
   });
 });

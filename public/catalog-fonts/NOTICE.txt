@@ -1,0 +1,9 @@
+Catalog fonts used by export_png on the server.
+
+- Anton, Bebas Neue, Inter, Oswald, JetBrains Mono: SIL Open Font License 1.1
+  https://scripts.sil.org/OFL
+- Roboto: Apache License 2.0
+  https://www.apache.org/licenses/LICENSE-2.0
+
+Sources: Google Fonts. Additional faces are fetched at export time from the
+same catalog (this folder, /catalog-fonts, or Google Fonts CSS2).

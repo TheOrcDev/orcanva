@@ -46,7 +46,38 @@ describe("buildText", () => {
       type: "text",
       uppercase: true,
     });
-    expect(element.type === "text" && element.shadow).toBeTruthy();
+    expect(element.type === "text" && element.shadow).toMatchObject({
+      blurEm: 0.08,
+      offsetXEm: 0,
+      offsetYEm: 0.06,
+    });
+  });
+
+  it("accepts blurEm on add and px blur converted by fontSize", () => {
+    const named = text({
+      fontSize: 100,
+      shadow: { blurEm: 0.2, offsetXEm: 0.05, offsetYEm: 0.1 },
+      text: "Hi",
+    });
+    expect(named).toMatchObject({
+      shadow: { blurEm: 0.2, offsetXEm: 0.05, offsetYEm: 0.1 },
+    });
+    const friendly = text({
+      fontSize: 80,
+      shadow: { blur: 0.2, offsetX: 0.1, offsetY: 0.3 },
+      text: "Hi",
+    });
+    expect(friendly).toMatchObject({
+      shadow: { blurEm: 0.2, offsetXEm: 0.1, offsetYEm: 0.3 },
+    });
+    const fromPx = text({
+      fontSize: 50,
+      shadow: { blur: 10, offsetX: 20, offsetY: 15 },
+      text: "Hi",
+    });
+    expect(fromPx).toMatchObject({
+      shadow: { blurEm: 0.2, offsetXEm: 0.4, offsetYEm: 0.3 },
+    });
   });
 
   it("centres by default and honours explicit x/y", () => {
@@ -203,6 +234,33 @@ describe("tables", () => {
 });
 
 describe("patchElement", () => {
+  it("accepts shadow blur/offset aliases and px, converting to em", () => {
+    const element = text({ fontSize: 80, shadow: {}, text: "Hi" });
+    const friendly = patchElement(element, {
+      shadow: { blur: 0.2, color: "#000000", offsetX: 0.1, offsetY: 0.3 },
+    });
+    expect(friendly).toMatchObject({
+      shadow: { blurEm: 0.2, offsetXEm: 0.1, offsetYEm: 0.3 },
+    });
+    const canonical = patchElement(element, {
+      shadow: {
+        blurEm: 0.15,
+        color: "#111111",
+        offsetXEm: 0.02,
+        offsetYEm: 0.04,
+      },
+    });
+    expect(canonical).toMatchObject({
+      shadow: { blurEm: 0.15, offsetXEm: 0.02, offsetYEm: 0.04 },
+    });
+    const fromPx = patchElement(element, {
+      shadow: { blur: 8, color: "#000000", offsetX: 16, offsetY: 24 },
+    });
+    expect(fromPx).toMatchObject({
+      shadow: { blurEm: 0.1, offsetXEm: 0.2, offsetYEm: 0.3 },
+    });
+  });
+
   it("changes fields and refuses id/type changes and bad values", () => {
     const box = buildBox({ type: "rect" }, PAGE);
     expect(patchElement(box, { fill: "#123456" })).toMatchObject({

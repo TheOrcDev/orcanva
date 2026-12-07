@@ -12,7 +12,14 @@ import type {
   TableElement,
   TextElement,
 } from "@/lib/document/schema";
-import { FALLBACK_FAMILIES, cssFamily, getFont } from "@/lib/fonts/catalog";
+import { fontFaceKey, loadDocumentFonts } from "@/lib/export/server-fonts";
+import type { LoadedFont } from "@/lib/export/server-fonts";
+import {
+  FALLBACK_FAMILIES,
+  cssFamily,
+  getFont,
+  nearestWeight,
+} from "@/lib/fonts/catalog";
 import { artTransform, outlineReach } from "@/lib/graphics/draw";
 import { paletteColor } from "@/lib/graphics/paint";
 
@@ -53,13 +60,33 @@ const backgroundSvg = (background: Background, size: Size): string => {
   return `<defs><linearGradient id="${id}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stops}</linearGradient></defs><rect width="${size.width}" height="${size.height}" fill="url(#${id})"/>`;
 };
 
+export type FontMap = ReadonlyMap<string, LoadedFont>;
+
+const faceOf = (
+  fontId: string,
+  weight: number,
+  italic: boolean,
+  fonts: FontMap
+): LoadedFont | undefined => {
+  const font = getFont(fontId);
+  return fonts.get(
+    fontFaceKey(font.id, nearestWeight(font, weight), italic && font.italic)
+  );
+};
+
+// Konva (and the editor) rotate a group around its top-left, which after
+// translate(x, y) is the SVG origin. A rotate(θ x y) here would treat the
+// page coordinates as a pivot in local space and swing the art off-canvas.
+export const elementTransform = (
+  element: Pick<DesignElement, "x" | "y" | "rotation">
+): string => {
+  const rotate = element.rotation === 0 ? "" : ` rotate(${element.rotation})`;
+  return `translate(${element.x} ${element.y})${rotate}`;
+};
+
 const wrapGroup = (element: DesignElement, inner: string): string => {
-  const rotate =
-    element.rotation === 0
-      ? ""
-      : ` rotate(${element.rotation} ${element.x} ${element.y})`;
   const opacity = element.opacity === 1 ? "" : ` opacity="${element.opacity}"`;
-  return `<g transform="translate(${element.x} ${element.y})${rotate}"${opacity}>${inner}</g>`;
+  return `<g transform="${elementTransform(element)}"${opacity}>${inner}</g>`;
 };
 
 const boxSvg = (element: DesignElement & { type: "rect" | "ellipse" }) => {
@@ -112,9 +139,14 @@ const alignedX = (
 
 const AVERAGE_GLYPH_EM = 0.55;
 
-const wrapLines = (element: TextElement): string[] => {
+const wrapLines = (
+  element: TextElement,
+  measureWidth?: (text: string) => number
+): string[] => {
   const display = element.uppercase ? element.text.toUpperCase() : element.text;
   const glyph = element.fontSize * (AVERAGE_GLYPH_EM + element.letterSpacingEm);
+  const widthOf =
+    measureWidth ?? ((text: string) => text.length * Math.max(glyph, 1));
   const maxWidth = Math.max(glyph, element.width);
   const lines: string[] = [];
   for (const paragraph of display.split("\n")) {
@@ -126,7 +158,7 @@ const wrapLines = (element: TextElement): string[] => {
     let line = "";
     for (const word of words) {
       const next = line ? `${line} ${word}` : word;
-      if (next.length * glyph > maxWidth && line) {
+      if (widthOf(next) > maxWidth && line) {
         lines.push(line);
         line = word;
       } else {
@@ -140,18 +172,79 @@ const wrapLines = (element: TextElement): string[] => {
   return lines.length > 0 ? lines : [""];
 };
 
-const textSvg = (element: TextElement): string => {
+const measureWithFont = (font: LoadedFont, element: TextElement) => {
+  const options = {
+    kerning: true,
+    letterSpacing: element.letterSpacingEm,
+  };
+  return (text: string) =>
+    font.getAdvanceWidth(text, element.fontSize, options);
+};
+
+const linePath = (
+  font: LoadedFont,
+  text: string,
+  x: number,
+  y: number,
+  element: TextElement
+): string => {
+  const path = font.getPath(text, x, y, element.fontSize, {
+    kerning: true,
+    letterSpacing: element.letterSpacingEm,
+  });
+  return path.toPathData(2);
+};
+
+const textStroke = (element: TextElement): string =>
+  element.stroke
+    ? ` stroke="${svgAttr(element.stroke.color)}" stroke-width="${element.stroke.widthEm * element.fontSize}" paint-order="stroke fill"`
+    : "";
+
+const textShadow = (element: TextElement): string =>
+  element.shadow
+    ? ` filter="drop-shadow(${element.shadow.offsetXEm * element.fontSize}px ${element.shadow.offsetYEm * element.fontSize}px ${element.shadow.blurEm * element.fontSize}px ${svgAttr(element.shadow.color)})"`
+    : "";
+
+const highlightRect = (element: TextElement, lineCount: number): string => {
+  if (!element.highlight) {
+    return "";
+  }
+  const lineHeight = element.fontSize * element.lineHeight;
+  const pad = element.highlight.paddingEm * element.fontSize;
+  return `<rect x="${-pad}" y="${-pad}" width="${element.width + pad * 2}" height="${lineCount * lineHeight + pad * 2}" rx="${element.highlight.radiusEm * element.fontSize}" fill="${svgAttr(element.highlight.color)}"/>`;
+};
+
+const textAsPaths = (element: TextElement, face: LoadedFont): string => {
+  const measure = measureWithFont(face, element);
+  const lines = wrapLines(element, measure);
+  const lineHeight = element.fontSize * element.lineHeight;
+  const paint = `fill="${svgAttr(element.fill)}"${textStroke(element)}`;
+  const paths = lines
+    .map((line, index) => {
+      const width = measure(line);
+      let x = 0;
+      if (element.align === "center") {
+        x = (element.width - width) / 2;
+      } else if (element.align === "right") {
+        x = element.width - width;
+      }
+      const y = element.fontSize + index * lineHeight;
+      const d = linePath(face, line, x, y, element);
+      return d ? `<path d="${svgAttr(d)}" ${paint}/>` : "";
+    })
+    .join("");
+  const glyphs = textShadow(element)
+    ? `<g${textShadow(element)}>${paths}</g>`
+    : paths;
+  return `${highlightRect(element, lines.length)}${glyphs}`;
+};
+
+const textAsSvgText = (element: TextElement): string => {
   const font = getFont(element.fontId);
   const family = `${cssFamily(font)}, ${FALLBACK_FAMILIES[font.category]}`;
   const lines = wrapLines(element);
   const lineHeight = element.fontSize * element.lineHeight;
   const { anchor, x } = alignedX(element.align, element.width, 0);
-  const stroke = element.stroke
-    ? ` stroke="${svgAttr(element.stroke.color)}" stroke-width="${element.stroke.widthEm * element.fontSize}" paint-order="stroke fill"`
-    : "";
-  const shadow = element.shadow
-    ? ` filter="drop-shadow(${element.shadow.offsetXEm * element.fontSize}px ${element.shadow.offsetYEm * element.fontSize}px ${element.shadow.blurEm * element.fontSize}px ${svgAttr(element.shadow.color)})"`
-    : "";
   const style = `font-family: ${family}; font-size: ${element.fontSize}px; font-weight: ${element.weight}; font-style: ${element.italic ? "italic" : "normal"}; letter-spacing: ${element.letterSpacingEm}em;`;
   const tspans = lines
     .map((line, index) => {
@@ -159,10 +252,12 @@ const textSvg = (element: TextElement): string => {
       return `<tspan x="${x}" dy="${dy}">${escapeXml(line)}</tspan>`;
     })
     .join("");
-  const highlight = element.highlight
-    ? `<rect x="${-element.highlight.paddingEm * element.fontSize}" y="${-element.highlight.paddingEm * element.fontSize}" width="${element.width + element.highlight.paddingEm * element.fontSize * 2}" height="${lines.length * lineHeight + element.highlight.paddingEm * element.fontSize * 2}" rx="${element.highlight.radiusEm * element.fontSize}" fill="${svgAttr(element.highlight.color)}"/>`
-    : "";
-  return `${highlight}<text fill="${svgAttr(element.fill)}" text-anchor="${anchor}" style="${svgAttr(style)}"${stroke}${shadow}>${tspans}</text>`;
+  return `${highlightRect(element, lines.length)}<text fill="${svgAttr(element.fill)}" text-anchor="${anchor}" style="${svgAttr(style)}"${textStroke(element)}${textShadow(element)}>${tspans}</text>`;
+};
+
+const textSvg = (element: TextElement, fonts: FontMap): string => {
+  const face = faceOf(element.fontId, element.weight, element.italic, fonts);
+  return face ? textAsPaths(element, face) : textAsSvgText(element);
 };
 
 const imageSvg = (
@@ -255,7 +350,47 @@ const tableCellFill = (
   return element.fill;
 };
 
-const tableSvg = (element: TableElement): string => {
+const tableCellTextSvg = (
+  element: TableElement,
+  cell: TableElement["cells"][number][number] | undefined,
+  box: { height: number; width: number; x: number; y: number },
+  isHeader: boolean,
+  fonts: FontMap,
+  family: string
+): string => {
+  const text = cell?.text ?? "";
+  if (!text) {
+    return "";
+  }
+  const color = cell?.color ?? (isHeader ? element.headerColor : element.color);
+  const weight = cell?.weight ?? (isHeader ? 700 : element.weight);
+  const italic = cell?.italic ?? element.italic;
+  const align = cell?.align ?? element.align;
+  const placed = alignedX(align, box.width, element.padding);
+  const ty = box.y + element.padding + element.fontSize;
+  const face = faceOf(element.fontId, weight, italic, fonts);
+  if (face) {
+    let tx = box.x + element.padding;
+    if (align === "center") {
+      tx =
+        box.x +
+        box.width / 2 -
+        face.getAdvanceWidth(text, element.fontSize) / 2;
+    } else if (align === "right") {
+      tx =
+        box.x +
+        box.width -
+        element.padding -
+        face.getAdvanceWidth(text, element.fontSize);
+    }
+    const d = face.getPath(text, tx, ty, element.fontSize).toPathData(2);
+    return d ? `<path d="${svgAttr(d)}" fill="${svgAttr(color)}"/>` : "";
+  }
+  const style = `font-family: ${family}; font-size: ${element.fontSize}px; font-weight: ${weight}; font-style: ${italic ? "italic" : "normal"};`;
+  return `<text x="${box.x + placed.x}" y="${ty}" text-anchor="${placed.anchor}" fill="${svgAttr(color)}" style="${svgAttr(style)}">${escapeXml(text)}</text>`;
+};
+
+const tableSvg = (element: TableElement, fonts: FontMap): string => {
   const colSum = element.columns.reduce((sum, value) => sum + value, 0);
   const rowSum = element.rows.reduce((sum, value) => sum + value, 0);
   const font = getFont(element.fontId);
@@ -276,18 +411,16 @@ const tableSvg = (element: TableElement): string => {
           `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${svgAttr(fill)}"/>`
         );
       }
-      const text = cell?.text ?? "";
-      if (text) {
-        const color =
-          cell?.color ?? (isHeader ? element.headerColor : element.color);
-        const weight = cell?.weight ?? (isHeader ? 700 : element.weight);
-        const align = cell?.align ?? element.align;
-        const placed = alignedX(align, width, element.padding);
-        const ty = y + element.padding + element.fontSize;
-        parts.push(
-          `<text x="${x + placed.x}" y="${ty}" text-anchor="${placed.anchor}" fill="${svgAttr(color)}" style="${svgAttr(`font-family: ${family}; font-size: ${element.fontSize}px; font-weight: ${weight};`)}">${escapeXml(text)}</text>`
-        );
-      }
+      parts.push(
+        tableCellTextSvg(
+          element,
+          cell,
+          { height, width, x, y },
+          isHeader,
+          fonts,
+          family
+        )
+      );
       x += width;
     }
     y += height;
@@ -302,7 +435,8 @@ const tableSvg = (element: TableElement): string => {
 
 const elementSvg = (
   element: DesignElement,
-  images: ReadonlyMap<string, PageImage>
+  images: ReadonlyMap<string, PageImage>,
+  fonts: FontMap
 ): string => {
   if (!element.visible) {
     return "";
@@ -320,7 +454,7 @@ const elementSvg = (
       break;
     }
     case "text": {
-      inner = textSvg(element);
+      inner = textSvg(element, fonts);
       break;
     }
     case "image": {
@@ -342,7 +476,7 @@ const elementSvg = (
       break;
     }
     case "table": {
-      inner = tableSvg(element);
+      inner = tableSvg(element, fonts);
       break;
     }
     default: {
@@ -354,12 +488,13 @@ const elementSvg = (
 
 export const pageDocumentSvg = (
   document: DesignDocument,
-  images: ReadonlyMap<string, PageImage> = new Map()
+  images: ReadonlyMap<string, PageImage> = new Map(),
+  fonts: FontMap = new Map()
 ): string => {
   const size = { height: document.height, width: document.width };
   const body = [
     backgroundSvg(document.background, size),
-    ...document.elements.map((element) => elementSvg(element, images)),
+    ...document.elements.map((element) => elementSvg(element, images, fonts)),
   ].join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}">${body}</svg>`;
 };
@@ -368,7 +503,8 @@ export const renderPagePng = async (
   document: DesignDocument,
   images: ReadonlyMap<string, PageImage> = new Map()
 ): Promise<Uint8Array> => {
-  const svg = pageDocumentSvg(document, images);
+  const fonts = await loadDocumentFonts(document);
+  const svg = pageDocumentSvg(document, images, fonts);
   return new Uint8Array(
     await sharp(Buffer.from(svg))
       .resize(document.width, document.height, { fit: "fill" })
