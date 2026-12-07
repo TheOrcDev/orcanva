@@ -19,6 +19,9 @@ export const MY_PUBLIC_DESIGNS_PATH = `${PUBLIC_DESIGNS_PATH}?owner=${OWNER_MINE
 // The signed-in person's profile: name and picture
 export const SETTINGS_PATH = "/settings";
 
+// API tokens on the settings page
+export const SETTINGS_API_TOKENS_PATH = `${SETTINGS_PATH}#api-tokens`;
+
 // /invite/<token>: the link in a share email, which opens the design once
 // the right account is signed in
 export const INVITE_PATH = "/invite";

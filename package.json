@@ -23,6 +23,7 @@
     "template:export": "tsx scripts/export-template.ts",
     "template:open": "tsx scripts/open-template.ts",
     "mcp": "tsx --conditions=react-server mcp/server.ts",
+    "token:create": "tsx scripts/create-token.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -34,6 +35,7 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@huggingface/transformers": "4.3.2",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@neon/auth": "0.8.2",
     "@neon/realtime": "^0.1.2",
     "@neon/realtime-react": "^0.1.1",
@@ -55,13 +57,13 @@
     "resend": "^6.37.0",
     "server-only": "^0.0.1",
     "shadcn": "^4.23.0",
+    "sharp": "^0.35.5",
     "tw-animate-css": "^1.4.0",
     "ws": "^8.22.0",
     "zod": "^4.6.7",
     "zustand": "^5.0.16"
   },
   "devDependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
     "@shadcn/lint": "^0.2.3",
     "@tabler/icons": "^3.50.0",
     "@tailwindcss/postcss": "^4",
@@ -74,7 +76,6 @@
     "husky": "^9.1.7",
     "oxfmt": "^0.74.0",
     "oxlint": "^1.89.0",
-    "sharp": "^0.35.5",
     "svgo": "^4.1.0",
     "svgpath": "^2.6.0",
     "tailwindcss": "^4",

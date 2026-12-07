@@ -2,6 +2,7 @@
 
 import {
   RiExpandUpDownLine,
+  RiKey2Line,
   RiLogoutBoxRLine,
   RiSettings3Line,
   RiUserLine,
@@ -27,7 +28,7 @@ import {
 } from "@/components/ui/sidebar";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { signInUrl } from "@/lib/auth/redirect";
-import { SETTINGS_PATH } from "@/lib/routes";
+import { SETTINGS_API_TOKENS_PATH, SETTINGS_PATH } from "@/lib/routes";
 
 const ViewerLabel = ({ viewer }: { viewer: UserMenuViewer }) => (
   <span className="grid flex-1 text-left text-sm leading-tight">
@@ -95,6 +96,12 @@ export const NavUser = ({ viewer }: { viewer: UserMenuViewer | null }) => {
               <DropdownMenuItem render={<Link href={SETTINGS_PATH} />}>
                 <RiSettings3Line />
                 Settings
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                render={<Link href={SETTINGS_API_TOKENS_PATH} />}
+              >
+                <RiKey2Line />
+                API tokens
               </DropdownMenuItem>
               <DropdownMenuItem disabled={isPending} onClick={signOut}>
                 <RiLogoutBoxRLine />

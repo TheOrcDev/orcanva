@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  RiKey2Line,
   RiLogoutBoxRLine,
   RiSettings3Line,
   RiUserLine,
@@ -22,7 +23,7 @@ import {
 import { useSignOut } from "@/hooks/use-sign-out";
 import { signInUrl } from "@/lib/auth/redirect";
 import { initials } from "@/lib/collab/identity";
-import { SETTINGS_PATH } from "@/lib/routes";
+import { SETTINGS_API_TOKENS_PATH, SETTINGS_PATH } from "@/lib/routes";
 
 export interface UserMenuViewer {
   name: string;
@@ -105,6 +106,10 @@ export const UserMenu = ({
           <DropdownMenuItem render={<Link href={SETTINGS_PATH} />}>
             <RiSettings3Line />
             Settings
+          </DropdownMenuItem>
+          <DropdownMenuItem render={<Link href={SETTINGS_API_TOKENS_PATH} />}>
+            <RiKey2Line />
+            API tokens
           </DropdownMenuItem>
           <DropdownMenuItem disabled={isPending} onClick={signOut}>
             <RiLogoutBoxRLine />

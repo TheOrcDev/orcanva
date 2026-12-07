@@ -53,6 +53,16 @@ export const createPresignedPut = (
     { expiresIn: expiresInSeconds }
   );
 
+export const createPresignedGet = (
+  key: string,
+  expiresInSeconds = 900
+): Promise<string> =>
+  getSignedUrl(
+    getClient(),
+    new GetObjectCommand({ Bucket: bucket(), Key: key }),
+    { expiresIn: expiresInSeconds }
+  );
+
 export const headObject = async (
   key: string
 ): Promise<{ size: number; contentType: string | undefined } | null> => {

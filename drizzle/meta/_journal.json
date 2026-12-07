@@ -120,6 +120,13 @@
       "when": 1793758320603,
       "tag": "0016_multi_page_contract",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796667314941,
+      "tag": "0017_api_tokens",
+      "breakpoints": true
     }
   ]
 }

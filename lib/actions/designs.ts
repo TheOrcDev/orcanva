@@ -8,7 +8,8 @@ import { isAdminSql } from "@/lib/auth/admin";
 import { ownerOfNewDesign } from "@/lib/auth/new-design";
 import { requireViewer } from "@/lib/auth/server";
 import { getDb } from "@/lib/db/client";
-import { pagesOrLegacy, visibleTo } from "@/lib/db/queries/designs";
+import { visibleTo } from "@/lib/db/queries/designs";
+import { duplicateDesignForViewer } from "@/lib/db/queries/duplicate";
 import { insertNewDesign } from "@/lib/db/queries/new-design";
 import {
   designElements,
@@ -24,11 +25,7 @@ import {
 } from "@/lib/document/element-input";
 import type { ResizedCopyInput } from "@/lib/document/element-input";
 import { createDocument } from "@/lib/document/factories";
-import {
-  documentVersionFor,
-  firstPageIdOf,
-  sortPages,
-} from "@/lib/document/pages";
+import { documentVersionFor, sortPages } from "@/lib/document/pages";
 import { purgeStorageCache } from "@/lib/storage/cdn";
 import { thumbnailKey } from "@/lib/storage/keys";
 import { copyObject, deleteObject } from "@/lib/storage/s3";
@@ -167,96 +164,18 @@ export const setDesignVisibility = async (
   refreshStudio();
 };
 
-const COPY_SUFFIX = " copy";
-
 // "Make a copy": a full copy (pages, elements, preview) of any design the
 // viewer can open, owned by them, to rework without touching the original.
 // Its version history stays with the original.
-// Assets are shared, so no files are copied. Page and element ids only need
-// to be unique within a design, so rows copy as-is; elements stored without
-// a page (by code from before pages) go on the first.
 export const duplicateDesign = async (id: string): Promise<{ id: string }> => {
   const sourceId = z.uuid().parse(id);
   const viewer = await requireViewer();
-  const db = getDb();
-  const [source] = await db
-    .select()
-    .from(designs)
-    .where(and(eq(designs.id, sourceId), visibleTo(viewer.id)))
-    .limit(1);
-  if (!source) {
-    throw new Error("Design not found");
-  }
-
-  const pages = pagesOrLegacy(
-    source,
-    await db
-      .select({
-        background: designPages.background,
-        id: designPages.id,
-        position: designPages.position,
-      })
-      .from(designPages)
-      .where(eq(designPages.designId, sourceId))
-  );
-  const firstId = pages[0]?.id ?? firstPageIdOf(sourceId);
-
-  const copy = { id: crypto.randomUUID() };
-  const name = `${source.name.slice(0, 120 - COPY_SUFFIX.length)}${COPY_SUFFIX}`;
-  await db.batch([
-    db.insert(designs).values({
-      background: source.background,
-      height: source.height,
-      id: copy.id,
-      name,
-      ownerId: viewer.id,
-      version: source.version,
-      // A copy starts out private; its owner can publish it
-      visibility: "private",
-      width: source.width,
-    }),
-    db.insert(designPages).values(
-      pages.map((page) => ({
-        background: page.background,
-        designId: copy.id,
-        id: page.id,
-        position: page.position,
-      }))
-    ),
-    db.insert(designElements).select(
-      db
-        .select({
-          data: designElements.data,
-          designId: sql<string>`${copy.id}::uuid`.as("design_id"),
-          id: designElements.id,
-          pageId:
-            sql<string>`COALESCE(${designElements.pageId}, ${firstId})`.as(
-              "page_id"
-            ),
-          position: designElements.position,
-          updatedAt: designElements.updatedAt,
-          updatedBy: sql<string | null>`null`.as("updated_by"),
-        })
-        .from(designElements)
-        .where(eq(designElements.designId, sourceId))
-    ),
-  ]);
-
-  if (source.thumbnailKey) {
-    const key = thumbnailKey(copy.id);
-    try {
-      await copyObject(source.thumbnailKey, key);
-      await db
-        .update(designs)
-        .set({ thumbnailKey: key })
-        .where(eq(designs.id, copy.id));
-    } catch {
-      // The editor regenerates a preview on first open
-    }
-  }
-
+  const copy = await duplicateDesignForViewer({
+    sourceId,
+    viewerId: viewer.id,
+  });
   refreshStudio();
-  return { id: copy.id };
+  return copy;
 };
 
 // Magic Resize's copies: a new private design of the viewer's own, every
