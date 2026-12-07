@@ -14,6 +14,7 @@ import type { Sharp } from "sharp";
 import { comparePositioned } from "@/lib/collab/positions";
 import { getDb } from "@/lib/db/client";
 import { changesStatement } from "@/lib/db/queries/changes";
+import { deleteOwnedDesign } from "@/lib/db/queries/delete-design";
 import { getDesignContent, sharedWith } from "@/lib/db/queries/designs";
 import type { DesignContent } from "@/lib/db/queries/designs";
 import { duplicateDesignForViewer } from "@/lib/db/queries/duplicate";
@@ -167,6 +168,11 @@ export const duplicateDesign = async (input: {
     sourceId: input.sourceId,
     viewerId,
   });
+};
+
+export const deleteDesign = async (designId: string): Promise<void> => {
+  const { id: viewerId } = await getViewer();
+  await deleteOwnedDesign({ designId, viewerId });
 };
 
 // A design's content, when the account may open it (as the editor checks)

@@ -26,7 +26,7 @@ import {
 import type { ResizedCopyInput } from "@/lib/document/element-input";
 import { createDocument } from "@/lib/document/factories";
 import { documentVersionFor, sortPages } from "@/lib/document/pages";
-import { purgeStorageCache } from "@/lib/storage/cdn";
+import { removeDesignFiles } from "@/lib/storage/design-files";
 import { thumbnailKey } from "@/lib/storage/keys";
 import { copyObject, deleteObject } from "@/lib/storage/s3";
 
@@ -116,16 +116,10 @@ export const deleteDesign = async (id: string): Promise<void> => {
     throw new Error("Design not found");
   }
 
-  if (row.thumbnailKey) {
-    await deleteObject(row.thumbnailKey);
-  }
-  const versionKeys = row.versionKeys ?? [];
-  await Promise.allSettled(versionKeys.map((key) => deleteObject(key)));
-  // An admin may be taking it down for what it shows
-  await purgeStorageCache([
-    ...(row.thumbnailKey ? [row.thumbnailKey] : []),
-    ...versionKeys,
-  ]).catch(() => null);
+  await removeDesignFiles({
+    thumbnailKey: row.thumbnailKey,
+    versionKeys: row.versionKeys ?? [],
+  });
   refreshStudio();
 };
 

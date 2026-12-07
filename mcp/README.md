@@ -88,12 +88,13 @@ Add a stdio server with this config:
 | `get_design` | Size, link, pages and every element's fields (bottom to top) |
 | `add_elements` | Add text, `rect`, `ellipse`, `line`, `arrow`, `graphic` (icon/emoji/sticker by id or keywords) and `image` (local path or URL). Place them with `x`/`y`, or with `place: "top-left"`, `"center"` and so on. |
 | `add_image_from_url` | Fetch a public https image (PNG/JPEG/WebP/GIF/SVG) server-side, store it like an editor upload, and add it. Private IPs are refused. SVGs are stored as PNG. |
-| `update_elements` | Change any fields (`text`, `fill`, `fontSize`, `x`, …) and/or bring to front or send to back |
+| `update_elements` | Change any fields (`text`, `fill`, `fontSize`, `x`, …) and/or bring to front or send to back. Text shadows accept `blur`/`offsetX`/`offsetY` or `blurEm`/`offsetXEm`/`offsetYEm` (em, or px converted as em = px / fontSize). |
 | `delete_elements` | Remove elements |
 | `set_background` | Solid colour or gradient for a page |
 | `add_page` | Another page, for carousels |
 | `rename_design` | Rename |
 | `duplicate_design` | Copy a design you can read into a new private design you own |
+| `delete_design` | Permanently delete a design you own (`confirm: true`). Never deletes someone else's, including public ones. Same file cleanup as the editor. |
 | `export_png` | Render a page server-side to PNG at its exact pixel size (no open editor). Returns the image and a short-lived download URL when storage allows. |
 | `get_preview` | The picture an open editor last rendered, so the agent can see its work |
 

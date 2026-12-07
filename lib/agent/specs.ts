@@ -93,26 +93,39 @@ export const textSpec = z.object({
     .optional()
     .describe("Pixels. Default 14% of page height"),
   highlight: z
-    .object({ color, padding: z.number().min(0).max(2).optional() })
+    .object({
+      color,
+      padding: z.number().min(0).max(2).optional(),
+      paddingEm: z.number().min(0).max(2).optional(),
+    })
     .optional()
-    .describe("A coloured box behind the text"),
+    .describe("A coloured box behind the text; padding/paddingEm in em"),
   italic: z.boolean().optional(),
   letterSpacing: z.number().min(-0.5).max(2).optional().describe("In em"),
   lineHeight: z.number().min(0.5).max(4).optional(),
   name: z.string().max(120).optional(),
   outline: z
-    .object({ color, width: z.number().min(0).max(1).optional() })
-    .optional()
-    .describe("Stroke around letters; width in em (0.05 is bold)"),
-  shadow: z
     .object({
-      blur: z.number().min(0).max(2).optional(),
-      color: color.optional(),
-      offsetX: z.number().min(-10).max(10).optional(),
-      offsetY: z.number().min(-10).max(10).optional(),
+      color,
+      width: z.number().min(0).max(1).optional(),
+      widthEm: z.number().min(0).max(1).optional(),
     })
     .optional()
-    .describe("Drop shadow; sizes in em"),
+    .describe("Stroke around letters; width/widthEm in em (0.05 is bold)"),
+  shadow: z
+    .object({
+      blur: z.number().min(0).max(4000).optional(),
+      blurEm: z.number().min(0).max(2).optional(),
+      color: color.optional(),
+      offsetX: z.number().min(-4000).max(4000).optional(),
+      offsetXEm: z.number().min(-10).max(10).optional(),
+      offsetY: z.number().min(-4000).max(4000).optional(),
+      offsetYEm: z.number().min(-10).max(10).optional(),
+    })
+    .optional()
+    .describe(
+      "Drop shadow. blurEm/offsetXEm/offsetYEm are em (fraction of fontSize). blur/offsetX/offsetY are the same in em, or px when larger than the em range (converted as em = px / fontSize, like the editor)"
+    ),
   text: z.string().min(1).max(5000),
   type: z.literal("text"),
   uppercase: z.boolean().optional(),
@@ -414,25 +427,143 @@ const common = (spec: {
   ...(spec.rotation === undefined ? {} : { rotation: spec.rotation }),
 });
 
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+
+const finiteNumber = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) ? value : undefined;
+
+// px = em × fontSize, as Konva draws text shadows. Friendly names are em
+// (same as add_elements); if a value is outside the em range, treat it as
+// page pixels and convert.
+const emFrom = (
+  canonical: unknown,
+  friendly: unknown,
+  fontSize: number | undefined,
+  maxEm: number
+): number | undefined => {
+  const named = finiteNumber(canonical);
+  if (named !== undefined) {
+    return named;
+  }
+  const value = finiteNumber(friendly);
+  if (value === undefined) {
+    return undefined;
+  }
+  if (fontSize !== undefined && fontSize > 0 && Math.abs(value) > maxEm) {
+    return value / fontSize;
+  }
+  return value;
+};
+
+export const canonicalizeShadow = (
+  shadow: unknown,
+  fontSize?: number
+): unknown => {
+  const record = asRecord(shadow);
+  if (!record) {
+    return shadow;
+  }
+  const blurEm = emFrom(record.blurEm, record.blur, fontSize, 2);
+  const offsetXEm = emFrom(record.offsetXEm, record.offsetX, fontSize, 10);
+  const offsetYEm = emFrom(record.offsetYEm, record.offsetY, fontSize, 10);
+  const next: Record<string, unknown> = { ...record };
+  delete next.blur;
+  delete next.offsetX;
+  delete next.offsetY;
+  if (blurEm !== undefined) {
+    next.blurEm = blurEm;
+  }
+  if (offsetXEm !== undefined) {
+    next.offsetXEm = offsetXEm;
+  }
+  if (offsetYEm !== undefined) {
+    next.offsetYEm = offsetYEm;
+  }
+  return next;
+};
+
+export const canonicalizeStroke = (
+  stroke: unknown,
+  fontSize?: number
+): unknown => {
+  const record = asRecord(stroke);
+  if (!record) {
+    return stroke;
+  }
+  const widthEm = emFrom(record.widthEm, record.width, fontSize, 1);
+  const next: Record<string, unknown> = { ...record };
+  delete next.width;
+  if (widthEm !== undefined) {
+    next.widthEm = widthEm;
+  }
+  return next;
+};
+
+export const canonicalizeHighlight = (
+  highlight: unknown,
+  fontSize?: number
+): unknown => {
+  const record = asRecord(highlight);
+  if (!record) {
+    return highlight;
+  }
+  const paddingEm = emFrom(record.paddingEm, record.padding, fontSize, 2);
+  const next: Record<string, unknown> = { ...record };
+  delete next.padding;
+  if (paddingEm !== undefined) {
+    next.paddingEm = paddingEm;
+  }
+  return next;
+};
+
+export const canonicalizeElementChanges = (
+  changes: Record<string, unknown>,
+  fontSize?: number
+): Record<string, unknown> => {
+  const next = { ...changes };
+  if (Object.hasOwn(next, "shadow")) {
+    next.shadow = canonicalizeShadow(next.shadow, fontSize);
+  }
+  if (Object.hasOwn(next, "stroke")) {
+    next.stroke = canonicalizeStroke(next.stroke, fontSize);
+  }
+  if (Object.hasOwn(next, "highlight")) {
+    next.highlight = canonicalizeHighlight(next.highlight, fontSize);
+  }
+  return next;
+};
+
+const shadowFromSpec = (spec: TextSpec, fontSize: number) => {
+  if (!spec.shadow) {
+    return null;
+  }
+  const canonical = asRecord(canonicalizeShadow(spec.shadow, fontSize)) ?? {};
+  return {
+    blurEm: finiteNumber(canonical.blurEm) ?? 0.08,
+    color: typeof canonical.color === "string" ? canonical.color : "#000000b3",
+    offsetXEm: finiteNumber(canonical.offsetXEm) ?? 0,
+    offsetYEm: finiteNumber(canonical.offsetYEm) ?? 0.06,
+  };
+};
+
 // The look a text spec asks for, on top of the heading preset's
-const textStyle = (spec: TextSpec) => ({
+const textStyle = (spec: TextSpec, fontSize: number) => ({
   highlight: spec.highlight
     ? {
         color: spec.highlight.color,
-        paddingEm: spec.highlight.padding ?? 0.25,
+        paddingEm: spec.highlight.paddingEm ?? spec.highlight.padding ?? 0.25,
         radiusEm: 0.15,
       }
     : null,
-  shadow: spec.shadow
-    ? {
-        blurEm: spec.shadow.blur ?? 0.08,
-        color: spec.shadow.color ?? "#000000b3",
-        offsetXEm: spec.shadow.offsetX ?? 0,
-        offsetYEm: spec.shadow.offsetY ?? 0.06,
-      }
-    : null,
+  shadow: shadowFromSpec(spec, fontSize),
   stroke: spec.outline
-    ? { color: spec.outline.color, widthEm: spec.outline.width ?? 0.05 }
+    ? {
+        color: spec.outline.color,
+        widthEm: spec.outline.widthEm ?? spec.outline.width ?? 0.05,
+      }
     : null,
 });
 
@@ -442,15 +573,17 @@ export const buildText = (spec: TextSpec, page: Size): DesignElement => {
   }
   const base = createTextElement("heading", page);
   const wrapping = spec.width !== undefined;
+  const fontSize =
+    finiteNumber(spec.advanced?.fontSize) ?? spec.fontSize ?? base.fontSize;
   const draft: TextElement = {
     ...base,
     ...common(spec),
-    ...textStyle(spec),
+    ...textStyle(spec, fontSize),
     align: spec.align ?? base.align,
     autoWidth: !wrapping,
     fill: spec.color ?? base.fill,
     fontId: spec.font ?? base.fontId,
-    fontSize: spec.fontSize ?? base.fontSize,
+    fontSize,
     italic: spec.italic ?? false,
     letterSpacingEm: spec.letterSpacing ?? 0,
     lineHeight: spec.lineHeight ?? base.lineHeight,
@@ -645,7 +778,17 @@ export const buildTable = (spec: TableSpec, page: Size): DesignElement => {
 export const patchElement = (
   element: DesignElement,
   changes: Record<string, unknown>
-): DesignElement => finishElement({ ...element, ...changes }, changes);
+): DesignElement => {
+  const fontSize =
+    finiteNumber(changes.fontSize) ??
+    ("fontSize" in element ? element.fontSize : undefined);
+  // Images and frames store shadows in px; only text uses em aliases.
+  const next =
+    element.type === "text"
+      ? canonicalizeElementChanges(changes, fontSize)
+      : changes;
+  return finishElement({ ...element, ...next }, next);
+};
 
 // Graphics carry their vector art, which is long and of no use to an agent
 // reading the design: show the rest

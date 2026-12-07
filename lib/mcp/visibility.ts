@@ -9,3 +9,10 @@ export const mayReadDesign = (
   viewerId: string,
   isShared: boolean
 ): boolean => roleFor(design, viewerId, isShared) !== null;
+
+// delete_design is stricter than the gallery: only the owner, never a
+// public design owned by someone else, and never an ownerless one.
+export const mayDeleteOwnedDesign = (
+  design: { ownerId: string | null },
+  viewerId: string
+): boolean => design.ownerId === viewerId;

@@ -107,8 +107,8 @@ export const ensureFont = async (request: FontRequest): Promise<void> => {
 
 // Every face a text draws with (its own, and any its marks switch to), and
 // every face a table's cells draw with
-export const waitForFonts = async (document: DesignDocument): Promise<void> => {
-  const requests = document.elements.flatMap((element) => {
+export const fontRequestsOf = (document: DesignDocument): FontRequest[] =>
+  document.elements.flatMap((element) => {
     if (element.type === "table" && element.visible) {
       return tableFontRequests(element);
     }
@@ -131,7 +131,9 @@ export const waitForFonts = async (document: DesignDocument): Promise<void> => {
       })),
     ];
   });
-  await Promise.allSettled(requests.map(ensureFont));
+
+export const waitForFonts = async (document: DesignDocument): Promise<void> => {
+  await Promise.allSettled(fontRequestsOf(document).map(ensureFont));
 };
 
 registerRenderPreparer(waitForFonts);
