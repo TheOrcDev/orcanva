@@ -1,8 +1,5 @@
-// The Graphics tab's catalog (icons, emoji, stickers), read from the files
-// the app serves in public/graphics rather than fetched over HTTP
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-
+// The Graphics tab's catalog (icons, emoji, stickers). Stdio reads
+// public/graphics from disk; hosted fetches the same files from SITE_URL.
 import { findBuiltinGraphic } from "@/lib/graphics/builtin";
 import {
   INDEX_FILE,
@@ -16,19 +13,18 @@ import type { GraphicEntry, GraphicKind } from "@/lib/graphics/entry";
 import { prepareSearch, searchGraphics } from "@/lib/graphics/search";
 import type { SearchIndex } from "@/lib/graphics/search";
 
-const ROOT = path.resolve(
-  import.meta.dirname,
-  "../public/graphics",
-  CATALOG_VERSION
-);
+import { readPublicJson } from "./public-files";
+
+const catalogFile = (file: string): string =>
+  `graphics/${CATALOG_VERSION}/${file}`;
 
 interface Catalog {
   byId: Map<string, IndexRow>;
   search: SearchIndex;
 }
 
-const readJson = async (file: string): Promise<unknown> =>
-  JSON.parse(await readFile(path.join(ROOT, file), "utf-8"));
+const readJson = (file: string): Promise<unknown> =>
+  readPublicJson(catalogFile(file));
 
 let catalog: Promise<Catalog> | null = null;
 const shards = new Map<number, Promise<Shard>>();

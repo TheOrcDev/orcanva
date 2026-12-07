@@ -36,6 +36,7 @@ import { readTemplate } from "@/lib/templates/read";
 import { MAX_IMAGE_SIDE, displayName } from "@/lib/upload/prepare-image";
 
 import { mcpActor, mcpAllowsLocalFiles } from "./context";
+import { readPublicBytes } from "./public-files";
 
 export interface Viewer {
   id: string;
@@ -466,9 +467,8 @@ const loadAssetBytes = async (row: {
 }): Promise<PageImage | null> => {
   if (row.origin === "template") {
     try {
-      const file = path.resolve(import.meta.dirname, "../public", row.key);
       return {
-        bytes: new Uint8Array(await readFile(file)),
+        bytes: await readPublicBytes(row.key),
         mimeType: row.mimeType,
       };
     } catch {
