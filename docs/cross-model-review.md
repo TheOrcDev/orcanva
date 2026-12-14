@@ -59,7 +59,7 @@ The `Cross-model review` workflow (`.github/workflows/review.yml`) runs `scripts
 
 ### Limits: what the check cannot stop
 
-GitHub runs a `pull_request` workflow from the PR's own copy of the workflow file. So a PR that edits `.github/workflows/review.yml` can change which checker runs, or skip it, and pass itself. Running the base branch's checker does not prevent that. The check is advisory today: `main` has no branch protection, so a red check does not block a merge, and a direct push to `main` skips PRs entirely.
+GitHub runs a `pull_request` workflow from the PR's own copy of the workflow file. So a PR that edits `.github/workflows/review.yml` can change which checker runs, or skip it, and pass itself. Running the base branch's checker does not prevent that. The check is advisory today: `main` has no branch protection, so a red check does not block a merge, and a direct push to `main` skips PRs entirely. The parser also reads a few rare markdown forms differently from how GitHub renders them, such as several HTML comments chained on one line or tab-indented code; that is accepted because the check confirms that a review was claimed, not that it happened.
 
 If this check ever becomes required, it needs all three of these owner settings:
 
