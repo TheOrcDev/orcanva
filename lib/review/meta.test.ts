@@ -341,16 +341,38 @@ describe("checkReview follows CommonMark fences and comments", () => {
     expect(checkReview(body).status).toBe("reviewed");
   });
 
-  it("skips a comment that opens and closes on later lines", () => {
+  it("skips a comment block that closes on a later line", () => {
     const body = [
       "## Review",
-      "Notes <!-- start",
+      "<!-- start",
       "- Verdict: PASS",
       "end --> - Author model: Claude Opus 5.5",
       "- Reviewer model: Gemini 4 Neon",
       "- Verdict: pending",
     ].join("\n");
     expect(checkReview(body).status).toBe("pending");
+  });
+});
+
+describe("checkReview reads a lone <!-- mid-line as text", () => {
+  it("does not let <!-- in inline code hide the rest of the body", () => {
+    const body = [
+      "## What and why",
+      "An unclosed `<!--` inside a code block no longer hides the heading.",
+      "## Review",
+      ...reviewLines("Claude Opus 5.5", "Gemini 4 Neon", "pending"),
+    ].join("\n");
+    expect(checkReview(body).status).toBe("pending");
+  });
+
+  it("still strips a complete comment in the middle of a line", () => {
+    const body = [
+      "## Review",
+      "- Author model: Claude Opus 5.5 <!-- Gemini 4 Neon -->",
+      "- Reviewer model: Gemini 4 Neon",
+      "- Verdict: PASS",
+    ].join("\n");
+    expect(checkReview(body).status).toBe("reviewed");
   });
 });
 

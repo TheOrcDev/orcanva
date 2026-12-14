@@ -36,8 +36,12 @@ const FAMILY_TOKENS: readonly (readonly [ModelFamily, RegExp])[] = [
   ["human", /^human$/u],
 ];
 
-const COMMENT_OPEN = "<!--";
 const COMMENT_CLOSE = "-->";
+// CommonMark: a comment that spans lines is an HTML block, which starts
+// with "<!--" at the start of a line. Mid-line, only a complete
+// "<!-- ... -->" is a comment; a lone "<!--" (say in `code`) is text.
+const COMMENT_BLOCK_START = /^ {0,3}<!--/u;
+const INLINE_COMMENT = /<!--[\s\S]*?-->/gu;
 const LINE_BREAK = /\r?\n/u;
 // CommonMark: a backtick fence's info string has no backticks (so ```x```
 // is an inline code span), and a closing fence has only spaces after it.
@@ -164,28 +168,25 @@ interface ScanState {
 }
 
 /**
- * Removes HTML comments from one line, which may start inside a comment.
- * Returns the visible text and whether a comment is still open at its end.
+ * Removes HTML comments from one line, which may start inside a comment
+ * block. Returns the visible text and whether a comment block is still
+ * open at its end.
  */
 const stripComments = (
   line: string,
   inComment: boolean
 ): { text: string; open: boolean } => {
   let rest = line;
-  let text = "";
-  let open = inComment;
-  while (rest) {
-    const marker = open ? COMMENT_CLOSE : COMMENT_OPEN;
-    const at = rest.indexOf(marker);
-    if (at === -1) {
-      text += open ? "" : rest;
-      break;
+  if (inComment) {
+    const end = rest.indexOf(COMMENT_CLOSE);
+    if (end === -1) {
+      return { open: true, text: "" };
     }
-    text += open ? "" : rest.slice(0, at);
-    rest = rest.slice(at + marker.length);
-    open = !open;
+    rest = rest.slice(end + COMMENT_CLOSE.length);
+  } else if (COMMENT_BLOCK_START.test(rest) && !rest.includes(COMMENT_CLOSE)) {
+    return { open: true, text: "" };
   }
-  return { open, text };
+  return { open: false, text: rest.replaceAll(INLINE_COMMENT, "") };
 };
 
 const closesFence = (line: string, fence: string): boolean => {
