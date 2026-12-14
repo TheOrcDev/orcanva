@@ -1,6 +1,6 @@
 # 09. turn every bug we fixed into a test that fails on the old code
 
-Status: in progress (slice 1: SEO and metadata fixes)
+Status: in progress (slice 1 merged in PR #12; slice 2: tighter SEO tests, the asset-variant index, the first skips)
 
 Fit: good (34 `fix(...)` commits on `main` — 24 without an accompanying test in the commit — plus 4 uncommitted table-ops bugfixes in sibling worktree `/home/orcdev/projects/orcanva-71fae85a`, directly testable with Vitest against `<sha>~1`)
 
@@ -98,6 +98,20 @@ One row per fixed bug that now has a test proven to fail on the fix's parent. "O
 | `089e14b` fix(seo) | `orcanva.vercel.app` served duplicate pages instead of redirecting to www | `next.config.test.ts` (checks the source with Next's own `getPathMatch`) | `5fc241d`: 2 failed / 2 | 2 passed | `expected undefined to be defined` (no Vercel-host redirect) |
 | `7973966` fix(seo) | The auth middleware ran on every path and sent `/robots.txt`, `/sitemap.xml` and unknown URLs to sign-in | `proxy.test.ts` (auth middleware mocked) | `2c12ce6`: 5 failed / 12 | 12 passed | `expected "vi.fn()" to not be called at all, but actually been called 1 times` for each of `/robots.txt`, `/sitemap.xml`, `/no-such-page`, `/studio-not-a-route`, `/designs` |
 | `9465076` fix(meta) | Share images and canonical URLs resolved against `orcanva.vercel.app` | `app/layout.test.ts` (fonts and providers mocked) | `946445e`: 1 failed / 1 | 1 passed | `expected 'https://orcanva.vercel.app/' to be 'https://www.orcanva.app/'` |
+| `2b618bb` fix(images) | The one-copy-per-photo index cast an enum to text (Postgres refuses that in an index predicate), and `erased` sorted after `no-background`, so a sort-position predicate would have covered erases | `lib/assets/variants.test.ts` (replays the migrations' enum statements for the database's real sort order, and reads the index predicate from the Drizzle schema) | `8fca8d3`: 2 failed / 4 | 4 passed | `expected false to be true` (a reused kind sorts before `erased`), `expected '"assets"."variant"::text <> \'erased\'' not to contain '::'` |
+
+Slice 2 also tightened the slice 1 tests after Neon's review of PR #12. `proxy.test.ts` now checks the middleware's `publicRoutes`, includes `/new/...`, and checks `config.matcher` compiled with Next's own `getMiddlewareMatchers`. `next.config.test.ts` checks the captured `path` param and that `has` holds only the host condition. Both env-stubbing tests restore their env afterwards. Re-proved:
+
+- `proxy.test.ts`: at `2c12ce6` (parent), 8 failed / 28. At `7973966` (fix), 26 passed / 28. The 2 failures at the fix are the `/graphics/` and `/template-files/` matcher cases, which arrived later with features `968fb6f` and `0aa367f`; at `0aa367f`, 28 passed / 28. The new `publicRoutes` check fails on the parent because it lacked `/new` and `/auth`.
+- `next.config.test.ts`: at `5fc241d`, 2 failed / 2. At `089e14b`, 2 passed.
+- `app/layout.test.ts`: at `946445e`, 1 failed / 1. At `9465076`, 1 passed.
+
+### Skipped so far
+
+| Fix | Why there is no test yet |
+| --- | --- |
+| `fd6e072` fix(preview) | A refresh of measured widths in `lib/youtube-preview/layout.ts` (search 360 → 500, up next 168 → 288). The "bug" was stale data, not logic, so a test could only pin the constants, and that would be a change detector, not a regression test. Plan 04 re-measures these against YouTube. |
+| `2f3812e` fix(brand-kit) | The check (`kit.colors.includes(normalizeHex(draft) ?? draft)`) sits inside the `ColorsCard` React component. Testing it means moving it into a pure function first, a production change that the plan's guardrail says needs approval. It also needs a DOM runner otherwise. Candidate for a later slice if approved. |
 
 ## Result (fill in after the run)
 
