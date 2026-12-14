@@ -1,0 +1,80 @@
+# 08. let two different models decide on their own. then make them argue
+
+Status: planned
+
+Fit: good (both Claude Opus 5.5 on Claude Hub and Gemini 4 Neon on Antigravity are available for true blind cross-family debate, and Orcanva has concrete expensive-to-reverse architecture forks ahead with 0 ADRs today)
+
+## Measured baseline
+
+- Metric:
+  - Architecture Decision Records (ADRs) in the repo: **0** (no `docs/decisions/` or `plans/` directory exists).
+  - Recorded blind two-model independent decisions + round-two arguments: **0**.
+  - Available distinct model families: **2** — **Claude Opus 5.5** (Claude Hub) and **Gemini 4 Neon** (Antigravity).
+  - Concrete expensive-to-reverse architectural decisions currently open or looming in Orcanva (identified from codebase + open PR #8 + `DEVELOPMENT.md`):
+    1. **Server-side / MCP rendering architecture** (immediate — open PR `#8` already hit font/glyph/rotation divergence in `lib/export/server-png.ts` vs client Konva rendering): maintain a custom server-side SVG/Sharp/font renderer vs headless browser/Canvas rendering vs a shared pure layout IR consumed by both Konva and server export.
+    2. **Collaboration conflict semantics as rich text & tables scale** (`lib/collab/sync-state.ts` + `outbox.ts`): keep whole-element row-level LWW on Neon Realtime vs introduce field/sub-element merge or CRDTs (Yjs/Automerge) for concurrent text/table edits.
+    3. **Long-term client canvas engine & offline/guest storage model** (optional follow-up): Konva 2D + shared WebGL2 offscreen context vs unified WebGL/WebGPU renderer.
+- Value: **0** ADRs; **0** recorded two-model debates; **2** active model families available.
+- Command or tool that produced it:
+  - `ls -la` (verified no `docs/` or `plans/` directory)
+  - `gh pr list --state all` (inspected PR #8 findings on `lib/export/server-png.ts` & `lib/export/server-fonts.ts`)
+  - Read `DEVELOPMENT.md` lines 198–227 and `lib/collab/sync-state.ts`
+- Machine and input: Linux `7.3.6-17-omarchy` x86_64, clean checkout at `4861ae4`.
+- Date measured: 2026-12-14
+
+## Delusional target
+
+The prompt taken literally (100x, half, every, zero):
+
+Run a strict blind two-model decision and adversarial debate (**Claude Opus 5.5** vs **Gemini 4 Neon**) on **every** expensive-to-reverse architectural fork in Orcanva, test every factual claim against evidence, and record each ADR in the repo for the owner's final call.
+
+Where the target is real, and where it is not (one or two lines):
+
+This is **100% real** for 1–2 concrete, high-stakes decisions right now (starting with **Decision #1: Server/MCP PNG rendering parity** and **Decision #2: Collaboration LWW vs sub-element merge/CRDT**). Applying it to small tactical choices would violate the guardrail ("do not use it for small ones").
+
+## Likely real gain
+
+- **Estimated:** Prevents expensive rework on MCP/server export parity (PR #8's exact pain point) and collaboration scaling by surfacing hidden constraints (Vercel serverless size limits, font licensing/bundling, Docker Alpine image bloat, Neon HTTP transaction constraints, offline/guest behavior) before code is written — producing 2 concise ADRs (`docs/decisions/0001-*.md`, `0002-*.md`) with verified evidence for the owner to decide.
+
+## Steps
+
+1. **Frame Decision #1 (and #2) as crisp, constraint-backed briefs.** Write each decision as one question with hard verified constraints from the repo (Vercel + Alpine Docker `output: "standalone"` target, 40 Google Fonts + curved text + WebGL filters/effects + tables, Neon HTTP no interactive transactions, zero-cost open-source hosting). Confirm with the owner which 1–2 decisions to debate first.
+2. **Round 1 — Blind independent positions (fresh sessions, zero shared context).**
+   - Give the exact same brief to **Claude Opus 5.5** (fresh Claude Hub session) and **Gemini 4 Neon** (fresh Antigravity session) independently.
+   - Neither model sees the other's answer. Record both full proposals, trade-offs, and key factual claims verbatim.
+3. **Round 2 — Cross-examination / strongest objections.**
+   - Show Claude Opus 5.5's answer to Gemini 4 Neon and ask for its strongest objections and failure modes; show Gemini 4 Neon's answer to Claude Opus 5.5 and ask for the same.
+   - Record what changed, which assumptions collapsed, and what concrete factual claims remain disputed.
+4. **Verify disputed factual claims against real evidence.** Test every material claim (e.g., actual Docker image size delta, serverless bundle limit, `resvg`/Sharp/Canvas/Playwright font-shaping support for Anton/curved text/RTL, Neon Realtime payload limits) using commands or primary documentation — never accept a confident model's assertion unverified.
+5. **Write the ADR(s) under `docs/decisions/` and stop for the owner's call.** Record the question, both Round 1 positions, Round 2 objections, verified evidence, rejected options, and recommended pick — clearly leaving the final decision to the repo owner.
+
+## Risks and guardrails
+
+- Risk: Context contamination (passing one model's framing into the other's Round 1 prompt), both models hallucinating the same library limitation without verification, or debating a trivial decision not worth the ceremony.
+- Guardrail (from `references/08-two-models-argue.md`):
+  - **Fresh sessions** with zero shared context for Round 1.
+  - **Different model families** (**Claude Opus 5.5** vs **Gemini 4 Neon**).
+  - **Check arguments against evidence** — run a real check or cite primary docs for every material claim.
+  - **The owner makes the final call**; models advise.
+  - **Write the decision down** in the repo (what, why, what was rejected).
+  - **Only for decisions expensive to reverse** — never for small choices.
+- Rollback: Pure markdown ADRs in `docs/decisions/`; zero runtime code changed.
+
+## Effort
+
+**S** — Running two fresh cross-model sessions + one objection round + fact-checking 3–5 concrete technical claims per decision takes minimal time and yields high architectural clarity.
+
+## Proof to show when done
+
+- Before: `0` ADRs and `0` recorded cross-model debates in the repo.
+- After: `docs/decisions/0001-<slug>.md` (and `0002` if approved) containing verbatim Round 1 positions from Claude Opus 5.5 and Gemini 4 Neon, Round 2 objections, command/doc verification results for disputed claims, and options ready for owner sign-off.
+- Test that fails on the old code: Not a code bugfix — verification is the empirical evidence log disproving or confirming every contested factual claim from Round 2 (e.g., reproducing a concrete rendering/font/bundle failure case).
+- Reviewer (different model) and findings: Inherently cross-checked by both Claude Opus 5.5 and Gemini 4 Neon; each model audits the final ADR summary to verify its objections and evidence were faithfully represented.
+
+## Result (fill in after the run)
+
+- After value:
+- Real gain vs target:
+- Why the gap:
+- Review findings closed:
+- Follow-ups:
