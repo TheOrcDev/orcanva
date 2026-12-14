@@ -1,6 +1,6 @@
 # 09. turn every bug we fixed into a test that fails on the old code
 
-Status: in progress (slice 1 merged in PR #12; slice 2: tighter SEO tests, the asset-variant index, the first skips)
+Status: done (PRs #12, #13 and slice 3)
 
 Fit: good (34 `fix(...)` commits on `main` — 24 without an accompanying test in the commit — plus 4 uncommitted table-ops bugfixes in sibling worktree `/home/orcdev/projects/orcanva-71fae85a`, directly testable with Vitest against `<sha>~1`)
 
@@ -99,6 +99,7 @@ One row per fixed bug that now has a test proven to fail on the fix's parent. "O
 | `7973966` fix(seo) | The auth middleware ran on every path and sent `/robots.txt`, `/sitemap.xml` and unknown URLs to sign-in | `proxy.test.ts` (auth middleware mocked) | `2c12ce6`: 5 failed / 12 | 12 passed | `expected "vi.fn()" to not be called at all, but actually been called 1 times` for each of `/robots.txt`, `/sitemap.xml`, `/no-such-page`, `/studio-not-a-route`, `/designs` |
 | `9465076` fix(meta) | Share images and canonical URLs resolved against `orcanva.vercel.app` | `app/layout.test.ts` (fonts and providers mocked) | `946445e`: 1 failed / 1 | 1 passed | `expected 'https://orcanva.vercel.app/' to be 'https://www.orcanva.app/'` |
 | `2b618bb` fix(images) | The one-copy-per-photo index cast an enum to text (Postgres refuses that in an index predicate), and `erased` sorted after `no-background`, so a sort-position predicate would have covered erases | `lib/assets/variants.test.ts` (replays the migrations' enum statements for the database's real sort order, and reads the index predicate from the Drizzle schema) | `8fca8d3`: 2 failed / 4 | 4 passed | `expected false to be true` (a reused kind sorts before `erased`), `expected '"assets"."variant"::text <> \'erased\'' not to contain '::'` |
+| `c557053` fix(docker) | The runner (plain `alpine:3.24`) took node's binary from `node:24-alpine`, a floating tag on whatever Alpine release Docker Hub picked, so node could miss the libraries it was built against. There was also no healthcheck | `dockerfile.test.ts` (parses ARG defaults and stages, follows `FROM <stage>`, and checks that the runner and every stage it copies from pin one Alpine release, plus a HEALTHCHECK on `/robots.txt` in the final stage) | `6f737da`: 2 failed / 2 | 2 passed | `node:24-alpine: expected '' to match /^\d+\.\d+$/u` (floating release), `expected undefined to be defined` (no healthcheck) |
 
 Slice 2 also tightened the slice 1 tests after Neon's review of PR #12. `proxy.test.ts` now checks the middleware's `publicRoutes`, includes `/new/...`, and checks `config.matcher` compiled with Next's own `getMiddlewareMatchers`. `next.config.test.ts` checks the captured `path` param and that `has` holds only the host condition. Both env-stubbing tests restore their env afterwards. Re-proved:
 
@@ -106,17 +107,61 @@ Slice 2 also tightened the slice 1 tests after Neon's review of PR #12. `proxy.t
 - `next.config.test.ts`: at `5fc241d`, 2 failed / 2. At `089e14b`, 2 passed.
 - `app/layout.test.ts`: at `946445e`, 1 failed / 1. At `9465076`, 1 passed.
 
-### Skipped so far
+### Slice 3: Neon's findings on PR #13
 
-| Fix | Why there is no test yet |
+- `lib/assets/variants.test.ts` now replays the migrations in `drizzle/meta/_journal.json` order and accepts `ADD VALUE IF NOT EXISTS`. It takes the last `CREATE UNIQUE INDEX` (or `DROP INDEX`) of the index, with or without WHERE, and checks that the kind the predicate names came with `CREATE TYPE` in an earlier migration, because Postgres can't use a value added in the same transaction. Seeded faults in a throwaway worktree, old test (`160a66c`) against new:
+
+  | Seeded fault | Old test | New test |
+  | --- | --- | --- |
+  | A later migration drops and recreates the index without WHERE | 4 passed (missed) | 1 failed: `is last created in the migrations with the schema's predicate` |
+  | `ADD VALUE IF NOT EXISTS 'erased' BEFORE ...` | 1 failed (false alarm: `erased` not added) | 5 passed |
+  | Journal order differs from filename order (`0001` renamed `9999`, still `idx` 1) | 2 failed (false alarm) | 5 passed |
+  | `no-background` added by `ADD VALUE` in the index's own migration | 4 passed (missed) | 1 failed: `names a kind that exists before the migration that uses it` |
+
+  Against history: `8fca8d3` (parent of `2b618bb`), 2 failed / 5. `2b618bb`, 5 passed.
+
+- `proxy.test.ts` now runs `config.matcher` through Next's own runtime matcher (`getMiddlewareRouteMatcher`), which builds each RegExp without the "u" flag. Same results: `2c12ce6`, 8 failed / 28. `7973966`, 26 / 28 (the 2 later static-file guards). `0aa367f`, 28 / 28.
+
+### The 11 fixes that came with tests
+
+Each commit's own test files were run at `<sha>~1` and at `<sha>` (today's `node_modules`). All 11 fail before the fix and pass on it:
+
+| Fix | At `<sha>~1` | At `<sha>` | Kind of failure |
+| --- | --- | --- | --- |
+| `d058d71` fix(review) | 6 failed / 45 | 45 passed | assertions |
+| `c1f607c` fix(editor) | 6 failed / 104 | 110 passed | assertions, plus `lib/text/fit.test.ts`, which imports a module the fix added |
+| `96eff35` | 3 failed / 25 | 25 passed | assertions |
+| `6726152` | 4 failed / 4 | 4 passed | assertions |
+| `6c62dd8` fix(page) | 2 failed / 9 | 12 passed | assertions, plus `lib/document/color.test.ts`, which imports a module the fix added |
+| `5e8cd88` fix(collab) | no tests ran | 7 passed | **import only**: `lib/editor/asset-resolver` is new in the fix, so the proof is trivial |
+| `331d8a2` | 1 failed / 6 | 6 passed | assertions |
+| `b61cb74` | 1 failed / 8 | 8 passed | assertions |
+| `aed62a7` | 1 failed / 7 | 7 passed | assertions |
+| `43a192f` | 2 failed / 2 | 2 passed | assertions |
+| `807ed4e` | 1 failed / 9 | 9 passed | assertions |
+
+### Skipped, with the reason (19 of the 24 untested fixes)
+
+| Fix | Why there is no test |
 | --- | --- |
-| `fd6e072` fix(preview) | A refresh of measured widths in `lib/youtube-preview/layout.ts` (search 360 → 500, up next 168 → 288). The "bug" was stale data, not logic, so a test could only pin the constants, and that would be a change detector, not a regression test. Plan 04 re-measures these against YouTube. |
-| `2f3812e` fix(brand-kit) | The check (`kit.colors.includes(normalizeHex(draft) ?? draft)`) sits inside the `ColorsCard` React component. Testing it means moving it into a pure function first, a production change that the plan's guardrail says needs approval. It also needs a DOM runner otherwise. Candidate for a later slice if approved. |
+| `fd6e072` fix(preview) | Stale data, not logic: a refresh of measured YouTube widths. A test could only pin constants. Plan 04 re-measures them. |
+| `2f3812e` fix(brand-kit) | Needs a production refactor: the duplicate check sits inside the `ColorsCard` component. |
+| `514a615` fix(images) | Needs a production refactor: `onProgress` is private to the AI web worker, which registers a global `message` listener and loads Transformers.js on import. The other half is toolbar CSS. |
+| `069898b` fix(photos) | Needs a production refactor and a canvas: it resizes a Konva node inside `element-node.tsx`. |
+| `f3bd2b9` fix(pages) | Needs a production refactor and a canvas: `drawPicture` is private to `history-sheet.tsx` and draws with Konva. |
+| `6b604eb`, `ff14729`, `cd73e7d`, `fc86426`, `f99a72d`, `2696d96`, `fd82bb3`, `c3e4e89`, `d895cf5`, `f1c431f` | Layout, CSS and visual fixes (scrolling, z-index, chip layout, shadows, favicon, landing grid). Need a browser runner (Playwright) to test honestly. A regex over TSX would be a change detector. |
+| `290d62e` fix(comments) | Markup (`aria-hidden` on avatar initials). Needs a DOM runner (jsdom plus Testing Library), which the repo doesn't have. |
+| `7a7779a` fix(theme) | A keyboard shortcut in `theme-provider.tsx`. Needs a DOM runner. |
+| `fa0df96` fix(images) | Moved background removal from a server route into the browser. A feature move rather than a bug with a reproducible input; the in-browser model needs WebGPU/WASM. |
+| `200a198` fix | Lint errors and lint script paths. Now guarded by the `CI` workflow's `pnpm lint` (plan 03), not a unit test. |
+
+The 4 table-ops bugs in the sibling worktree (`/home/orcdev/projects/orcanva-71fae85a`) stay out of scope until the owner decides on that work.
 
 ## Result (fill in after the run)
 
-- After value:
-- Real gain vs target:
-- Why the gap:
-- Review findings closed:
-- Follow-ups:
+- After value: fix commits with a regression test: **11 → 16 of 35** (46%). Tests proven to fail on the fix's parent and pass on the fix: **0 → 16** (the 11 existing, one of them only through a missing import, plus 5 new). Skipped with a written reason: **19**. Measured on `main` at `160a66c` with `git log --grep='^fix'` and the runs above.
+- Real gain vs target: the target was every fixed bug. Real: 16 / 35 (46%), not 100%. Of the fixes a Node test can reach without changing production code, 16 of 16.
+- Why the gap: 14 of the 19 skips are CSS, layout, markup or keyboard fixes that need a browser or DOM runner the repo doesn't have. 4 need a production refactor first (logic private to a component or a web worker). 1 was stale data.
+- Review findings closed: PR #12 (Neon, PASS), 3 minor, fixed in PR #13. PR #13 (Neon, PASS), 5 minor, fixed in slice 3 with seeded-fault proof.
+- Tests added: `next.config.test.ts`, `proxy.test.ts`, `app/layout.test.ts`, `lib/assets/variants.test.ts`, `dockerfile.test.ts`.
+- Follow-ups: a Playwright or jsdom runner would open up 12 of the skips. Extracting the brand-kit duplicate check and the worker's progress filter into pure functions would open up 2 more, if the owner approves the refactor. The 4 sibling-worktree table bugs wait on the owner.

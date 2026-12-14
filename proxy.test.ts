@@ -4,6 +4,8 @@
 // URL answered 307 to /auth/sign-in. Only the routes that read the session
 // may reach the middleware, and each of those must be one of its public
 // routes, or signed-out visitors are sent to sign-in there too.
+import type { ProxyMatcher } from "next/dist/build/analysis/get-page-static-info";
+import { getMiddlewareRouteMatcher } from "next/dist/shared/lib/router/utils/middleware-route-matcher";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -32,7 +34,7 @@ const { getMiddlewareMatchers } =
     getMiddlewareMatchers: (
       matcher: string[],
       nextConfig: object
-    ) => { regexp: string }[];
+    ) => ProxyMatcher[];
   };
 
 const SESSION_PATHS = [
@@ -94,11 +96,13 @@ describe("proxy", () => {
 });
 
 describe("proxy config.matcher", () => {
-  const patterns = getMiddlewareMatchers(config.matcher, {}).map(
-    ({ regexp }) => new RegExp(regexp, "u")
+  // Next's own runtime matcher, which builds each RegExp without the "u"
+  // flag; the matcher has no has/missing conditions, so it never reads the
+  // request or query
+  const matches = getMiddlewareRouteMatcher(
+    getMiddlewareMatchers(config.matcher, {})
   );
-  const matched = (path: string) =>
-    patterns.some((pattern) => pattern.test(path));
+  const matched = (path: string) => matches(path, {} as never, {});
 
   it.each(SESSION_PATHS)("sends %s through the proxy", (path) => {
     expect(matched(path)).toBe(true);
