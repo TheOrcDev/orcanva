@@ -4,6 +4,14 @@ import { describe, expect, it } from "vitest";
 
 import { checkReview, modelFamily } from "@/lib/review/meta";
 
+const FENCE = "```";
+
+const reviewLines = (author: string, reviewer: string, verdict?: string) => [
+  `- Author model: ${author}`,
+  `- Reviewer model: ${reviewer}`,
+  ...(verdict === undefined ? [] : [`- Verdict: ${verdict}`]),
+];
+
 const block = (author: string, reviewer: string, verdict?: string) =>
   [
     "## What and why",
@@ -12,10 +20,14 @@ const block = (author: string, reviewer: string, verdict?: string) =>
     "",
     "## Review",
     "",
-    `- Author model: ${author}`,
-    `- Reviewer model: ${reviewer}`,
-    ...(verdict === undefined ? [] : [`- Verdict: ${verdict}`]),
+    ...reviewLines(author, reviewer, verdict),
   ].join("\n");
+
+const quoted = (marker: string) => [
+  marker,
+  ...reviewLines("Claude Opus 5.5", "Gemini 4 Neon", "PASS"),
+  marker,
+];
 
 describe("modelFamily", () => {
   it("maps the models we use to their family", () => {
@@ -28,9 +40,26 @@ describe("modelFamily", () => {
     expect(modelFamily("human")).toBe("human");
   });
 
+  it("reads underscore and compact model ids", () => {
+    expect(modelFamily("claude_opus_5")).toBe("claude");
+    expect(modelFamily("gemini_4_neon")).toBe("gemini");
+    expect(modelFamily("claude5")).toBe("claude");
+    expect(modelFamily("gemini4")).toBe("gemini");
+    expect(modelFamily("o3")).toBe("openai");
+    expect(modelFamily("o4-mini")).toBe("openai");
+  });
+
+  it("ignores a note in parentheses after the name", () => {
+    expect(modelFamily("Claude Opus 5.5 (Neon DB fix)")).toBe("claude");
+    expect(modelFamily("Gemini 4 Neon (reviewed the Claude PR)")).toBe(
+      "gemini"
+    );
+  });
+
   it("refuses unknown and ambiguous names", () => {
     expect(modelFamily("<model>")).toBeUndefined();
     expect(modelFamily("CodeRabbit")).toBeUndefined();
+    expect(modelFamily("neonate")).toBeUndefined();
     expect(modelFamily("Claude or Gemini")).toBeUndefined();
   });
 });
@@ -68,7 +97,7 @@ describe("checkReview", () => {
     expect(sameGemini.problems.join(" ")).toContain("both gemini");
   });
 
-  it("rejects a body with no review block", () => {
+  it("rejects a body with no review section", () => {
     for (const body of ["", null, undefined, "## Summary\n\nFixes a bug."]) {
       const result = checkReview(body);
       expect(result.status).toBe("invalid");
@@ -96,10 +125,37 @@ describe("checkReview", () => {
   });
 
   it("rejects a verdict that is not PASS, NOT PASS or pending", () => {
-    const result = checkReview(
-      block("Claude Opus 5.5", "Gemini 4 Neon", "LGTM")
-    );
-    expect(result.status).toBe("invalid");
+    for (const verdict of ["LGTM", "PASS? No, NOT PASS", "pass-failed"]) {
+      const result = checkReview(
+        block("Claude Opus 5.5", "Gemini 4 Neon", verdict)
+      );
+      expect(result.status, verdict).toBe("invalid");
+      expect(result.ok, verdict).toBe(false);
+    }
+  });
+
+  it("reads a verdict wrapped in code or emphasis", () => {
+    for (const verdict of ["`PASS`", "*PASS*", "_PASS_", "**PASS**"]) {
+      expect(
+        checkReview(block("Claude Opus 5.5", "Gemini 4 Neon", verdict)).status,
+        verdict
+      ).toBe("reviewed");
+    }
+  });
+
+  it("allows a note after pending and unreviewed", () => {
+    expect(
+      checkReview(
+        block("Claude Opus 5.5", "Gemini 4 Neon", "pending (waiting on Neon)")
+      ).status
+    ).toBe("pending");
+    expect(
+      checkReview(block("human", "unreviewed (no second model)")).status
+    ).toBe("unreviewed");
+    expect(
+      checkReview(block("Claude Opus 5.5", "unreviewed (Claude offline)"))
+        .status
+    ).toBe("unreviewed");
   });
 
   it("accepts an honest unreviewed mark, but not with a verdict", () => {
@@ -124,8 +180,24 @@ describe("checkReview", () => {
     );
   });
 
+  it("lets one named human review another, but not themselves", () => {
+    expect(
+      checkReview(block("human (Alice)", "human (Bob)", "PASS")).status
+    ).toBe("reviewed");
+    for (const [author, reviewer] of [
+      ["human", "human"],
+      ["human (Alice)", "human"],
+      ["human (Alice)", "human (alice)"],
+    ]) {
+      const result = checkReview(block(author, reviewer, "PASS"));
+      expect(result.status, `${author} / ${reviewer}`).toBe("invalid");
+      expect(result.problems.join(" ")).toContain("Two humans");
+    }
+  });
+
   it("reads bold labels and ignores lines inside HTML comments", () => {
     const body = [
+      "## Review",
       "<!--",
       "- Author model: Gemini 4 Neon",
       "- Reviewer model: Claude Opus 5.5",
@@ -142,11 +214,85 @@ describe("checkReview", () => {
     });
   });
 
+  it("reads Windows line endings", () => {
+    const body = block("Claude Opus 5.5", "Gemini 4 Neon", "PASS").replaceAll(
+      "\n",
+      "\r\n"
+    );
+    expect(checkReview(body).status).toBe("reviewed");
+  });
+
   it("rejects a field that appears twice", () => {
     const body = `${block("Claude Opus 5.5", "Gemini 4 Neon", "PASS")}\n- Verdict: NOT PASS`;
     const result = checkReview(body);
     expect(result.status).toBe("invalid");
     expect(result.problems.join(" ")).toContain("more than once");
+  });
+});
+
+describe("checkReview reads only the Review section", () => {
+  it("does not take a PASS from a quoted example outside the section", () => {
+    for (const marker of [FENCE, "~~~~"]) {
+      const body = ["## What and why", "", ...quoted(marker)].join("\n");
+      const result = checkReview(body);
+      expect(result.status, marker).toBe("invalid");
+      expect(result.ok, marker).toBe(false);
+    }
+  });
+
+  it("does not count a quoted example against the real section", () => {
+    const body = [
+      "## What and why",
+      "",
+      "The block looks like this:",
+      ...quoted(FENCE),
+      "",
+      "## Review",
+      "",
+      ...reviewLines("Claude Opus 5.5", "Gemini 4 Neon", "pending"),
+    ].join("\n");
+    expect(checkReview(body).status).toBe("pending");
+  });
+
+  it("ignores field lines before the section and after it ends", () => {
+    const body = [
+      "## Proof",
+      "- Verdict: PASS (from an older run)",
+      "## Review",
+      ...reviewLines("Claude Opus 5.5", "Gemini 4 Neon", "pending"),
+      "## Notes",
+      "- Verdict: PASS",
+    ].join("\n");
+    expect(checkReview(body).status).toBe("pending");
+  });
+
+  it("ignores a fenced example inside the section", () => {
+    const body = [
+      "## Review",
+      ...quoted(FENCE),
+      ...reviewLines("Claude Opus 5.5", "Gemini 4 Neon", "NOT PASS"),
+    ].join("\n");
+    expect(checkReview(body).status).toBe("not-pass");
+  });
+
+  it("reads a Review section under a different heading level", () => {
+    const body = [
+      "# Change",
+      "### Review block",
+      ...reviewLines("Gemini 4 Neon", "Claude Opus 5.5", "PASS"),
+    ].join("\n");
+    expect(checkReview(body).status).toBe("reviewed");
+  });
+
+  it("rejects two Review sections", () => {
+    const body = [
+      block("Claude Opus 5.5", "Gemini 4 Neon", "pending"),
+      "## Review",
+      ...reviewLines("Claude Opus 5.5", "Gemini 4 Neon", "PASS"),
+    ].join("\n");
+    const result = checkReview(body);
+    expect(result.status).toBe("invalid");
+    expect(result.problems.join(" ")).toContain("2");
   });
 });
 

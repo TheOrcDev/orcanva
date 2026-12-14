@@ -5,10 +5,13 @@
 //                       the PR is not ready to merge as far as review goes
 //   pnpm review:audit   lists every PR with gh and counts how many carry a
 //                       valid cross-model review with a PASS verdict
+//
+// Plain Node runs it (node scripts/check-review-meta.ts), with no tsx and
+// no pnpm install, so it imports by relative path with the .ts extension.
 import { execFileSync } from "node:child_process";
 
-import { checkReview } from "@/lib/review/meta";
-import type { ReviewStatus } from "@/lib/review/meta";
+import { checkReview } from "../lib/review/meta.ts";
+import type { ReviewStatus } from "../lib/review/meta.ts";
 
 interface PullRequest {
   number: number;
