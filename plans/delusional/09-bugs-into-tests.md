@@ -1,6 +1,6 @@
 # 09. turn every bug we fixed into a test that fails on the old code
 
-Status: planned
+Status: in progress (slice 1: SEO and metadata fixes)
 
 Fit: good (34 `fix(...)` commits on `main` — 24 without an accompanying test in the commit — plus 4 uncommitted table-ops bugfixes in sibling worktree `/home/orcdev/projects/orcanva-71fae85a`, directly testable with Vitest against `<sha>~1`)
 
@@ -30,6 +30,13 @@ Fit: good (34 `fix(...)` commits on `main` — 24 without an accompanying test i
   - `git -C /home/orcdev/projects/orcanva-71fae85a diff lib/table/ops.ts`
 - Machine and input: Linux `7.3.6-17-omarchy` x86_64, clean checkout at `4861ae4`.
 - Date measured: 2026-12-14
+
+### Re-measured before slice 1 (2026-12-15, `main` at `d058d71`)
+
+- Command: `git log --grep='^fix' --format='%h|%s' origin/main`, then `git show --name-only --format= <sha> | grep -c '\.test\.ts$'` for each commit.
+- `fix` commits on `main`: **35** (34 at planning, plus `d058d71` from plan 03).
+- With a test file in the same commit: **11 / 35**. Without: **24 / 35** (the same 24 as listed above).
+- Regression tests proven to fail on the fix's parent: **0**.
 
 ## Delusional target
 
@@ -81,6 +88,16 @@ Writing and proving fail-before/pass-after tests for all **~10–12 logic, confi
 - After: Ledger reporting exact counts: `bugs reviewed (34 + 4 pending)`, `tests added`, `tests proven to fail on <sha>~1`, and `skipped with reason`, plus saved Vitest failure/pass logs.
 - Test that fails on the old code: Every added test is itself proven to fail on `<sha>~1` and pass on `HEAD`.
 - Reviewer (different model) and findings: Opposite model family (Claude Opus 5.5 ↔ Gemini 4 Neon) checks that every test tests root cause (no superficial mocks/regexes) and re-runs at least a sample against `<sha>~1` plus the full suite on `HEAD`.
+
+## Ledger
+
+One row per fixed bug that now has a test proven to fail on the fix's parent. "Old" means `<sha>~1` with the current test file copied in; "fix" means `<sha>` itself. Each run used a temporary worktree and today's `node_modules`.
+
+| Fix | Bug | Test | Old (`<sha>~1`) | Fix (`<sha>`) | Failure on old code |
+| --- | --- | --- | --- | --- | --- |
+| `089e14b` fix(seo) | `orcanva.vercel.app` served duplicate pages instead of redirecting to www | `next.config.test.ts` (checks the source with Next's own `getPathMatch`) | `5fc241d`: 2 failed / 2 | 2 passed | `expected undefined to be defined` (no Vercel-host redirect) |
+| `7973966` fix(seo) | The auth middleware ran on every path and sent `/robots.txt`, `/sitemap.xml` and unknown URLs to sign-in | `proxy.test.ts` (auth middleware mocked) | `2c12ce6`: 5 failed / 12 | 12 passed | `expected "vi.fn()" to not be called at all, but actually been called 1 times` for each of `/robots.txt`, `/sitemap.xml`, `/no-such-page`, `/studio-not-a-route`, `/designs` |
+| `9465076` fix(meta) | Share images and canonical URLs resolved against `orcanva.vercel.app` | `app/layout.test.ts` (fonts and providers mocked) | `946445e`: 1 failed / 1 | 1 passed | `expected 'https://orcanva.vercel.app/' to be 'https://www.orcanva.app/'` |
 
 ## Result (fill in after the run)
 
