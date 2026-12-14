@@ -296,6 +296,106 @@ describe("checkReview reads only the Review section", () => {
   });
 });
 
+describe("checkReview follows CommonMark fences and comments", () => {
+  it("does not treat an inline code span as a fence", () => {
+    const body = [
+      "```code``` is an inline span, not a fence.",
+      "## Review",
+      ...reviewLines("Claude Opus 5.5", "Gemini 4 Neon", "PASS"),
+    ].join("\n");
+    expect(checkReview(body).status).toBe("reviewed");
+  });
+
+  it("does not let a comment opened inside a code block hide the section", () => {
+    const body = [
+      FENCE,
+      "<!-- an HTML comment example that never closes",
+      FENCE,
+      "## Review",
+      "<!-- Rules: docs/cross-model-review.md -->",
+      ...reviewLines("Claude Opus 5.5", "Gemini 4 Neon", "PASS"),
+    ].join("\n");
+    expect(checkReview(body).status).toBe("reviewed");
+  });
+
+  it("does not close a fence on a line with an info string", () => {
+    const body = [
+      "## Review",
+      FENCE,
+      `${FENCE}md`,
+      ...reviewLines("Claude Opus 5.5", "Gemini 4 Neon", "PASS"),
+      FENCE,
+      ...reviewLines("Claude Opus 5.5", "Gemini 4 Neon", "pending"),
+    ].join("\n");
+    expect(checkReview(body).status).toBe("pending");
+  });
+
+  it("still closes a fence with trailing spaces", () => {
+    const body = [
+      FENCE,
+      "quoted",
+      `${FENCE}   `,
+      "## Review",
+      ...reviewLines("Claude Opus 5.5", "Gemini 4 Neon", "PASS"),
+    ].join("\n");
+    expect(checkReview(body).status).toBe("reviewed");
+  });
+
+  it("skips a comment that opens and closes on later lines", () => {
+    const body = [
+      "## Review",
+      "Notes <!-- start",
+      "- Verdict: PASS",
+      "end --> - Author model: Claude Opus 5.5",
+      "- Reviewer model: Gemini 4 Neon",
+      "- Verdict: pending",
+    ].join("\n");
+    expect(checkReview(body).status).toBe("pending");
+  });
+});
+
+describe("checkReview notes", () => {
+  it("accepts nested and several notes after a value", () => {
+    for (const verdict of [
+      "PASS (fixed F1 (code blocks))",
+      "PASS (round 2) (3 findings closed)",
+    ]) {
+      expect(
+        checkReview(block("Claude Opus 5.5", "Gemini 4 Neon", verdict)).status,
+        verdict
+      ).toBe("reviewed");
+    }
+    expect(
+      checkReview(
+        block("Claude Opus 5.5 (wrote it (mostly))", "Gemini 4 Neon", "PASS")
+      ).status
+    ).toBe("reviewed");
+  });
+
+  it("rejects unbalanced notes or text after a note", () => {
+    for (const verdict of ["PASS (open", "PASS) closed", "PASS (note) but"]) {
+      expect(
+        checkReview(block("Claude Opus 5.5", "Gemini 4 Neon", verdict)).status,
+        verdict
+      ).toBe("invalid");
+    }
+  });
+
+  it("compares human names ignoring @, case and repeated spaces", () => {
+    for (const [author, reviewer] of [
+      ["human (@alice)", "human (Alice)"],
+      ["human (Alice  Smith)", "human (alice smith)"],
+    ]) {
+      const result = checkReview(block(author, reviewer, "PASS"));
+      expect(result.status, `${author} / ${reviewer}`).toBe("invalid");
+      expect(result.problems.join(" ")).toContain("Two humans");
+    }
+    expect(
+      checkReview(block("human (@alice)", "human (@bob)", "PASS")).status
+    ).toBe("reviewed");
+  });
+});
+
 describe("the PR template", () => {
   const template = readFileSync(
     new URL("../../.github/pull_request_template.md", import.meta.url),

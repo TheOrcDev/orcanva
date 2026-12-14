@@ -1,6 +1,6 @@
 # 03. never let the model that wrote the code review it. use a different model
 
-Status: planned
+Status: done (PR #10 merged; slice 2 adds the results and the round-2 fixes)
 
 Fit: good (both Claude Opus 5.5 on Claude Hub and Gemini 4 Neon on Antigravity are available, the owner already mandates cross-model review, and 0 PRs/workflows enforce or track it yet)
 
@@ -68,8 +68,10 @@ This target is **100% real** for this workflow because both model families are a
 
 ## Result (fill in after the run)
 
-- After value:
-- Real gain vs target:
-- Why the gap:
-- Review findings closed:
-- Follow-ups:
+- After value: **1 / 9 PRs** with a cross-model review and a PASS verdict (`node scripts/check-review-meta.ts --audit`, run after PR #10 merged at `4fbb156`). Before, with the same command: **0 / 8**. PR workflows that run lint, typecheck and tests: **0 → 1** (`ci.yml`), plus **1** review gate (`review.yml`). Protocol docs: **0 → 1** (`docs/cross-model-review.md`), plus a PR template.
+- Real gain vs target: the target was 100% of changes reviewed by the other model family. Real: every new PR now gets a check that rejects a missing review, a same-family reviewer, and a `pending` or `NOT PASS` verdict. Measured history is 1 / 9 PRs (11%), not 100%: the 8 older PRs stay unreviewed.
+- Why the gap: the check is not required (no branch protection on `main`), a PR can edit `review.yml` itself (Neon F7), and direct pushes to `main` skip PRs. Closing all three needs owner settings, listed in `docs/cross-model-review.md` under "Limits".
+- Pilot: PR #10 itself. PR #8 was skipped because it is not ours to review publicly. Neon's first review found 3 major and 2 minor real bugs that the author's 15 tests had passed. The re-review found 3 minor ones. Ledger: `docs/cross-model-review.md`.
+- Review findings closed: round 1 (NOT PASS), 5 of 5 fixed, with 18 tests failing on `6043220`. Round 2 (PASS), F6 and F8 fixed in slice 2 with 7 tests failing on `4fbb156`. F7 is documented, not fixed, as the owner asked.
+- Tests added: `lib/review/meta.test.ts` and `scripts/check-review-meta.test.ts`, 43 tests in total.
+- Follow-ups: the owner may turn on branch protection with both checks required, plus `CODEOWNERS` for `.github/workflows/`, `lib/review/` and `scripts/check-review-meta.ts`.
