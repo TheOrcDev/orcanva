@@ -3,13 +3,16 @@
 // engines. Every page there must move to the same path on www for good,
 // while /api/ stays so editors open on the old address keep saving.
 import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 const VERCEL_HOST = "orcanva.vercel.app";
 
 // SITE_URL is read when next.config loads; clear it so the default applies
 vi.stubEnv("SITE_URL", "");
 const { default: nextConfig } = await import("@/next.config");
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 const vercelRedirect = async () => {
   const redirects = (await nextConfig.redirects?.()) ?? [];
@@ -27,6 +30,8 @@ describe("next.config redirects", () => {
     expect(redirect).toBeDefined();
     expect(redirect?.permanent).toBe(true);
     expect(redirect?.destination).toBe("https://www.orcanva.app/:path*");
+    // Only the host decides: no header, cookie or query condition on top
+    expect(redirect?.has).toEqual([{ type: "host", value: VERCEL_HOST }]);
   });
 
   it("matches every page but leaves the API on the old address", async () => {
@@ -36,9 +41,11 @@ describe("next.config redirects", () => {
       removeUnnamedParams: true,
       strict: true,
     });
-    for (const path of ["/", "/studio", "/design/abc123", "/robots.txt"]) {
-      expect(matches(path), path).not.toBe(false);
-    }
+    // The captured path is what :path* fills in on www
+    expect(matches("/")).toEqual({ path: "" });
+    expect(matches("/studio")).toEqual({ path: "studio" });
+    expect(matches("/design/abc123")).toEqual({ path: "design/abc123" });
+    expect(matches("/robots.txt")).toEqual({ path: "robots.txt" });
     for (const path of ["/api/designs", "/api/designs/abc123/save"]) {
       expect(matches(path), path).toBe(false);
     }
