@@ -24,6 +24,8 @@
     "template:open": "tsx scripts/open-template.ts",
     "mcp": "tsx --conditions=react-server mcp/server.ts",
     "token:create": "tsx scripts/create-token.ts",
+    "review:check": "tsx scripts/check-review-meta.ts",
+    "review:audit": "tsx scripts/check-review-meta.ts --audit",
     "test": "vitest run",
     "test:watch": "vitest"
   },

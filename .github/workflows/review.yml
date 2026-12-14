@@ -1,0 +1,37 @@
+# Checks the "Review" block of each pull request body: a different model
+# family from the author must review, and the verdict must be PASS before
+# merge. Rules: docs/cross-model-review.md. Re-runs when the body is edited.
+name: Cross-model review
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize]
+
+concurrency:
+  group: review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  review-meta:
+    name: Review block
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          # Same pnpm as the Dockerfile
+          version: 11.28.9
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The body goes through an env var, never into the script text
+      - run: pnpm review:check
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
