@@ -7,7 +7,7 @@ The model that wrote a change never reviews it. A model reviewing its own code l
 - Claude (Opus, Sonnet, Haiku, Fable) writes, so Gemini (Neon, Carbon, Hydrogen) reviews. Gemini writes, so Claude reviews.
 - A second session of the same family is not a review. Opus on Opus, or Neon on Carbon, does not count.
 - A human-written change may be reviewed by any model. A human may review any model's change.
-- One human may review another. Name both, like `human (Alice)` and `human (Bob)`, so it is clear they are different people.
+- One human may review another. Name both, like `human (Alice)` and `human (Bob)`, so it is clear they are different people. Names are compared ignoring `@`, case and repeated spaces, so `human (@alice)` and `human (Alice)` are the same person.
 - When no second model is available, write `Reviewer model: unreviewed` and say why. Never review your own work and call it reviewed.
 
 ## What the reviewer gets
@@ -49,13 +49,23 @@ Every PR body ends with a `## Review` section (the PR template has it):
 - Verdict: pending
 ```
 
-- Name one model per line. A note may follow in parentheses and never counts as the model: `Reviewer model: unreviewed (no second model this week)`, `Verdict: PASS (3 findings closed)`.
+- Name one model per line. Notes may follow in parentheses, nested or several, and never count as the model: `Reviewer model: unreviewed (no second model this week)`, `Verdict: PASS (fixed F1 (code blocks)) (round 2)`. Unbalanced parentheses, or text after a note, make the value invalid.
 - The verdict is exactly `PASS`, `NOT PASS` or `pending`, plus an optional note in parentheses. Code or emphasis around it (`` `PASS` ``, `**PASS**`) is fine; anything else is rejected.
-- Only the lines under the `## Review` heading count, up to the next heading. Lines in code blocks and HTML comments never count, so a PR can quote the format without tripping the check. One `## Review` section per PR.
+- Only the lines under the `## Review` heading count, up to the next heading. Lines in code blocks and HTML comments never count, so a PR can quote the format without tripping the check. Code blocks follow CommonMark: a line starting with ` ```code``` ` is an inline span, a fence closes only on a line of backticks or tildes alone, and `<!--` inside a code block is plain text. A comment that spans lines starts with `<!--` at the start of a line; mid-line, only a complete `<!-- ... -->` is a comment, and a lone `<!--` is text. One `## Review` section per PR.
 
 The `Cross-model review` workflow (`.github/workflows/review.yml`) runs `scripts/check-review-meta.ts` on the body. It fails when the section or a line is missing, a model name is unknown or ambiguous, both models are from the same family (or two unnamed humans), or the verdict is `pending` or `NOT PASS`. It passes on `PASS`, and on an honest `unreviewed` with a warning. It re-runs when the body is edited or a draft is marked ready. It runs the checker from the base branch with plain Node, so a PR cannot change the checker to pass itself. The parser is `lib/review/meta.ts`; run it locally with `pnpm review:check` (reads `PR_BODY`).
 
 `pnpm review:audit` lists every PR and counts how many carry a cross-model review with a PASS verdict.
+
+### Limits: what the check cannot stop
+
+GitHub runs a `pull_request` workflow from the PR's own copy of the workflow file. So a PR that edits `.github/workflows/review.yml` can change which checker runs, or skip it, and pass itself. Running the base branch's checker does not prevent that. The check is advisory today: `main` has no branch protection, so a red check does not block a merge, and a direct push to `main` skips PRs entirely. The parser also reads a few rare markdown forms differently from how GitHub renders them, such as several HTML comments chained on one line or tab-indented code; that is accepted because the check confirms that a review was claimed, not that it happened.
+
+If this check ever becomes required, it needs all three of these owner settings:
+
+- Branch protection on `main` with "Review block" and "Lint, typecheck, test" as required checks, and no direct pushes.
+- A `CODEOWNERS` entry that makes the owner review any change to `.github/workflows/`, `lib/review/` and `scripts/check-review-meta.ts`.
+- "Require review from Code Owners" turned on, so a PR that edits the gate cannot merge on the gate's own say-so.
 
 ## Review ledger
 
@@ -63,3 +73,5 @@ One row per review. Count findings by severity, how many were real, how many the
 
 | PR | Author | Reviewer | Findings (blocker/major/minor) | Real | Missed by author checks | Why the gates missed it | Verdict |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| #10 round 1 | Claude Opus 5.5 | Gemini 4 Neon | 0 / 3 / 2 | 5 of 5 | 5 of 5 | The author's 15 tests covered only inputs the author thought of: no quoted examples, notes, model slugs or human pairs. Workflow hardening (self-bypass, install, pins) is not unit-tested at all. | NOT PASS |
+| #10 round 2 | Claude Opus 5.5 | Gemini 4 Neon | 0 / 0 / 3 | 3 of 3 | 3 of 3 | CommonMark edge cases (inline spans, fence info strings, comments inside fences) and nested notes were not in the author's tests. F7 is a GitHub limit, not a parser bug: documented above, not fixed. | PASS |

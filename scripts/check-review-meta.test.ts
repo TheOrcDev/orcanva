@@ -8,6 +8,7 @@ const SCRIPT = new URL("scripts/check-review-meta.ts", ROOT).pathname;
 const PINNED_ACTION = /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}(?:\s|$)/u;
 const BASE_CHECKOUT =
   /ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/u;
+const CHECKOUT_STEP = /uses: actions\/checkout@/gu;
 const USES_LINE = /^\s*(?:-\s+)?uses:\s*(?<action>\S.*)$/gmu;
 
 const body = (verdict: string, reviewer = "Gemini 4 Neon") =>
@@ -62,6 +63,11 @@ describe("review workflow", () => {
     expect(review).toMatch(BASE_CHECKOUT);
     expect(review).toContain("run: node scripts/check-review-meta.ts");
     expect(review).not.toContain("pnpm install");
+  });
+
+  it("checks out only the base branch, never the PR head", () => {
+    expect(review).not.toContain("head.sha");
+    expect(review.match(CHECKOUT_STEP)).toHaveLength(1);
   });
 
   it("re-runs when a draft is marked ready for review", () => {

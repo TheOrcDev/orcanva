@@ -36,9 +36,17 @@ const FAMILY_TOKENS: readonly (readonly [ModelFamily, RegExp])[] = [
   ["human", /^human$/u],
 ];
 
-const HTML_COMMENT = /<!--[\s\S]*?-->/gu;
+const COMMENT_CLOSE = "-->";
+// CommonMark: a comment that spans lines is an HTML block, which starts
+// with "<!--" at the start of a line. Mid-line, only a complete
+// "<!-- ... -->" is a comment; a lone "<!--" (say in `code`) is text.
+const COMMENT_BLOCK_START = /^ {0,3}<!--/u;
+const INLINE_COMMENT = /<!--[\s\S]*?-->/gu;
 const LINE_BREAK = /\r?\n/u;
-const FENCE = /^\s{0,3}(?<marker>`{3,}|~{3,})/u;
+// CommonMark: a backtick fence's info string has no backticks (so ```x```
+// is an inline code span), and a closing fence has only spaces after it.
+const FENCE_OPEN = /^ {0,3}(?<marker>`{3,}(?=[^`]*$)|~{3,})/u;
+const FENCE_CLOSE = /^ {0,3}(?<marker>`{3,}|~{3,})\s*$/u;
 const HEADING = /^\s{0,3}(?<hashes>#{1,6})\s+(?<text>.*?)\s*#*\s*$/u;
 const REVIEW_HEADING = /^review(?:\s+block)?$/iu;
 const LIST_MARKER = /^\s*(?:[-*+]|\d+\.)\s+/u;
@@ -47,13 +55,12 @@ const LIST_MARKER = /^\s*(?:[-*+]|\d+\.)\s+/u;
 const INLINE_MARKUP = /[`*]|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu;
 const FIELD_LINE =
   /^(?<label>author model|reviewer model|verdict)\s*:\s*(?<value>.*)$/iu;
-// "name (note)": the note is free text and never counts as part of the name
-const NAME_AND_NOTE = /^(?<name>[^()]*?)\s*(?:\((?<note>[^()]*)\))?$/u;
 const TOKEN_SEPARATOR = /[^\p{L}\p{N}]+/u;
 const UNREVIEWED = /^(?:unreviewed|none)$/iu;
 const NOT_PASS = /^not[\s_-]+pass$/iu;
 const PASS = /^pass$/iu;
 const PENDING = /^(?:pending)?$/iu;
+const SPACES = /\s+/gu;
 
 const FIELD_BY_LABEL: Record<string, Field> = {
   "author model": "author",
@@ -70,14 +77,62 @@ const FIELD_LABEL: Record<Field, string> = {
 const stripMarkup = (text: string): string =>
   text.replaceAll(INLINE_MARKUP, "").trim();
 
-/** Splits "Claude Opus 5.5 (fixed the Neon DB)" into name and note. */
-const splitNote = (value: string): { name: string; note?: string } => {
-  const groups = NAME_AND_NOTE.exec(value.trim())?.groups;
-  if (!groups) {
-    return { name: value.trim() };
+/**
+ * The contents of each top-level "(...)" group in text that holds only
+ * such groups and spaces, e.g. "(fixed F1 (code blocks)) (round 2)".
+ * Undefined when the parentheses do not balance or other text sits
+ * between or after the groups.
+ */
+const readNotes = (text: string): string[] | undefined => {
+  const notes: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const char of text) {
+    if (char === "(") {
+      current += depth > 0 ? char : "";
+      depth += 1;
+    } else if (char === ")") {
+      depth -= 1;
+      if (depth < 0) {
+        return undefined;
+      }
+      if (depth === 0) {
+        notes.push(current.trim());
+        current = "";
+      } else {
+        current += char;
+      }
+    } else if (depth > 0) {
+      current += char;
+    } else if (char.trim()) {
+      return undefined;
+    }
   }
-  const note = groups.note?.trim();
-  return note ? { name: groups.name, note } : { name: groups.name };
+  return depth === 0 ? notes : undefined;
+};
+
+/**
+ * Splits "Claude Opus 5.5 (fixed the Neon DB)" into name and note. A note
+ * is free text in one or more parenthesised groups after the name, and
+ * never counts as part of the name. When the parentheses are not a clean
+ * trailing note, the whole value is the name.
+ */
+const splitNote = (value: string): { name: string; note?: string } => {
+  const text = value.trim();
+  const start = text.indexOf("(");
+  const notes = start === -1 ? undefined : readNotes(text.slice(start));
+  if (start === -1 || !notes) {
+    return { name: text };
+  }
+  const name = text.slice(0, start).trim();
+  const note = notes.join(" ").trim();
+  return note ? { name, note } : { name };
+};
+
+/** Who a human's note names, ignoring "@", case and repeated spaces. */
+const personKey = (note: string | undefined): string | undefined => {
+  const key = note?.replaceAll("@", "").replaceAll(SPACES, " ").trim();
+  return key ? key.toLowerCase() : undefined;
 };
 
 /**
@@ -104,47 +159,98 @@ export const modelFamily = (value: string): ModelFamily | undefined => {
   return [...families][0];
 };
 
+interface ScanState {
+  sections: string[][];
+  current: string[] | undefined;
+  currentLevel: number;
+  fence: string | undefined;
+  inComment: boolean;
+}
+
+/**
+ * Removes HTML comments from one line, which may start inside a comment
+ * block. Returns the visible text and whether a comment block is still
+ * open at its end.
+ */
+const stripComments = (
+  line: string,
+  inComment: boolean
+): { text: string; open: boolean } => {
+  let rest = line;
+  if (inComment) {
+    const end = rest.indexOf(COMMENT_CLOSE);
+    if (end === -1) {
+      return { open: true, text: "" };
+    }
+    rest = rest.slice(end + COMMENT_CLOSE.length);
+  } else if (COMMENT_BLOCK_START.test(rest) && !rest.includes(COMMENT_CLOSE)) {
+    return { open: true, text: "" };
+  }
+  return { open: false, text: rest.replaceAll(INLINE_COMMENT, "") };
+};
+
+const closesFence = (line: string, fence: string): boolean => {
+  const marker = FENCE_CLOSE.exec(line)?.groups?.marker;
+  return (
+    marker !== undefined &&
+    marker[0] === fence[0] &&
+    marker.length >= fence.length
+  );
+};
+
+/** Files one visible line: a Review heading, another heading, or content. */
+const placeLine = (state: ScanState, text: string) => {
+  const heading = HEADING.exec(text)?.groups;
+  if (!heading) {
+    state.current?.push(text);
+    return;
+  }
+  const level = heading.hashes.length;
+  if (REVIEW_HEADING.test(stripMarkup(heading.text))) {
+    state.current = [];
+    state.currentLevel = level;
+    state.sections.push(state.current);
+  } else if (state.current && level <= state.currentLevel) {
+    state.current = undefined;
+  }
+};
+
+const scanLine = (state: ScanState, line: string) => {
+  if (state.fence) {
+    if (closesFence(line, state.fence)) {
+      state.fence = undefined;
+    }
+    return;
+  }
+  // Comments are stripped outside fences only: inside a code block "<!--"
+  // is just text and must not hide the lines after the block.
+  const { text, open } = stripComments(line, state.inComment);
+  state.inComment = open;
+  const fence = FENCE_OPEN.exec(text)?.groups?.marker;
+  if (fence) {
+    state.fence = fence;
+    return;
+  }
+  placeLine(state, text);
+};
+
 /**
  * The lines under each "## Review" heading (any level, also "Review block"),
  * up to the next heading of the same or a higher level. HTML comments and
  * fenced code blocks are skipped, so a quoted example never counts.
  */
 const reviewSections = (body: string): string[][] => {
-  const sections: string[][] = [];
-  let current: string[] | undefined;
-  let currentLevel = 0;
-  let fence: string | undefined;
-  for (const line of body.replaceAll(HTML_COMMENT, "").split(LINE_BREAK)) {
-    const marker = FENCE.exec(line)?.groups?.marker;
-    if (fence) {
-      const closes =
-        marker !== undefined &&
-        marker[0] === fence[0] &&
-        marker.length >= fence.length;
-      if (closes) {
-        fence = undefined;
-      }
-      continue;
-    }
-    if (marker) {
-      fence = marker;
-      continue;
-    }
-    const heading = HEADING.exec(line)?.groups;
-    if (!heading) {
-      current?.push(line);
-      continue;
-    }
-    const level = heading.hashes.length;
-    if (REVIEW_HEADING.test(stripMarkup(heading.text))) {
-      current = [];
-      currentLevel = level;
-      sections.push(current);
-    } else if (current && level <= currentLevel) {
-      current = undefined;
-    }
+  const state: ScanState = {
+    current: undefined,
+    currentLevel: 0,
+    fence: undefined,
+    inComment: false,
+    sections: [],
+  };
+  for (const line of body.split(LINE_BREAK)) {
+    scanLine(state, line);
   }
-  return sections;
+  return state.sections;
 };
 
 const readFields = (
@@ -225,8 +331,8 @@ const sameFamilyProblem = (review: ParsedReview): string | undefined => {
   if (family !== "human") {
     return `Author and reviewer are both ${family}: a different model family must review`;
   }
-  const author = review.authorNote?.toLowerCase();
-  const reviewer = review.reviewerNote?.toLowerCase();
+  const author = personKey(review.authorNote);
+  const reviewer = personKey(review.reviewerNote);
   if (author && reviewer && author !== reviewer) {
     return undefined;
   }
