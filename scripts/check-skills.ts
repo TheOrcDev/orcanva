@@ -6,14 +6,15 @@
 // For every skill: SKILL.md frontmatter (name matches the folder, a
 // description), its length, relative links in every Markdown file, a
 // citation on every rule (and, with full history, that each cited commit
-// exists), and no leak in any file: local paths, emails, session ids, IPs,
-// hostnames, phone numbers, keys and tokens, or a private name. Each
+// is in main's history), and no leak in any file: local paths, emails,
+// session ids, IPs, hostnames, phone numbers, keys and tokens, or a
+// private name. Each
 // .claude/skills/orcanva-* must be a symlink to its skill, stored as a
 // symlink in git, and the skills stay out of skills-lock.json (it is for
 // vendored skills). Every file in plans/ and docs/ gets the leak scan too.
 //
 // Plain Node runs this, so it imports by relative path with .ts.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
@@ -139,23 +140,35 @@ const notLocked = (names: string[], problems: Problem[]) => {
   }
 };
 
-// Cited commits must exist, when the checkout has the history to tell
+const gitSucceeds = (...args: string[]): boolean =>
+  spawnSync("git", args, { cwd: ROOT, stdio: "ignore" }).status === 0;
+
+// Cited commits must be in main's history, when the checkout has the
+// history to tell. Existing in .git isn't enough: a squash merge leaves a
+// PR branch's own commits out of main, and a shared object store (a
+// worktree, or a local clone) still holds them, so they'd pass here and
+// fail in CI. Without origin/main (a fresh repo), HEAD's history counts.
 const checkShas = (cited: Map<string, string>, problems: Problem[]): string => {
   if (git("rev-parse", "--is-shallow-repository") === "true") {
     return `${cited.size} cited commits not checked (shallow clone)`;
   }
+  const base = gitSucceeds("rev-parse", "--verify", "--quiet", "origin/main")
+    ? "origin/main"
+    : "HEAD";
+  let missing = 0;
   for (const [sha, file] of cited) {
-    try {
-      git("cat-file", "-e", `${sha}^{commit}`);
-    } catch {
+    if (!gitSucceeds("merge-base", "--is-ancestor", sha, base)) {
+      missing += 1;
       problems.push({
         file,
         line: 1,
-        message: `Cites commit ${sha}, which doesn't exist`,
+        message: `Cites commit ${sha}, which isn't in ${base}'s history`,
       });
     }
   }
-  return `${cited.size} cited commits exist`;
+  return missing === 0
+    ? `${cited.size} cited commits are in ${base}`
+    : `${cited.size - missing}/${cited.size} cited commits are in ${base}`;
 };
 
 // Returns how many files it scanned

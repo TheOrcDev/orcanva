@@ -2,7 +2,7 @@
 
 Status: done (PR #10 merged; slice 2 adds the results and the round-2 fixes)
 
-Fit: good (both Claude Opus 5.5 on Claude Hub and Gemini 4 Neon on Antigravity are available, the owner already mandates cross-model review, and 0 PRs/workflows enforce or track it yet)
+Fit: good (both Claude Opus 5.5 and Gemini 4 Neon on Antigravity are available, the owner already mandates cross-model review, and 0 PRs/workflows enforce or track it yet)
 
 ## Measured baseline
 
@@ -25,7 +25,7 @@ The prompt taken literally (100x, half, every, zero):
 
 Where the target is real, and where it is not (one or two lines):
 
-This target is **100% real** for this workflow because both model families are already active on Orcanva (Claude Hub + Antigravity). The only limit is external/human hotfix commits pushed directly to `main`, which GitHub branch protection (owner-configured) would need to gate.
+This target is **100% real** for this workflow because both model families are already active on Orcanva (Claude + Antigravity). The only limit is external/human hotfix commits pushed directly to `main`, which GitHub branch protection (owner-configured) would need to gate.
 
 ## Likely real gain
 
