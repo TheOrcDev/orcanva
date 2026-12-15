@@ -33,6 +33,7 @@ import {
   fillAfterAdjusting,
   insertAfterAdjusting,
 } from "@/lib/editor/outside-changes";
+import { takesPicture } from "@/lib/editor/photo-drop";
 import type { EditorAsset } from "@/lib/editor/store";
 import { UPLOAD_MIME_TYPES } from "@/lib/storage/keys";
 
@@ -48,8 +49,8 @@ interface LogoStar {
 
 // A picture to click or drag onto the canvas. While Uploads picks a picture
 // for a mockup (its "Replace picture"), a click puts it on that mockup
-// instead. The star sits beside the tile's button, not in it, so no button
-// nests in another.
+// instead, even one hidden on the canvas (chosen in Layers). The star sits
+// beside the tile's button, not in it, so no button nests in another.
 const AssetTile = ({
   asset,
   mockupId,
@@ -84,7 +85,13 @@ const AssetTile = ({
         // there can't take this back
         onClick={() => {
           if (mockupId) {
-            fillAfterAdjusting(store, { id: mockupId, type: "mockup" }, asset);
+            fillAfterAdjusting(
+              store,
+              { id: mockupId, type: "mockup" },
+              asset,
+              undefined,
+              "panel"
+            );
             return;
           }
           insertAfterAdjusting(store, (page) =>
@@ -141,9 +148,11 @@ export const UploadsPanel = () => {
   const uploading = useEditor((state) => state.uploadsInFlight);
   const upload = useUpload();
   const inputRef = useRef<HTMLInputElement>(null);
-  // A click fills the mockup Uploads was opened for, unless it's locked
+  // A click fills the mockup Uploads was opened for when it takes a picture
+  // sent from here (unlocked, hidden or not), by the rule the click applies
   const target = useMockupPictureTarget();
-  const mockupId = target && !target.locked ? target.id : undefined;
+  const mockupId =
+    target && takesPicture(target, "panel") ? target.id : undefined;
 
   const starFor = (asset: EditorAsset): LogoStar | undefined => {
     if (!brandKit) {

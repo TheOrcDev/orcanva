@@ -16,10 +16,14 @@ export const registerRenderPreparer = (
 // Waits that start once the preparers above have settled: a node redrawn
 // with something that loaded late (a mockup's composite, once its picture
 // decodes) paints only after React commits it, so the export waits for
-// that paint too rather than catching the node still loading
-const paintWaiters: (() => Promise<void>)[] = [];
+// that paint too rather than catching the node still loading. Each gets
+// the document being drawn, and waits only for its page's paints: a page of
+// a multi-page download mustn't wait on a mockup stalled on another page.
+type PaintWaiter = (document: DesignDocument) => Promise<void>;
 
-export const registerPaintWaiter = (waiter: () => Promise<void>) => {
+const paintWaiters: PaintWaiter[] = [];
+
+export const registerPaintWaiter = (waiter: PaintWaiter) => {
   if (!paintWaiters.includes(waiter)) {
     paintWaiters.push(waiter);
   }
@@ -69,6 +73,6 @@ export const prepareForRender = async (
   await Promise.all(preparers.map((prepare) => prepare(document)));
   // Let React commit, and Konva redraw, anything that just finished loading
   await nextFrame();
-  await settleWithin(Promise.all(paintWaiters.map((wait) => wait())));
+  await settleWithin(Promise.all(paintWaiters.map((wait) => wait(document))));
   await nextFrame();
 };

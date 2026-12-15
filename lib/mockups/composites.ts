@@ -3,7 +3,8 @@
 // one canvas. A device's composite is up to 2,000 px a side (16 MB of
 // pixels), so forty copies of one mockup mustn't hold forty of them.
 import type { Size } from "@/lib/document/geometry";
-import type { ImageCrop } from "@/lib/document/schema";
+import type { DesignDocument, ImageCrop } from "@/lib/document/schema";
+import { drawsPicture } from "@/lib/editor/draws-picture";
 
 // The largest pixel ratio a download draws a page at: 2× for PNG, JPG and
 // WebP and for a PDF's pages (components/editor/export-popover.tsx), and up
@@ -201,3 +202,18 @@ export const createCompositeCache = <Value>({
     swap,
   };
 };
+
+// The tags of the mockup work an export of a page waits for
+// (hooks/use-mockup-canvas.ts): each drawn mockup's element (its picture
+// loading) and its device (device art loading, composites). Another page's
+// mockup, even of the same device, never holds it up with its picture, and
+// a page without mockups waits for none. A hidden mockup, or one at 0%,
+// isn't mounted, so it has none.
+export const pageMockupTags = (document: DesignDocument): ReadonlySet<string> =>
+  new Set(
+    document.elements.flatMap((element) =>
+      element.type === "mockup" && drawsPicture(element)
+        ? [element.id, element.deviceId]
+        : []
+    )
+  );

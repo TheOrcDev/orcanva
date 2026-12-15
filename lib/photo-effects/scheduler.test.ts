@@ -128,3 +128,78 @@ describe("createEffectsScheduler", () => {
     expect(await isSettled(broken.settled(1000))).toBe(true);
   });
 });
+
+describe("waiting for one page's work", () => {
+  it("doesn't wait for work tagged for elements not on the page", async () => {
+    const frames = manualFrames();
+    const scheduler = createEffectsScheduler(frames.request);
+    // A photo on another page, still loading
+    scheduler.hold({}, "elsewhere");
+    expect(await isSettled(scheduler.settled(60_000, new Set(["here"])))).toBe(
+      true
+    );
+    expect(await isSettled(scheduler.settled(60_000, new Set()))).toBe(true);
+    // Untagged work counts for every page
+    const untagged = {};
+    scheduler.hold(untagged);
+    expect(await isSettled(scheduler.settled(60_000, new Set(["here"])))).toBe(
+      false
+    );
+    scheduler.release(untagged);
+  });
+
+  it("waits for work tagged for the page's elements, up to the timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const frames = manualFrames();
+      const scheduler = createEffectsScheduler(frames.request);
+      const loading = {};
+      scheduler.hold(loading, "here");
+      scheduler.hold({}, "elsewhere");
+      const page = new Set(["here"]);
+
+      const done = scheduler.settled(60_000, page);
+      expect(await isSettled(done)).toBe(false);
+      scheduler.request(loading, () => true, "here");
+      frames.next();
+      // The other page's photo still loads; this page's work is done
+      expect(await isSettled(done)).toBe(true);
+
+      scheduler.hold(loading, "here");
+      const stalled = scheduler.settled(500, page);
+      vi.advanceTimersByTime(499);
+      expect(await isSettled(stalled)).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(await isSettled(stalled)).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("frees a page's wait when the work moves to another element", async () => {
+    const frames = manualFrames();
+    const scheduler = createEffectsScheduler(frames.request);
+    const owner = {};
+    scheduler.hold(owner, "here");
+    const done = scheduler.settled(60_000, new Set(["here"]));
+    expect(await isSettled(done)).toBe(false);
+    scheduler.request(owner, () => true, "elsewhere");
+    expect(await isSettled(done)).toBe(true);
+  });
+
+  it("keeps nothing for work that finished, gave up, or was released", () => {
+    const frames = manualFrames();
+    const scheduler = createEffectsScheduler(frames.request);
+    scheduler.request({}, () => true, "done");
+    scheduler.request({}, () => false, "never-ready");
+    const released = {};
+    scheduler.hold(released, "unmounted");
+    scheduler.release(released);
+    expect(scheduler.kept).toBe(2);
+    for (let frame = 0; frame < MAX_RETRIES; frame += 1) {
+      frames.next();
+    }
+    expect(scheduler.kept).toBe(0);
+  });
+});

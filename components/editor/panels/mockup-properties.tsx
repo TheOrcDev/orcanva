@@ -26,6 +26,7 @@ import type { MockupElement } from "@/lib/document/schema";
 import { findElement } from "@/lib/editor/document-ops";
 import { clearMockup, switchDevice } from "@/lib/editor/mockups";
 import { STARTS_ADJUSTING } from "@/lib/editor/panel-adjusting";
+import { takesPicture } from "@/lib/editor/photo-drop";
 import { selectDocument } from "@/lib/editor/store";
 import { changeAfterAdjusting } from "@/lib/mockups/adjust-picture";
 import { findDevice } from "@/lib/mockups/catalog";
@@ -156,7 +157,8 @@ export const useMockupPictureTarget = (): MockupElement | undefined => {
 
 // Over the Uploads panel while it picks a picture for a mockup: how to put
 // one on it, and a button that uploads one straight onto it (a phone can't
-// drag from the panel, but tapping a picture below fills it too).
+// drag from the panel, but tapping a picture below fills it too). A hidden
+// mockup takes a picture from here but can't be dropped on.
 export const MockupPictureHint = () => {
   const mockup = useMockupPictureTarget();
   const upload = useUpload();
@@ -165,12 +167,16 @@ export const MockupPictureHint = () => {
   if (!mockup) {
     return null;
   }
+  const takes = takesPicture(mockup, "panel");
+  let hint = "Unlock the mockup to put a picture on it.";
+  if (takes) {
+    hint = mockup.visible
+      ? "Click a picture below to put it on the mockup, drag one onto it, or upload one for it."
+      : "Click a picture below to put it on the hidden mockup, or upload one for it.";
+  }
   return (
     <div className="bg-muted flex flex-col gap-2 rounded-xl p-3">
-      <p className="text-sm">
-        Click a picture below to put it on the mockup, drag one onto it, or
-        upload one for it.
-      </p>
+      <p className="text-sm">{hint}</p>
       <input
         ref={inputRef}
         type="file"
@@ -189,7 +195,7 @@ export const MockupPictureHint = () => {
       <Button
         variant="outline"
         size="sm"
-        disabled={mockup.locked}
+        disabled={!takes}
         onClick={() => inputRef.current?.click()}
       >
         <RiUploadCloud2Line data-icon="inline-start" />

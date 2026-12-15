@@ -108,6 +108,7 @@ const DeviceNode = ({
   useMockupCanvas(imageRef, {
     crop: element.crop,
     device,
+    elementId: element.id,
     images,
     photo: picture.image ?? null,
     // A picture that failed or is gone shows an empty screen

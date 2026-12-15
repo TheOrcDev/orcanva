@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  askedOnReturn,
   goToDesign,
+  goToSignUp,
   pickerStep,
   stashPicture,
   viewerOf,
@@ -60,6 +62,60 @@ describe("use in a design, by who's viewing", () => {
       pickerStep(asked, viewerOf({ data: null, isPending: false })),
     ];
     expect(steps).toStrictEqual(["waiting", "choosing", "signing-up"]);
+  });
+});
+
+// The component's `asked` on a return: what askedOnReturn settles once
+// the session says, then pickerStep as the session changes
+const stepsOnReturn = (
+  sessions: { data: { user?: unknown } | null; isPending: boolean }[]
+) => {
+  let asked = false;
+  let settled = false;
+  return sessions.map((session) => {
+    const viewer = viewerOf(session);
+    const ask = settled ? null : askedOnReturn(viewer);
+    if (ask !== null) {
+      settled = true;
+    }
+    // A guest's return leaves `asked` as it was (false, unless clicked)
+    if (ask) {
+      asked = true;
+    }
+    return pickerStep(asked, viewer);
+  });
+};
+
+describe("back from signing up (?use=1)", () => {
+  it("reopens the picker once the session says the viewer is signed in", () => {
+    expect(
+      stepsOnReturn([
+        { data: null, isPending: true },
+        { data: { user: {} }, isPending: false },
+      ])
+    ).toStrictEqual(["idle", "choosing"]);
+  });
+
+  it("sends the reopened picker to sign-up when its user goes", () => {
+    expect(
+      stepsOnReturn([
+        { data: { user: {} }, isPending: false },
+        { data: null, isPending: false },
+      ])
+    ).toStrictEqual(["choosing", "signing-up"]);
+  });
+
+  it("doesn't send a guest landing there to sign-up as the page loads", () => {
+    expect(askedOnReturn("pending")).toBeNull();
+    expect(askedOnReturn("guest")).toBe(false);
+    expect(
+      stepsOnReturn([
+        { data: null, isPending: true },
+        { data: null, isPending: false },
+        // Signed in elsewhere later: the return was settled as a guest's
+        { data: { user: {} }, isPending: false },
+      ])
+    ).toStrictEqual(["idle", "idle", "idle"]);
   });
 });
 
@@ -191,5 +247,56 @@ describe("going to a design", () => {
     leaving.made.reject(new Error("offline"));
     await expect(leaving.result).rejects.toThrow("offline");
     expect(leaving.go).not.toHaveBeenCalled();
+  });
+});
+
+// A guest's sign-up whose stash settles when the test says
+const signingUp = (stashed: Stashed = "stashed") => {
+  let current = true;
+  const stash = Promise.withResolvers<Stashed>();
+  const go = vi.fn<() => void>();
+  const result = goToSignUp({
+    go,
+    isCurrent: () => current,
+    stash: () => stash.promise,
+  });
+  return {
+    go,
+    replace: () => {
+      current = false;
+    },
+    result,
+    stash: () => stash.resolve(stashed),
+  };
+};
+
+describe("a guest going to sign-up", () => {
+  it("goes once the picture is stashed", async () => {
+    const guest = signingUp();
+    guest.stash();
+    expect(await guest.result).toBe("gone");
+    expect(guest.go).toHaveBeenCalledOnce();
+  });
+
+  it("doesn't go when another choice was made while the picture was stashed", async () => {
+    const guest = signingUp();
+    guest.replace();
+    guest.stash();
+    expect(await guest.result).toBe("dropped");
+    expect(guest.go).not.toHaveBeenCalled();
+  });
+
+  it("doesn't report a stash that failed after another choice was made", async () => {
+    const guest = signingUp("unkept");
+    guest.replace();
+    guest.stash();
+    expect(await guest.result).toBe("dropped");
+  });
+
+  it("stays, saying why, when the picture couldn't be kept", async () => {
+    const guest = signingUp("unkept");
+    guest.stash();
+    expect(await guest.result).toBe("unkept");
+    expect(guest.go).not.toHaveBeenCalled();
   });
 });

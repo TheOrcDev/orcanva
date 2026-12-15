@@ -13,7 +13,9 @@ import type { DragEvent, ReactNode } from "react";
 
 import {
   UNKEPT_MESSAGE,
+  askedOnReturn,
   goToDesign,
+  goToSignUp,
   pickerStep,
   stashPicture,
   viewerOf,
@@ -223,8 +225,6 @@ export const DeviceMockupTool = () => {
   const [asked, setAsked] = useState(false);
   const session = authClient.useSession();
   const viewer = viewerOf(session);
-  const signedIn = viewer === "signed-in";
-  const step = pickerStep(asked, viewer);
 
   const search = useSyncExternalStore(subscribeSearch, readSearch, noSearch);
   // An unknown id shows the gallery
@@ -234,6 +234,21 @@ export const DeviceMockupTool = () => {
   const params = new URLSearchParams(search);
   const resumeUse = device !== undefined && params.get(USE_PARAM) === "1";
   const resumeToken = params.get(HANDOFF_PARAM);
+  // Decided once, as the session first says who's back from signing up: a
+  // signed-in viewer is asked as if they'd clicked, so the picker closes
+  // and goes to sign-up the same way; a guest isn't sent to sign-up on load
+  // and gets the page with the picture (askedOnReturn)
+  const [returnSettled, setReturnSettled] = useState(false);
+  if (resumeUse && !returnSettled) {
+    const ask = askedOnReturn(viewer);
+    if (ask !== null) {
+      setReturnSettled(true);
+    }
+    if (ask) {
+      setAsked(true);
+    }
+  }
+  const step = pickerStep(asked, viewer);
 
   // Set by the actions that replace the gallery, the prompt or the mockup,
   // taking the focused button with them: focus moves to the tool rather
@@ -251,6 +266,11 @@ export const DeviceMockupTool = () => {
   // oxlint-disable-next-line react/hook-use-state
   const [opening] = useState(createLatestRequest);
   useEffect(() => () => opening.cancel(), [opening]);
+  // A guest's sign-up being stashed for: another picture or device, the
+  // gallery, or a newer request drops it (goToSignUp)
+  // oxlint-disable-next-line react/hook-use-state
+  const [signingUp] = useState(createLatestRequest);
+  useEffect(() => () => signingUp.cancel(), [signingUp]);
 
   // `crop` is the framing to start with, e.g. one handed back after a
   // sign-up; otherwise the picture covers the screen. `follow: false`
@@ -291,6 +311,7 @@ export const DeviceMockupTool = () => {
       if (follow && !(showing && state.photo)) {
         moveFocus.current = true;
       }
+      signingUp.cancel();
       setState({
         error: null,
         framing: crop ? { crop, deviceId: shown.id } : null,
@@ -421,11 +442,13 @@ export const DeviceMockupTool = () => {
     if (!device) {
       moveFocus.current = true;
     }
+    signingUp.cancel();
     showDevice(id);
     setState((current) => ({ ...current, error: null, notice: null }));
   };
 
   const allMockups = () => {
+    signingUp.cancel();
     setAsked(false);
     moveFocus.current = true;
     showDevice(null);
@@ -435,6 +458,7 @@ export const DeviceMockupTool = () => {
   // Back to the prompt on the same mockup
   const another = () => {
     opening.cancel();
+    signingUp.cancel();
     setAsked(false);
     if (state.photo) {
       URL.revokeObjectURL(state.photo.url);
@@ -532,27 +556,22 @@ export const DeviceMockupTool = () => {
   // the viewer going on without one the browser wouldn't keep) just the
   // device, for an empty mockup: the editor changes a design only for a
   // stash, never for a link alone. A picture the editor couldn't take
-  // stays here, with a note (one pasted while the dialog was open); one
-  // the browser wouldn't keep ("unkept") stays too, for the caller to say
-  // so. Without IndexedDB a device alone isn't stashed, and a new design
+  // stays here (one pasted while the dialog was open), and so does one the
+  // browser wouldn't keep ("unkept"); the caller says which, with a note.
+  // Without IndexedDB a device alone isn't stashed, and a new design
   // keeps the empty mockup it was made with while one of the viewer's gets
   // none.
-  const stash = async (
+  const stash = (
     token: string,
     deviceId: string,
     withPicture: boolean
-  ): Promise<Stashed> => {
-    const stashed = await stashPicture(
+  ): Promise<Stashed> =>
+    stashPicture(
       token,
       deviceId,
       withPicture ? pictureToHandOn() : null,
       stashMockup
     );
-    if (stashed === "too-large") {
-      refuseTooLarge();
-    }
-    return stashed;
-  };
 
   // Stashes the picture and goes to the design, `null` for a new one made
   // for it, unless the dialog closes first (goToDesign). A design that
@@ -581,20 +600,29 @@ export const DeviceMockupTool = () => {
       isCurrent: () => choice === leaving.current,
       stash: () => stash(token, shown.id, withPicture),
     });
+    if (left === "too-large") {
+      refuseTooLarge();
+    }
     return left === "unkept" ? "unkept" : "left";
   };
 
   // Guests sign up first and come back to the dialog with their picture,
   // under a token of its own. One the browser wouldn't keep stays here,
-  // with a note and the way to sign up without it.
+  // with a note and the way to sign up without it. A later choice made
+  // while it's stashed drops it (signingUp).
   const signUpFirst = async (shown: DeviceMockup) => {
     const token = newHandoffToken();
-    const stashed = await stash(token, shown.id, true);
-    if (stashed === "stashed") {
-      window.location.assign(
-        signUpUrl(mockupPagePath(shown.id, { handoff: token, use: true }))
-      );
-    } else if (stashed === "unkept") {
+    const left = await goToSignUp({
+      go: () =>
+        window.location.assign(
+          signUpUrl(mockupPagePath(shown.id, { handoff: token, use: true }))
+        ),
+      isCurrent: signingUp.start(),
+      stash: () => stash(token, shown.id, true),
+    });
+    if (left === "too-large") {
+      refuseTooLarge();
+    } else if (left === "unkept") {
       setState((current) => ({ ...current, notice: UNKEPT_MESSAGE }));
     }
   };
@@ -788,7 +816,7 @@ export const DeviceMockupTool = () => {
         )}
       </div>
       <UseInDesignDialog
-        open={step === "choosing" || (resumeUse && signedIn)}
+        open={step === "choosing"}
         picture={handoffPicture()}
         onOpenChange={keepDialog}
         onChoose={leave}

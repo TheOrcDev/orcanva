@@ -41,6 +41,19 @@ export const pickerStep = (asked: boolean, viewer: Viewer): PickerStep => {
   return viewer === "signed-in" ? "choosing" : "signing-up";
 };
 
+// Back from signing up (?use=1), whether to ask for "Use in a design" as
+// if the viewer had clicked it, once the session says who they are (null
+// until then), so pickerStep governs the reopened picker like any other: a
+// user lost while it's open sends it to sign-up. A guest landing there
+// (signed out meanwhile, or a link passed on) isn't sent to sign-up as the
+// page loads: the page shows the picture and "Use in a design".
+export const askedOnReturn = (viewer: Viewer): boolean | null => {
+  if (viewer === "pending") {
+    return null;
+  }
+  return viewer === "signed-in";
+};
+
 // What a stash holds, without the time it's stashed at
 type Entry = Parameters<typeof stashMockup>[1];
 type Picture = Omit<MockupHandoff, "createdAt">;
@@ -114,5 +127,29 @@ export const goToDesign = async ({
     return "dropped";
   }
   go(designId);
+  return "gone";
+};
+
+// Stashes a guest's picture, then goes to sign-up. `isCurrent` says
+// whether this is still the request to act on: another picture, device or
+// request, or the gallery, replaces it while the picture is stashed, so
+// it's checked after the stash, before going or saying how the stash went.
+export const goToSignUp = async ({
+  go,
+  isCurrent,
+  stash,
+}: {
+  go: () => void;
+  isCurrent: () => boolean;
+  stash: () => Promise<Stashed>;
+}): Promise<Left> => {
+  const stashed = await stash();
+  if (!isCurrent()) {
+    return "dropped";
+  }
+  if (stashed !== "stashed") {
+    return stashed;
+  }
+  go();
   return "gone";
 };

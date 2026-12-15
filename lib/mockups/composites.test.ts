@@ -1,10 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  createDocument,
+  createMockupElement,
+  createTextElement,
+} from "@/lib/document/factories";
+import { DEVICES } from "@/lib/mockups/catalog";
+import {
   MAX_EXPORT_PIXEL_RATIO,
   compositeKey,
   createCompositeCache,
   mockupRasterScale,
+  pageMockupTags,
   rasterSizeAt,
   screenPixelRatio,
 } from "@/lib/mockups/composites";
@@ -250,5 +257,41 @@ describe("the editor's composites", () => {
     }
     expect(composites.size).toBe(1);
     expect(dispose).toHaveBeenCalledTimes(999);
+  });
+});
+
+describe("pageMockupTags", () => {
+  const PAGE = { height: 720, width: 1280 };
+  const [phone, laptop, tablet] = DEVICES;
+
+  it("names a page's drawn mockups and their devices, and nothing for a page without", () => {
+    if (!(phone && laptop && tablet)) {
+      throw new Error("The catalog needs three devices");
+    }
+    const hidden = { ...createMockupElement(PAGE, laptop), visible: false };
+    const clear = { ...createMockupElement(PAGE, tablet), opacity: 0 };
+    const first = createMockupElement(PAGE, phone);
+    const second = createMockupElement(PAGE, phone);
+    const page = {
+      ...createDocument(PAGE),
+      elements: [
+        createTextElement("heading", PAGE),
+        first,
+        second,
+        hidden,
+        clear,
+      ],
+    };
+    expect([...pageMockupTags(page)].toSorted()).toEqual(
+      [first.id, second.id, phone.id].toSorted()
+    );
+    // Another page's phone, still loading its picture, isn't this page's
+    expect(pageMockupTags(page).has(hidden.id)).toBe(false);
+
+    const textOnly = {
+      ...createDocument(PAGE),
+      elements: [createTextElement("heading", PAGE)],
+    };
+    expect(pageMockupTags(textOnly).size).toBe(0);
   });
 });

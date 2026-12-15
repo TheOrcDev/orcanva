@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createDocument } from "@/lib/document/factories";
+import { createDocument, createTextElement } from "@/lib/document/factories";
 import { PREPARE_TIMEOUT_MS, settleWithin } from "@/lib/export/prepare";
-import { createEffectsScheduler } from "@/lib/photo-effects/scheduler";
+import {
+  createEffectsScheduler,
+  elementIds,
+} from "@/lib/photo-effects/scheduler";
 
 // A promise nothing ever settles
 const stalled = () => Promise.withResolvers<undefined>().promise;
@@ -151,5 +154,35 @@ describe("prepareForRender", () => {
 
     await vi.advanceTimersByTimeAsync(FRAME_MS + 1);
     await expect(done).resolves.toBeUndefined();
+  });
+
+  it("waits only for the paints of the page it draws, up to the export's wait", async () => {
+    const prepare = await freshPrepare();
+    const scheduler = createEffectsScheduler((run) => {
+      requestAnimationFrame(run);
+    });
+    prepare.registerPaintWaiter((document) =>
+      scheduler.settled(PREPARE_TIMEOUT_MS, elementIds(document))
+    );
+    const heading = createTextElement("heading", page);
+    const textPage = { ...page, elements: [heading] };
+    // A photo on the active page whose picture stalled
+    const stuck = {};
+    scheduler.hold(stuck, "photo-on-another-page");
+
+    // Two frames: one before the paint waits, one after
+    const done = prepare.prepareForRender(textPage);
+    await vi.advanceTimersByTimeAsync(FRAME_MS * 2);
+    expect(await settledYet(done)).toBe(true);
+
+    // On the page being drawn, it's waited for, but not past the wait
+    scheduler.hold(stuck, heading.id);
+    const waiting = prepare.prepareForRender(textPage);
+    await vi.advanceTimersByTimeAsync(FRAME_MS + PREPARE_TIMEOUT_MS - 1);
+    expect(await settledYet(waiting)).toBe(false);
+    await vi.advanceTimersByTimeAsync(FRAME_MS + 1);
+    await expect(waiting).resolves.toBeUndefined();
+    scheduler.release(stuck);
+    expect(scheduler.kept).toBe(0);
   });
 });

@@ -198,3 +198,86 @@ describe("a picture from the library for a target that stopped taking it", () =>
     );
   });
 });
+
+// A design with an unadjusted, empty phone on it, hidden or locked as given
+const storeWithMockup = (look: Partial<MockupElement>) => {
+  const device = findDevice("phone-front");
+  if (!device) {
+    throw new Error("No phone-front device");
+  }
+  const mockup = { ...createMockupElement(PAGE, device), ...look };
+  const document = insertElement(createDocument(PAGE), mockup);
+  const store = createEditorStore({
+    assets: [REPLACEMENT],
+    designId: "d",
+    document,
+    hasThumbnail: false,
+    libraryIds: [REPLACEMENT.id],
+    name: "Mockups",
+    pages: [{ document, id: "d", position: "a0" }],
+    role: "owner",
+    viewer: null,
+    visibility: "public",
+  });
+  store.getState().select([mockup.id]);
+  return { id: mockup.id, store };
+};
+
+const addedImages = (store: EditorStoreApi) =>
+  selectDocument(store.getState()).elements.filter(
+    (element) => element.type === "image"
+  );
+
+describe("a library picture for a hidden or locked mockup", () => {
+  it("fills a hidden mockup in place when sent from Uploads (Replace picture)", () => {
+    const { id, store } = storeWithMockup({ visible: false });
+
+    const outcome = fillAfterAdjusting(
+      store,
+      { id, type: "mockup" },
+      REPLACEMENT,
+      undefined,
+      "panel"
+    );
+
+    expect(outcome).toBe("filled");
+    expect(mockupOf(store, id)).toMatchObject({
+      assetId: REPLACEMENT.id,
+      visible: false,
+    });
+    expect(addedImages(store)).toHaveLength(0);
+    expect(store.getState().selectedIds).toStrictEqual([id]);
+  });
+
+  it("doesn't fill a hidden mockup from a drop on the canvas", () => {
+    const { id, store } = storeWithMockup({ visible: false });
+
+    const outcome = fillAfterAdjusting(
+      store,
+      { id, type: "mockup" },
+      REPLACEMENT
+    );
+
+    expect(outcome).toBe("inserted");
+    expect(mockupOf(store, id).assetId).toBeNull();
+    expect(addedImages(store)).toHaveLength(1);
+  });
+
+  for (const aim of ["panel", "canvas"] as const) {
+    it(`doesn't fill a locked mockup from the ${aim}`, () => {
+      const { id, store } = storeWithMockup({ locked: true });
+
+      const outcome = fillAfterAdjusting(
+        store,
+        { id, type: "mockup" },
+        REPLACEMENT,
+        undefined,
+        aim
+      );
+
+      expect(outcome).toBe("inserted");
+      expect(mockupOf(store, id).assetId).toBeNull();
+      expect(addedImages(store)).toHaveLength(1);
+    });
+  }
+});

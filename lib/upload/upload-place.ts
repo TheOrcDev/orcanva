@@ -9,6 +9,8 @@ import type { DesignDocument, DesignElement } from "@/lib/document/schema";
 import { findElement, insertElement } from "@/lib/editor/document-ops";
 import { fillFrame } from "@/lib/editor/frames";
 import { fillMockup } from "@/lib/editor/mockups";
+import { takesPicture } from "@/lib/editor/photo-drop";
+import type { FillAim } from "@/lib/editor/photo-drop";
 import type { EditorAsset, EditorStoreApi } from "@/lib/editor/store";
 import { changedInOpenStep, selectDocument } from "@/lib/editor/store";
 import { findDevice } from "@/lib/mockups/catalog";
@@ -65,6 +67,8 @@ const targetOf = (element: FillTarget): UploadTarget => ({
 
 // The page on screen and the target as they are now. A target that isn't
 // on that page, isn't a frame or a mockup, or is locked takes nothing.
+// Whether it must be visible depends on how the upload was aimed at it,
+// which `placeUpload` checks when it lands.
 export const recordSpot = (
   store: EditorStoreApi,
   targetId: string | undefined
@@ -73,26 +77,26 @@ export const recordSpot = (
   const element = targetId
     ? findElement(selectDocument(state), targetId)
     : undefined;
-  const fillable =
-    (element?.type === "frame" || element?.type === "mockup") &&
-    !element.locked;
   return {
     pageId: state.activePageId,
-    target: fillable ? targetOf(element) : null,
+    target:
+      element && takesPicture(element, "panel") ? targetOf(element) : null,
   };
 };
 
-// The target is still ours to fill: there, unlocked, the same device and
-// showing what it showed, framed as it was, when the upload started.
-// Otherwise someone changed it meanwhile and the picture mustn't go over
-// that.
+// The target is still ours to fill: there, still taking a picture aimed at
+// it that way (unlocked, and visible for a drop on the canvas), the same
+// device and showing what it showed, framed as it was, when the upload
+// started. Otherwise someone changed it meanwhile and the picture mustn't
+// go over that.
 const isUnchanged = (
   element: DesignElement | undefined,
-  target: UploadTarget
+  target: UploadTarget,
+  aim: FillAim
 ): element is FillTarget =>
-  (element?.type === "frame" || element?.type === "mockup") &&
+  element !== undefined &&
+  takesPicture(element, aim) &&
   element.type === target.type &&
-  !element.locked &&
   element.assetId === target.assetId &&
   (element.type !== "mockup" || element.deviceId === target.deviceId) &&
   isDeepEqual(lookOf(element), target.look);
@@ -120,9 +124,10 @@ const placementOn = (
   element: DesignElement | undefined,
   asset: EditorAsset,
   name: string,
-  at: Point | undefined
+  at: Point | undefined,
+  aim: FillAim
 ): Placement => {
-  if (target && isUnchanged(element, target)) {
+  if (target && isUnchanged(element, target, aim)) {
     return {
       added: 0,
       id: target.id,
@@ -173,7 +178,10 @@ type PlaceResult =
 
 // Puts the uploaded picture on the page the upload started on (the page on
 // screen when that page is gone), as an undo step of its own (never part
-// of a drag or crop under way), selecting it when that page is on screen
+// of a drag or crop under way), selecting it when that page is on screen.
+// `at` is where it was dropped on the canvas: a target it was dropped on
+// must still be visible to be filled. Without it the upload came from a
+// panel, for the element selected there, which may be hidden.
 export const placeUpload = (
   store: EditorStoreApi,
   spot: UploadSpot,
@@ -197,13 +205,15 @@ export const placeUpload = (
     recorded && spot.target && !changedInOpenStep(state, spot.target.id)
       ? findElement(before, spot.target.id)
       : undefined;
+  const aim: FillAim = at ? "canvas" : "panel";
   const { added, id, recipe } = placementOn(
     before,
     spot.target,
     element,
     asset,
     name,
-    recorded ? at : undefined
+    recorded ? at : undefined,
+    aim
   );
 
   if (page.id === state.activePageId) {

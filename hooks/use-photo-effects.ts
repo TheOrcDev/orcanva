@@ -84,7 +84,7 @@ export const usePhotoEffects = (
   clip: PhotoClip,
   active: boolean
 ) => {
-  const { assetId, crop, filter, flipX, flipY, height, width } = element;
+  const { assetId, crop, filter, flipX, flipY, height, id, width } = element;
   const url = useEditor((state) =>
     assetId ? state.assets.find((asset) => asset.id === assetId)?.url : null
   );
@@ -202,14 +202,16 @@ export const usePhotoEffects = (
       return;
     }
     if (!image) {
-      // Exports wait for it to load
-      photoEffectsScheduler.hold(canvases);
+      // Exports of its page wait for it to load
+      photoEffectsScheduler.hold(canvases, id);
       return;
     }
-    photoEffectsScheduler.request(canvases, () =>
-      draw(shape, paintKey, shapeKey)
+    photoEffectsScheduler.request(
+      canvases,
+      () => draw(shape, paintKey, shapeKey),
+      id
     );
-  }, [image, missing, paintKey, shapeKey, shapeRef, status, visible]);
+  }, [id, image, missing, paintKey, shapeKey, shapeRef, status, visible]);
 
   // Its work is cancelled as the node unmounts, in that same commit (before
   // passive effects or the next frame), so a node that's gone (its element

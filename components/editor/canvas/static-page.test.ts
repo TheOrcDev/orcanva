@@ -2,12 +2,17 @@ import type Konva from "konva";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createOffscreenRenderer } from "@/components/editor/canvas/static-page";
-import { createDocument, createMockupElement } from "@/lib/document/factories";
+import {
+  createDocument,
+  createMockupElement,
+  createTextElement,
+} from "@/lib/document/factories";
 import { setAssetResolver } from "@/lib/editor/image-cache";
 import { createEditorStore } from "@/lib/editor/store";
 import type { EditorAsset, EditorStoreApi } from "@/lib/editor/store";
 import { renderPage } from "@/lib/export/render-page";
 import { DEFAULT_DEVICE } from "@/lib/mockups/catalog";
+import { photoEffectsScheduler } from "@/lib/photo-effects/scheduler";
 
 vi.mock(import("@/lib/export/render-page"), async (original) => ({
   ...(await original()),
@@ -141,5 +146,34 @@ describe("off-screen pages", () => {
     const { store } = await drawOffscreen(editor, "gone");
 
     expect(store?.getState().missingAssetIds).toEqual(["gone"]);
+  });
+
+  it("doesn't wait on another page's stalled work", async () => {
+    const editor = editorWithout();
+    const render = createOffscreenRenderer(editor, (update) => {
+      update(null)?.onPage({} as Konva.Group);
+    });
+    // Effects of a photo on the page on screen, whose picture stalled
+    const stalled = {};
+    photoEffectsScheduler.hold(stalled, "photo-on-the-page-on-screen");
+    const textPage = {
+      ...createDocument(PAGE),
+      elements: [createTextElement("heading", PAGE)],
+    };
+    // Well within the 10 s each paint wait allows
+    const giveUp = Promise.withResolvers<"waiting">();
+    const timer = setTimeout(() => giveUp.resolve("waiting"), 1000);
+    try {
+      const outcome = await Promise.race([
+        render(textPage, { format: "png", pixelRatio: 1 }).then(
+          () => "drawn" as const
+        ),
+        giveUp.promise,
+      ]);
+      expect(outcome).toBe("drawn");
+    } finally {
+      clearTimeout(timer);
+      photoEffectsScheduler.release(stalled);
+    }
   });
 });

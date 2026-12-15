@@ -89,3 +89,28 @@ describe("isFillTarget", () => {
     expect(isFillTarget(frame, frame.id)).toBe(false);
   });
 });
+
+describe("isFillTarget for a picture sent from a panel", () => {
+  it("takes a hidden frame or mockup the panel was opened for", () => {
+    expect(isFillTarget({ ...mockup, visible: false }, image.id, "panel")).toBe(
+      true
+    );
+    expect(isFillTarget({ ...frame, visible: false }, image.id, "panel")).toBe(
+      true
+    );
+  });
+
+  it("still refuses a locked one, another kind of element, or the image itself", () => {
+    expect(isFillTarget({ ...mockup, locked: true }, image.id, "panel")).toBe(
+      false
+    );
+    expect(isFillTarget(image, "someone-else", "panel")).toBe(false);
+    expect(isFillTarget(frame, frame.id, "panel")).toBe(false);
+  });
+
+  it("leaves a drop on the canvas needing the target visible", () => {
+    expect(
+      isFillTarget({ ...mockup, visible: false }, image.id, "canvas")
+    ).toBe(false);
+  });
+});

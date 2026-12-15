@@ -9,6 +9,7 @@ import { findElement, insertElement } from "@/lib/editor/document-ops";
 import { fillFrame } from "@/lib/editor/frames";
 import { fillMockup } from "@/lib/editor/mockups";
 import { isFillTarget } from "@/lib/editor/photo-drop";
+import type { FillAim } from "@/lib/editor/photo-drop";
 import { selectDocument } from "@/lib/editor/store";
 import type { EditorAsset, EditorStoreApi } from "@/lib/editor/store";
 import { changeAfterAdjusting } from "@/lib/mockups/adjust-picture";
@@ -38,15 +39,19 @@ type FillOutcome = "filled" | "inserted" | "unchanged";
 
 // Puts a picture from the library in a frame or a mockup. The target is
 // checked again once the adjustment is kept, against the design as it is
-// then: a lock, hide or delete that waited for the adjustment (or a
-// collaborator's) makes the picture an image of its own instead, built by
-// `fallback` and selected; a target it filled is selected.
+// then, by how the picture was aimed at it (`isFillTarget`): a lock or
+// delete that waited for the adjustment (or a collaborator's), or a hide
+// for a picture dropped on the canvas, makes the picture an image of its
+// own instead, built by `fallback` and selected; a target it filled is
+// selected. One sent from a panel to the selected element ("panel") may
+// fill it while it's hidden, as the panel's upload does.
 export const fillAfterAdjusting = (
   store: EditorStoreApi,
   target: Pick<FrameElement | MockupElement, "id" | "type">,
   asset: EditorAsset,
   fallback: (page: Size) => DesignElement = (page) =>
-    createImageElement(asset, page)
+    createImageElement(asset, page),
+  aim: FillAim = "canvas"
 ): FillOutcome => {
   // Set by the recipe, which runs inside changeAfterAdjusting
   const result: { outcome: FillOutcome; inserted?: DesignElement } = {
@@ -54,7 +59,7 @@ export const fillAfterAdjusting = (
   };
   changeAfterAdjusting(store, (doc) => {
     const current = findElement(doc, target.id);
-    if (current?.type === target.type && isFillTarget(current, asset.id)) {
+    if (current?.type === target.type && isFillTarget(current, asset.id, aim)) {
       result.outcome = "filled";
       return current.type === "frame"
         ? fillFrame(doc, current.id, asset)

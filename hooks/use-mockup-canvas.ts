@@ -9,7 +9,7 @@ import type { Size } from "@/lib/document/geometry";
 import type { ImageCrop } from "@/lib/document/schema";
 import { PREPARE_TIMEOUT_MS, registerPaintWaiter } from "@/lib/export/prepare";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
-import { createCompositeCache } from "@/lib/mockups/composites";
+import { createCompositeCache, pageMockupTags } from "@/lib/mockups/composites";
 import { holdMockupComposite, showComposite } from "@/lib/mockups/node-canvas";
 import type { HeldComposite, MockupComposite } from "@/lib/mockups/node-canvas";
 import { paintMockup } from "@/lib/mockups/paint";
@@ -32,8 +32,14 @@ const mockupScheduler = createEffectsScheduler((run) => {
 
 // After the pictures: one that decoded late (past this wait, within the
 // pictures' longer one) still gets its composite painted before the export
-// checks it
-registerPaintWaiter(() => mockupScheduler.settled(PREPARE_TIMEOUT_MS));
+// checks it. Device art loading and paints are tagged with the device
+// (shared by every mockup of it), a picture loading with its mockup's
+// element, and a page waits only for its own mockups and their devices, so
+// a page never waits on another page's picture (pages of the same phone
+// with different screenshots) and a text-only page never waits at all.
+registerPaintWaiter((document) =>
+  mockupScheduler.settled(PREPARE_TIMEOUT_MS, pageMockupTags(document))
+);
 
 type DeviceImagesState =
   | { status: "loading" }
@@ -157,22 +163,29 @@ const composites = createCompositeCache<MockupComposite>({
 // Draws the composite's look on the next frame; once per composite however
 // many nodes show it
 const requestPaint = (composite: MockupComposite) => {
-  mockupScheduler.request(composite, () => {
-    const { size, sources } = composite;
-    if (sources) {
-      if (paintMockup(composite.canvas, sources, size) === "failed") {
-        warnFailure();
+  mockupScheduler.request(
+    composite,
+    () => {
+      const { size, sources } = composite;
+      if (sources) {
+        if (paintMockup(composite.canvas, sources, size) === "failed") {
+          warnFailure();
+        }
+        composite.painted = true;
+        for (const redraw of composite.viewers) {
+          redraw();
+        }
       }
-      composite.painted = true;
-      for (const redraw of composite.viewers) {
-        redraw();
-      }
-    }
-    return true;
-  });
+      return true;
+    },
+    composite.sources?.device.id
+  );
 };
 
 interface MockupLook {
+  // The mockup's element: a picture still loading holds up only pages
+  // showing this element (device art, shared, holds up the device's pages)
+  elementId: string;
   device: DeviceMockup;
   images: DeviceImagesState;
   // The picture on the screen: none, loading (exports wait rather than
@@ -194,7 +207,7 @@ interface MockupLook {
 // The image is marked with whether it's ready to download (undrawn.ts).
 export const useMockupCanvas = (
   nodeRef: RefObject<Konva.Image | null>,
-  { crop, device, images, photo, picture, size }: MockupLook
+  { crop, device, elementId, images, photo, picture, size }: MockupLook
 ): void => {
   // The composite this node holds
   const heldRef = useRef<HeldComposite | null>(null);
@@ -234,7 +247,7 @@ export const useMockupCanvas = (
     }
     if (!ready) {
       // No image node to show it on yet (a loading box instead)
-      mockupScheduler.hold(owner);
+      mockupScheduler.hold(owner, device.id);
       return;
     }
     // Set on the node rather than through state: the node mounted in this
@@ -260,7 +273,7 @@ export const useMockupCanvas = (
         requestPaint,
         wait: (waiting) => {
           if (waiting) {
-            mockupScheduler.hold(owner);
+            mockupScheduler.hold(owner, elementId);
           } else {
             mockupScheduler.release(owner);
           }
@@ -273,6 +286,7 @@ export const useMockupCanvas = (
     cropX,
     cropY,
     device,
+    elementId,
     height,
     images.status,
     nodeRef,
