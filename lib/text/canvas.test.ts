@@ -38,7 +38,7 @@ describe("canvasMeasurer.fontBox", () => {
   });
 
   // Plan 06: the cache kept every font it measured for the life of the tab
-  // (14.82 MB more heap after 80,000 new sizes and colours, round 2 to 10)
+  // (20.52 MB more heap after 80,000 new sizes and colours, round 2 to 10)
   it("forgets the fonts it measured longest ago", () => {
     for (let index = 0; index < MANY; index += 1) {
       canvasMeasurer.fontBox(style(20 + index / 100));

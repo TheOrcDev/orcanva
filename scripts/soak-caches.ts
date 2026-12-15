@@ -50,7 +50,7 @@ const round = (index: number) => {
       letterSpacing: 0,
     });
     effectRgba(
-      `rgb(${unique % 256} ${Math.floor(unique / 256) % 256} 7 / 0.5)`
+      `rgb(${unique % 256} ${Math.floor(unique / 256) % 256} ${Math.floor(unique / 65_536) % 256} / 0.5)`
     );
   }
 };

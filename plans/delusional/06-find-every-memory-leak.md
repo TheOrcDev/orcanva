@@ -103,7 +103,7 @@ The baseline's claim that "colour-picker scrubs can insert thousands of entries"
 
 |  | `heapUsed` round 2 | round 10 | growth, round 2 → 10 |
 | --- | --- | --- | --- |
-| `main` at `b8f9fa2` | 12.46 MB | 27.28 MB | **14.82 MB** (80,000 new keys) |
+| `main` at `b8f9fa2` | 12.46 MB | 32.97 MB | **20.52 MB** (80,000 new keys) |
 | this branch | 7.03 MB | 7.04 MB | **0.01 MB** |
 
 **Fix.** `lib/lru.ts` is a least-recently-used map of a fixed size. `fontBoxes` keeps 512 fonts and `resolved` keeps 256 colours. A miss costs one `measureText`, or a one-pixel canvas read, so nothing a user sees changes; the cache only stops holding fonts and colours no longer in use.
@@ -114,6 +114,15 @@ The baseline's claim that "colour-picker scrubs can insert thousands of entries"
 - `effectRgba > forgets the colours it read longest ago`.
 
 Guard tests (pass on both): a font or colour in use is measured once; hex skips the canvas; `lib/lru.test.ts`.
+
+After Neon's review of PR #22 (PASS, 2 minor), both findings were fixed in the same PR:
+
+- **F1:** the soak's colours wrapped after 65,536 steps, because blue was fixed at 7, so main was measured on fewer distinct colours than claimed. Blue now carries the third byte, and all 80,000 colours are unique. Re-measured twice each: main grows **20.52 MB** (it was 14.82 MB with the wrapping keys), and this branch grows 0.01 MB.
+- **F2:** `lib/lru.test.ts` now pins two behaviours:
+  - Overwriting a key makes it the newest (two keys).
+  - A stored `undefined` is refreshed when read.
+
+  Each test fails on its seeded break: `set` without `entries.delete(key)`, and `get` treating a stored `undefined` as missing (1 failed | 3 passed each).
 
 **Not in this slice.**
 
