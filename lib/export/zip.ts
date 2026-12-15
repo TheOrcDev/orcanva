@@ -42,8 +42,9 @@ const MAX_FILES = 0xff_ff;
 // CRC-32 tables for slicing by 8 (Intel's "slicing-by-8", Kounavis and
 // Berry, 2005): table 0 is the usual byte-at-a-time one, and table k holds
 // what a byte does to the CRC when k more zero bytes follow it. Eight
-// lookups then take a whole 8-byte step at once, which here is about 12
-// times quicker than a byte at a time (scripts/bench-hot-paths.ts).
+// lookups then take a whole 8-byte step at once: here about 5 to 10 times
+// quicker than a byte at a time on a first export, and 4 to 5 times once V8
+// has optimized the byte loop (scripts/bench-crc-warmup.ts).
 const SLICES = 8;
 const CRC_TABLES = (() => {
   const tables = new Uint32Array(256 * SLICES);
