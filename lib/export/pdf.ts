@@ -8,6 +8,11 @@
 // page tree, the document info, and per page the page, its content stream
 // and its image), then a cross-reference table giving each object's byte
 // offset, and a trailer pointing at it.
+//
+// Sources: ISO 32000-1:2008 (section numbers below), Adobe's copy at
+// https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf;
+// JPEG markers from ITU-T T.81, https://www.w3.org/Graphics/JPEG/itu-t81.pdf.
+// scripts/check-formats.ts reads the output back with qpdf and poppler.
 
 export interface PdfPage {
   // The page's JPEG, as canvas.toBlob made it
@@ -26,6 +31,14 @@ export interface JpegInfo {
 
 const START_OF_IMAGE = 0xd8;
 const MARKER = 0xff;
+// Markers that stand alone, with no length after them (ITU-T T.81, B.1.1.3
+// and Table B.1): TEM (01) and RST0–RST7 (D0–D7). Any other marker before
+// the frame header is followed by a 2-byte length that counts itself.
+const TEMPORARY = 0x01;
+const FIRST_RESTART = 0xd0;
+const LAST_RESTART = 0xd7;
+const standsAlone = (marker: number) =>
+  marker === TEMPORARY || (marker >= FIRST_RESTART && marker <= LAST_RESTART);
 // Start-of-frame markers carry the size: C0–CF but C4 (Huffman tables), C8
 // (reserved) and CC (arithmetic coding conditioning)
 const isStartOfFrame = (marker: number) =>
@@ -50,6 +63,10 @@ export const jpegInfo = (jpeg: Uint8Array): JpegInfo => {
     // Fill bytes before a marker
     if (marker === MARKER) {
       at += 1;
+      continue;
+    }
+    if (standsAlone(marker)) {
+      at += 2;
       continue;
     }
     const length = view.getUint16(at + 2);
@@ -147,7 +164,8 @@ export const pdfParts = (
     const content = `q\n${width} 0 0 ${height} 0 0 cm\n/Im0 Do\nQ\n`;
     object(
       id + 1,
-      `<< /Length ${encoder.encode(content).length} >>\nstream\n${content}endstream`
+      // The end-of-line before endstream isn't part of the data (7.3.8.1)
+      `<< /Length ${encoder.encode(content).length} >>\nstream\n${content}\nendstream`
     );
     offsets[id + 2] = length;
     write(

@@ -28,6 +28,7 @@
     "review:audit": "node scripts/check-review-meta.ts --audit",
     "build:check": "node scripts/check-build.ts",
     "coverage:check": "node scripts/check-coverage.ts",
+    "formats:check": "node scripts/check-formats.ts",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest"

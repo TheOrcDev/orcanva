@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { slugify } from "@/lib/document/geometry";
 import { crc32, zipParts } from "@/lib/export/zip";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -82,5 +83,31 @@ describe("zipParts", () => {
     const empty = join(zipParts([]));
     expect(empty).toHaveLength(22);
     expect(new DataView(empty.buffer).getUint32(0, true)).toBe(0x06_05_4b_50);
+  });
+});
+
+// PKWARE APPNOTE 6.3.10, 4.4.17.1: a file name is a relative path with
+// forward slashes, no drive letter and no leading slash. Export names are a
+// slug of the design's name plus "-WxH-NN.ext"; keeping the slug to ASCII
+// letters, digits and dashes also keeps names readable in tools that ignore
+// the UTF-8 flag for archives made on MS-DOS hosts (Info-ZIP unzip on Arch
+// shows "café" as "caf├й").
+describe("export file names", () => {
+  it("are plain relative names, ASCII only", () => {
+    const names = [
+      "Café menu",
+      "日本語 デザイン",
+      "../../etc/passwd",
+      "C:\\Windows\\win.ini",
+      "/leading slash",
+      "  dots... and . spaces  ",
+      "🎨🎨🎨",
+      "x".repeat(200),
+    ];
+    for (const name of names) {
+      const slug = slugify(name);
+      expect(slug, name).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u);
+      expect(slug.length, name).toBeLessThanOrEqual(60);
+    }
   });
 });

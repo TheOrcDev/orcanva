@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { jpegInfo, pdfParts } from "@/lib/export/pdf";
+import { MAX_CANVAS_SIZE, MIN_CANVAS_SIZE } from "@/lib/document/schema";
+import { PT_PER_PX, jpegInfo, pdfParts } from "@/lib/export/pdf";
 
 // The start of a JPEG: SOI, an APP0, and a baseline frame header saying
 // its size; `tag` makes each one tell apart
@@ -30,6 +31,8 @@ const fakeJpeg = (width: number, height: number, tag: number): Uint8Array =>
     0xd9,
   ]);
 
+const HIGH_BYTE = /[\u0080-\u00FF]/gu;
+
 const text = (parts: readonly Uint8Array[]): string => {
   const total = parts.reduce((sum, part) => sum + part.length, 0);
   const out = new Uint8Array(total);
@@ -48,6 +51,28 @@ describe("jpegInfo", () => {
       components: 3,
       height: 2700,
       width: 2160,
+    });
+  });
+
+  // ITU-T T.81, B.1.1.3 and Table B.1: TEM (FF01) and RST0–7 (FFD0–FFD7)
+  // have no length. libjpeg reads such a file; the old parser took the next
+  // two bytes as a length and lost its place.
+  it("steps over markers that stand alone", () => {
+    const jpeg = fakeJpeg(640, 480, 1);
+    const withStandalone = new Uint8Array([
+      ...jpeg.subarray(0, 2),
+      0xff,
+      0x01,
+      0xff,
+      0xd0,
+      0xff,
+      0xd7,
+      ...jpeg.subarray(2),
+    ]);
+    expect(jpegInfo(withStandalone)).toEqual({
+      components: 3,
+      height: 480,
+      width: 640,
     });
   });
 
@@ -120,8 +145,44 @@ describe("pdfParts", () => {
     }
   });
 
+  // ISO 32000-1, 7.5.2: a comment line of at least four bytes over 127
+  // right after the header tells transfer tools the file is binary
+  it("marks the file as binary", () => {
+    const comment = pdf.slice("%PDF-1.4\n".length, pdf.indexOf("\n", 9));
+    expect(comment.startsWith("%")).toBe(true);
+    // latin1 decoding: each byte over 127 is one character in U+0080–U+00FF
+    const high = comment.match(HIGH_BYTE) ?? [];
+    expect(high.length).toBeGreaterThanOrEqual(4);
+  });
+
+  // ISO 32000-1, 7.3.8.1: /Length counts the bytes after "stream" and its
+  // end-of-line; an end-of-line should follow the data, before "endstream",
+  // and isn't counted. The page content streams used to run straight into
+  // "endstream" (their last data byte was the newline).
+  it("gives every stream the length of its bytes", () => {
+    const streams = [...pdf.matchAll(/\/Length (?<length>\d+) >>\nstream\n/gu)];
+    expect(streams).toHaveLength(pages.length * 2);
+    for (const stream of streams) {
+      const start = (stream.index ?? 0) + stream[0].length;
+      const length = Number(stream.groups?.length);
+      expect(pdf.slice(start + length, start + length + 10)).toBe(
+        "\nendstream"
+      );
+    }
+  });
+
   it("names the document in UTF-16", () => {
     expect(pdf).toMatch(/\/Title <FEFF004300610072006F/u);
     expect(pdf).toContain("2728>");
+  });
+});
+
+// ISO 32000-1, Annex C.2 (architectural limits): a page is 3 to 14,400 units
+// on each side. Orcanva's smallest and largest canvases have to fit, or a
+// reader may refuse the page.
+describe("page sizes", () => {
+  it("keeps every canvas size Orcanva allows inside PDF's page limits", () => {
+    expect(MIN_CANVAS_SIZE * PT_PER_PX).toBeGreaterThanOrEqual(3);
+    expect(MAX_CANVAS_SIZE * PT_PER_PX).toBeLessThanOrEqual(14_400);
   });
 });

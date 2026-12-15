@@ -1,6 +1,6 @@
 # 04. go study how the real thing works
 
-Status: planned
+Status: in progress (slice 1: the PDF and ZIP downloads read back by independent readers, PR #20)
 
 Fit: good (Orcanva hand-implements 5 external formats/systems — PDF 1.4, PKWARE ZIP32, JPEG/PNG/WebP/EXIF/C2PA metadata stripping, YouTube thumbnail layouts, and Canvas2D text layout — with zero external spec-validator checks)
 
@@ -71,6 +71,65 @@ Full spec-conformance testing is **very real** for PDF, ZIP, and JPEG/PNG/WebP/E
 - After: Spec-conformance test suite passing across PDF, ZIP, and JPEG/PNG/WebP/C2PA carriers, with every spec clause cited in comments and any discovered spec bugs fixed with failing-before tests.
 - Test that fails on the old code: One test per spec divergence found (for example: JPEG standalone markers in `pdf.ts` `jpegInfo`, `VP8X` flag bits in `webp.ts`, or PNG `caBX` C2PA chunk handling) proven to fail on `4861ae4` and pass on the fix.
 - Reviewer (different model) and findings: Opposite model family (Claude Opus 5.5 ↔ Gemini 4 Neon) verifies cited spec clauses against the code and re-runs all conformance tests.
+
+## Ledger
+
+### Slice 1: the PDF and ZIP downloads, read back by independent readers
+
+Re-measured at `271f28f` (latest `main`): still **0 / 5** hand-rolled modules checked by a reader that shares no code with them; 124 test files, none running a real PDF or ZIP reader; CI has no format check.
+
+What was studied, and the rules taken from it (each one cited in a code comment where the code relies on it):
+
+| Source | Clause | Rule | Where |
+| --- | --- | --- | --- |
+| ISO 32000-1:2008 ([Adobe's copy](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf)) | 7.3.8.1 | "There should be an end-of-line marker after the data and before endstream; this marker shall not be included in the stream length" | `lib/export/pdf.ts` (fixed), `pdf.test.ts` |
+| ISO 32000-1 | 7.5.2 | Binary comment after the header: "at least four binary characters... codes are 128 or greater" | `pdf.test.ts` |
+| ISO 32000-1 | Annex C.2 | "The minimum page size should be 3 by 3 units...; the maximum should be 14,400 by 14,400 units" | `pdf.test.ts` (16–4096 px × 0.75 = 12–3,072 pt) |
+| ITU-T T.81 ([W3C copy](https://www.w3.org/Graphics/JPEG/itu-t81.pdf)) | B.1.1.3, Table B.1 | "An asterisk (*) indicates a marker which stands alone": TEM (FF01), RST0–7 (FFD0–D7) have no length | `lib/export/pdf.ts` (fixed), `pdf.test.ts` |
+| ITU-T T.81 | B.1.1.2 | Any marker may be preceded by fill bytes (FF) | already handled; kept |
+| PKWARE APPNOTE.TXT 6.3.10 ([live file](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT), now 6.3.11 with the same sections) | 4.4.4 | Bit 11: name and comment "MUST be encoded using UTF-8" | `scripts/check-formats.ts` |
+| APPNOTE | 4.4.6 | MS-DOS date and time: years 1980–2107, seconds in steps of two | `scripts/check-formats.ts` |
+| APPNOTE | 4.4.17.1 | Names "MUST NOT contain a drive or device letter, or a leading slash", forward slashes only | `zip.test.ts` |
+
+**The gate.** `pnpm formats:check` (`scripts/check-formats.ts`, judging in `lib/quality/format-gates.ts`) writes real files with Orcanva's own writers and reads them back with tools that share no code with them, and a new CI job, **Format conformance**, runs it on every pull request and on `main`. A missing tool fails the check; it never skips.
+
+- 6 PDFs, titled `Résumé — 日本語 🎨`, from JPEGs made by libjpeg (through sharp), 301×157: baseline, a 4,000-character EXIF segment, greyscale (1 component), progressive, a JPEG with a standalone TEM marker, and a 5-page file with all of these plus CMYK on 16 px and 4,096 px pages. Read by `qpdf --check` (no warnings allowed), `pdfinfo` (title, page count, every page size), `pdfimages -list` (size, components, encoding of each image), and `pdftoppm`, whose rendered centre pixel must match sharp's decode of the same JPEG within 2 steps.
+- 1 ZIP of 123 entries named as the editor names them (`design-1080x1080-NN.jpg`), plus an empty file, a UTF-8 name, and dates at both MS-DOS limits (1980-01-01 00:00:00, 2107-12-31 23:59:58) and on an odd second. Read by Info-ZIP `unzip -t`, Python's `zipfile` (`testzip()`, names, sizes, dates, flag bits) and libarchive's `bsdtar -t`.
+- Run on Arch (qpdf 12.4.2, poppler 26.11.0, libarchive 3.8.11, Python 3.14) and on Ubuntu 24.04, CI's OS (qpdf 11.9.0, poppler 24.02.0, libarchive 3.7.2): all 7 files pass on both.
+
+**What it found on `main`.** Two divergences, both fixed, each with a test that fails on `271f28f`:
+
+1. `jpegInfo` read a 2-byte length after every marker, so a JPEG with TEM or a restart marker before its frame header threw `JPEG without a frame header`, though libjpeg reads it (301×157). The PDF export then fails. Test: `steps over markers that stand alone`.
+2. Each page's content stream ended `Q\nendstream`, with no end-of-line before `endstream` (7.3.8.1, a "should"). qpdf and poppler accept it; the fix adds the line break outside `/Length`. Test: `gives every stream the length of its bytes`.
+
+Also seen, not changed:
+
+- Info-ZIP `unzip` on Linux shows a UTF-8 name as `caf├й-цЧецЬм.png`, even with bit 11 set and a UTF-8 locale (on Arch and Ubuntu); Python and bsdtar read it right. No user reaches it: download names go through `slugify`, ASCII only, and a new test holds every name to `[a-z0-9-]`, at most 60 characters, with no slash, drive letter or `..`.
+- A CMYK JPEG renders 67,115,194 in poppler against 44,106,171 from sharp's decode: different colour management, not inverted channels (inverted would be near 211,149,84), so the `/Decode [1 0 1 0 1 0 1 0]` array is right. CMYK has no pixel check for this reason.
+- The MS-DOS date clamp keeps month and day (1975-06-01 is stored as 1980-06-01). No real file date falls before 1980.
+- A bare Ubuntu container has no locale, and bsdtar 3.7.2 then skips the UTF-8 name and exits 1. The readers run with `LC_ALL=C.UTF-8`.
+
+**Seeded faults.** Each was made in `lib/export/pdf.ts` or `zip.ts`, run through the gate, then reverted. The same 11, with the same result, on Arch and on Ubuntu 24.04:
+
+| Fault | Caught by | Output |
+| --- | --- | --- |
+| xref offset off by one | qpdf | `qpdf exited 3`; `WARNING: ... file is damaged` |
+| content stream `/Length` one short | **missed by the gate** (qpdf and poppler both tolerate it) | caught by the unit test `gives every stream the length of its bytes` instead |
+| image `/Width` one too wide | pdfimages | `image 1: read 302x157 ...; wrote 301x157` |
+| MediaBox width and height swapped | pdfinfo | `page 1: 117.75 x 225.75 pts, not 225.75 x 117.75` |
+| title without the UTF-16 byte order mark | pdfinfo | title read as `\u0000R\u0000é...` |
+| greyscale image declared RGB | pdfimages, pdftoppm | `read ... 3 components; wrote ... 1`; `rendered centre pixel 255,255,255, the JPEG's is 106,106,106` |
+| the old `jpegInfo` (standalone markers read as lengths) | the writer itself | `lib/export/pdf.ts couldn't write it: Error: JPEG without a frame header` |
+| CRC-32 of the wrong bytes | unzip, Python | `unzip -t exited 2: ... bad CRC`; `bad CRC-32 in café-日本.png` |
+| central directory offset off by one | unzip, Python | `unzip -t exited 12: ... missing 1 bytes in zipfile` |
+| seconds stored whole, not halved | Python | `dated 2107-12-31-23-60-52, not 2107-12-31-23-59-58` |
+| UTF-8 name flag cleared | Python | `UTF-8 name flag (bit 11) not set`; name read as `caf├⌐-µùÑµ£¼.png` |
+
+10 of 11 caught by the gate; the 11th by a unit test.
+
+**Not in this slice.** `lib/metadata-removal/` against C2PA, EXIF, PNG and WebP (step 3), the YouTube layouts (step 4: needs a signed-in browser session; not measurable here), and text layout. The plan asked for every conformance check inside `vitest run`; the file-level checks need qpdf, poppler and the ZIP readers installed, so they run as their own CI job, and the rules that need no reader (stream lengths, binary comment, page limits, standalone markers, safe names) are unit tests in `vitest run`.
+
+Measured after (this branch): **2 / 5** modules checked by independent readers (`pdf.ts`, `zip.ts`), from 0; 2 spec divergences found and fixed; 11 seeded faults, 10 caught by the gate and 1 by a unit test; 125 test files (1,166 tests), all passing; `lib/` lines covered 67.92% (from 67.52%).
 
 ## Result (fill in after the run)
 
