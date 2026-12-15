@@ -1,5 +1,7 @@
-# Lint, typecheck and tests on every pull request and on main.
-# The same commands run locally: pnpm lint, pnpm typecheck, pnpm test.
+# Lint, typecheck and tests on every pull request and on main, and numeric
+# gates on the production build (scripts/build-gates.json).
+# The same commands run locally: pnpm lint, pnpm typecheck, pnpm test,
+# pnpm build && pnpm build:check.
 name: CI
 
 on:
@@ -35,3 +37,22 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+
+  build-gates:
+    name: Build gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          version: 11.28.9
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # Sizes, sitemap pages and their metadata, against measured limits;
+      # the scorecard also goes to the job summary
+      - run: pnpm build:check
