@@ -43,7 +43,7 @@ import {
 } from "@/lib/export/render-page";
 import type { ExportFormat, RenderOptions } from "@/lib/export/render-page";
 import { formatSize } from "@/lib/format";
-import { UndrawnMockupError } from "@/lib/mockups/undrawn";
+import { UnreadyPageError } from "@/lib/mockups/undrawn";
 
 type DownloadFormat = ExportFormat | "pdf";
 type PageScope = "this" | "all";
@@ -155,7 +155,7 @@ const downloadPages = async ({
       render,
       pages,
       {
-        failOnUndrawnMockups: true,
+        failOnUnready: true,
         format: "jpeg",
         pixelRatio: ratio,
         quality: quality / 100,
@@ -183,7 +183,7 @@ const downloadPages = async ({
     render,
     pages,
     {
-      failOnUndrawnMockups: true,
+      failOnUnready: true,
       format,
       pixelRatio: size,
       quality: format === "png" ? undefined : quality / 100,
@@ -255,9 +255,10 @@ export const ExportPopover = ({ compact = false }: { compact?: boolean }) => {
         });
       } catch (error) {
         toast.add({
-          // Say why when it's a mockup this browser couldn't draw
+          // Say why when a picture isn't ready: still loading (try again),
+          // failed, or a mockup this browser couldn't draw
           description:
-            error instanceof UndrawnMockupError ? error.message : undefined,
+            error instanceof UnreadyPageError ? error.message : undefined,
           title: "Export failed",
           type: "error",
         });

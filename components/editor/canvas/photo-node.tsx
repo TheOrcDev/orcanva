@@ -10,6 +10,8 @@ import { useFilteredImage } from "@/hooks/use-filtered-image";
 import type { ImageCrop, ImageFilter } from "@/lib/document/schema";
 import { PHOTO_NODE_NAME } from "@/lib/editor/node-names";
 import type { FilterSource } from "@/lib/image-filters/renderer";
+import { markPhotoNode, photoProblem } from "@/lib/mockups/undrawn";
+import type { PhotoProblem } from "@/lib/mockups/undrawn";
 
 const PLACEHOLDER_FILL = "#e4e4e7";
 const MISSING_FILL = "#fecaca";
@@ -62,6 +64,13 @@ export const PhotoImage = ({
   );
 };
 
+// Marks the placeholder with why the photo can't be downloaded (renderPage's
+// failOnUnready)
+const markedAs =
+  (problem: PhotoProblem | null) => (node: Konva.Rect | null) => {
+    markPhotoNode(node, problem);
+  };
+
 // An element's photo, from its asset. Images and frames both draw their
 // photo with it.
 export const PhotoNode = ({ assetId, ...look }: PhotoNodeProps) => {
@@ -72,12 +81,14 @@ export const PhotoNode = ({ assetId, ...look }: PhotoNodeProps) => {
   const { image, status } = useAssetImage(url);
 
   if (!image) {
+    const problem = photoProblem({ missing, status });
     return (
       <Rect
+        ref={markedAs(problem)}
         width={look.width}
         height={look.height}
         cornerRadius={look.cornerRadius}
-        fill={status === "error" || missing ? MISSING_FILL : PLACEHOLDER_FILL}
+        fill={problem === "photo-failed" ? MISSING_FILL : PLACEHOLDER_FILL}
       />
     );
   }

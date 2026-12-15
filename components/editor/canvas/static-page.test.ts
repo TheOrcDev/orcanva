@@ -59,12 +59,17 @@ const editorWithout = (): EditorStoreApi =>
   });
 
 // Draws a mockup showing `assetId` off screen, returning the store its copy
-// of the page drew with
+// of the page drew with and the asset ids it held when the page was drawn
 const drawOffscreen = async (
   editor: EditorStoreApi,
   assetId: string
-): Promise<EditorStoreApi | undefined> => {
+): Promise<{ drawnWith: string[]; store: EditorStoreApi | undefined }> => {
   const stores: EditorStoreApi[] = [];
+  let drawnWith: string[] = [];
+  vi.mocked(renderPage).mockImplementationOnce(() => {
+    drawnWith = (stores.at(-1)?.getState().assets ?? []).map(({ id }) => id);
+    return Promise.resolve(new Blob(["page"]));
+  });
   const render = createOffscreenRenderer(editor, (update) => {
     const page = update(null);
     if (page) {
@@ -77,7 +82,7 @@ const drawOffscreen = async (
     elements: [createMockupElement(PAGE, TEST_PHONE, assetId, PAGE)],
   };
   await render(document, { format: "png", pixelRatio: 1 });
-  return stores.at(-1);
+  return { drawnWith, store: stores.at(-1) };
 };
 
 afterEach(() => {
@@ -93,10 +98,35 @@ describe("off-screen pages", () => {
       editor.getState().addAssets(ids.map(asset));
     });
 
-    const store = await drawOffscreen(editor, "fresh");
+    const { drawnWith } = await drawOffscreen(editor, "fresh");
 
     expect(renderPage).toHaveBeenCalled();
-    expect(store?.getState().assets.map(({ id }) => id)).toEqual(["fresh"]);
+    expect(drawnWith).toEqual(["fresh"]);
+  });
+
+  it("draws a picture whose lookup only succeeds while the page is prepared", async () => {
+    const editor = editorWithout();
+    // The first lookup (before the page's copy of the store is made) fails;
+    // preparation looks the picture up again and finds it
+    let lookups = 0;
+    setAssetResolver(async (ids) => {
+      lookups += 1;
+      await Promise.resolve();
+      if (lookups === 1) {
+        throw new Error("lookup failed");
+      }
+      editor.getState().addAssets(ids.map(asset));
+    });
+
+    const { drawnWith, store } = await drawOffscreen(editor, "late");
+
+    expect(lookups).toBe(2);
+    expect(drawnWith).toEqual(["late"]);
+    // The job is over: its copy no longer follows the editor
+    editor.getState().addAssets([asset("after")]);
+    editor.getState().markAssetsMissing(["gone-after"]);
+    expect(store?.getState().assets.map(({ id }) => id)).toEqual(["late"]);
+    expect(store?.getState().missingAssetIds).toEqual([]);
   });
 
   it("draws a picture the server doesn't have as missing, not loading", async () => {
@@ -106,7 +136,7 @@ describe("off-screen pages", () => {
       editor.getState().markAssetsMissing(ids);
     });
 
-    const store = await drawOffscreen(editor, "gone");
+    const { store } = await drawOffscreen(editor, "gone");
 
     expect(store?.getState().missingAssetIds).toEqual(["gone"]);
   });

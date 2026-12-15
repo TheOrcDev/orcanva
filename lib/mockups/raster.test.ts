@@ -13,6 +13,7 @@ import {
   readDeviceLayers,
   renderMockupPng,
   resizeLayers,
+  UnreadablePictureError,
 } from "@/lib/mockups/raster";
 import type { Rgba } from "@/lib/mockups/raster";
 import { EMPTY_SCREEN } from "@/lib/mockups/shader";
@@ -276,15 +277,17 @@ describe("renderMockupPng", () => {
     ]);
   });
 
-  it("throws for a picture sharp can't read", async () => {
-    await expect(
-      renderMockupPng({
-        crop: null,
-        device: DEVICE,
-        layers: { base: BASE, mask: MASK, overlay: OVERLAY },
-        photo: Buffer.from([60, 104]),
-      })
-    ).rejects.toThrow();
+  it("throws UnreadablePictureError for a picture sharp can't read", async () => {
+    const rendering = renderMockupPng({
+      crop: null,
+      device: DEVICE,
+      layers: { base: BASE, mask: MASK, overlay: OVERLAY },
+      photo: Buffer.from([60, 104]),
+    });
+    await expect(rendering).rejects.toBeInstanceOf(UnreadablePictureError);
+    await expect(rendering).rejects.toThrow(
+      /^The picture couldn't be decoded/u
+    );
   });
 
   // A 64-pixel device: black with a clear corner, its screen inset 8 px,

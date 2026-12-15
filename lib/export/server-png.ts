@@ -21,6 +21,7 @@ import { paletteColor } from "@/lib/graphics/paint";
 import { findDevice } from "@/lib/mockups/catalog";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
 import {
+  UnreadablePictureError,
   mockupRasterSize,
   readDeviceLayers,
   renderMockupPng,
@@ -247,6 +248,8 @@ const imageSvg = (
   pictures: ReadonlyMap<string, SharedPicture>
 ): string => {
   const picture = pictures.get(element.assetId);
+  // A photo that wasn't read is a grey box. Only a mockup's picture fails
+  // the export (mockupJobs), as only mockups fail the editor's downloads.
   if (!picture) {
     return `<rect width="${element.width}" height="${element.height}" fill="#e5e5e5"/>`;
   }
@@ -341,8 +344,8 @@ const pageDefs = (
 };
 
 // A mockup's composite stretched over its box; the group around it turns
-// and places it. A device this build doesn't know, or one whose files failed
-// to load, is a grey box.
+// and places it. A device this build doesn't know, or an empty mockup whose
+// device files failed to load, is a grey box.
 const mockupSvg = (
   element: MockupElement,
   mockups: ReadonlyMap<string, MockupComposite>
@@ -506,7 +509,8 @@ interface MockupJob {
   crop: ImageCrop | null;
   // The largest any of its mockups is drawn (mockupRasterSize)
   size: Size;
-  elementIds: string[];
+  // Its mockups, in page order
+  elements: MockupElement[];
 }
 
 const larger = (a: Size, b: Size): Size => ({
@@ -514,8 +518,16 @@ const larger = (a: Size, b: Size): Size => ({
   width: Math.max(a.width, b.width),
 });
 
+// Names a mockup in an export error, as get_design lists it
+const mockupLabel = (element: MockupElement): string =>
+  element.name
+    ? `Mockup ${element.id} (${JSON.stringify(element.name)})`
+    : `Mockup ${element.id}`;
+
 // The page's visible mockups of known devices, grouped into the composites
-// they need, a device's together so its layers can go once it's drawn
+// they need, a device's together so its layers can go once it's drawn.
+// Throws for a mockup whose picture wasn't read (storage failed, or the
+// asset is gone): exporting it would show an empty screen instead.
 const mockupJobs = (
   document: DesignDocument,
   images: ReadonlyMap<string, PageImage>
@@ -529,20 +541,26 @@ const mockupJobs = (
     if (!device) {
       continue;
     }
+    const picture = element.assetId ? images.get(element.assetId) : null;
+    if (picture === undefined) {
+      throw new Error(
+        `${mockupLabel(element)}: its picture (asset ${element.assetId}) couldn't be read from storage, or is gone. Export again, or replace or remove the picture.`
+      );
+    }
     const size = mockupRasterSize(device.size, element);
     const key = JSON.stringify([device.id, element.assetId, element.crop]);
     const job = jobs.get(key);
     if (job) {
       job.size = larger(job.size, size);
-      job.elementIds.push(element.id);
+      job.elements.push(element);
       continue;
     }
     jobs.set(key, {
       crop: element.crop,
       device,
-      elementIds: [element.id],
+      elements: [element],
       id: `mockup-${jobs.size}`,
-      picture: element.assetId ? (images.get(element.assetId) ?? null) : null,
+      picture,
       size,
     });
   }
@@ -599,30 +617,74 @@ const deviceLayerLoader = (
   };
 };
 
-// Runs `run` over `items`, at most `limit` at a time
+// Runs `run` over `items`, at most `limit` at a time. After a run throws,
+// no more start; the first error is thrown once the running ones finish, so
+// no composite outlives the export.
 const forEachLimited = async <T>(
   items: readonly T[],
   limit: number,
   run: (item: T) => Promise<void>
 ): Promise<void> => {
   const queue = [...items];
+  const errors: unknown[] = [];
   const worker = async (): Promise<void> => {
-    const item = queue.shift();
+    const item = errors.length > 0 ? undefined : queue.shift();
     if (item === undefined) {
       return;
     }
-    await run(item);
+    try {
+      await run(item);
+    } catch (error) {
+      errors.push(error);
+      return;
+    }
     await worker();
   };
   await Promise.all(
     Array.from({ length: Math.min(limit, queue.length) }, worker)
   );
+  if (errors.length > 0) {
+    throw errors[0];
+  }
 };
 
-// Draws the page's visible mockups with their pictures, as the editor does.
-// A picture that can't be read leaves the screen empty; a device that can't
-// be drawn is left out and shows as a grey box, as are all of them when no
-// `readDeviceFile` is given.
+const reasonOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+// Why a mockup with a picture couldn't be drawn, naming its first element
+const mockupJobError = (
+  job: MockupJob,
+  stage: "art" | "draw",
+  error: unknown
+): Error => {
+  const [first] = job.elements;
+  const label = first ? mockupLabel(first) : "A mockup";
+  const others =
+    job.elements.length > 1 ? ` (and ${job.elements.length - 1} more)` : "";
+  if (stage === "art") {
+    return new Error(
+      `${label}${others}: the ${job.device.label} device art couldn't be read (${reasonOf(error)}). Try exporting again.`,
+      { cause: error }
+    );
+  }
+  if (error instanceof UnreadablePictureError) {
+    return new Error(
+      `${label}${others}: its picture couldn't be decoded (${reasonOf(error.cause)}). Replace or remove the picture, then export again.`,
+      { cause: error }
+    );
+  }
+  return new Error(
+    `${label}${others}: it couldn't be drawn (${reasonOf(error)})`,
+    { cause: error }
+  );
+};
+
+// Draws the page's visible mockups with their pictures, as the editor's
+// downloads do. A mockup with a picture that can't be drawn (its picture or
+// its device art unreadable) fails the export with an error naming it,
+// rather than shipping an empty screen or a grey box. An empty mockup whose
+// device can't be drawn is left out and shows as a grey box, as are all of
+// them when no `readDeviceFile` is given.
 const renderPageMockups = async (
   document: DesignDocument,
   images: ReadonlyMap<string, PageImage>,
@@ -635,31 +697,29 @@ const renderPageMockups = async (
   const jobs = mockupJobs(document, images);
   const loader = deviceLayerLoader(jobs, readDeviceFile);
   await forEachLimited(jobs, MOCKUP_CONCURRENCY, async (job) => {
+    let stage: "art" | "draw" = "art";
     try {
       const layers = await loader.acquire(job);
-      const render = (photo: Buffer | null) =>
-        renderMockupPng({ crop: job.crop, device: job.device, layers, photo });
-      let png: Buffer;
-      try {
-        png = await render(job.picture ? Buffer.from(job.picture.bytes) : null);
-      } catch (error) {
-        if (!job.picture) {
-          throw error;
-        }
-        // A picture sharp can't read shows an empty screen, as in the
-        // editor
-        png = await render(null);
-      }
+      stage = "draw";
+      const png = await renderMockupPng({
+        crop: job.crop,
+        device: job.device,
+        layers,
+        photo: job.picture ? Buffer.from(job.picture.bytes) : null,
+      });
       const composite: MockupComposite = {
         id: job.id,
         png,
         size: pngSize(png),
       };
-      for (const id of job.elementIds) {
-        drawn.set(id, composite);
+      for (const element of job.elements) {
+        drawn.set(element.id, composite);
       }
-    } catch {
-      // Missing or unreadable device files: a grey box
+    } catch (error) {
+      if (job.picture) {
+        throw mockupJobError(job, stage, error);
+      }
+      // An empty mockup whose device can't be drawn: a grey box
     } finally {
       loader.release(job);
     }

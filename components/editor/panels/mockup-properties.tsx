@@ -9,6 +9,7 @@ import {
 } from "@remixicon/react";
 import { useRef } from "react";
 
+import { startCropping } from "@/components/editor/canvas/mockup-crop-controls";
 import {
   useEditor,
   useEditorStoreApi,
@@ -24,7 +25,9 @@ import { useUpload } from "@/hooks/use-upload";
 import type { MockupElement } from "@/lib/document/schema";
 import { findElement } from "@/lib/editor/document-ops";
 import { clearMockup, switchDevice } from "@/lib/editor/mockups";
+import { STARTS_ADJUSTING } from "@/lib/editor/panel-adjusting";
 import { selectDocument } from "@/lib/editor/store";
+import { changeAfterAdjusting } from "@/lib/mockups/adjust-picture";
 import { findDevice } from "@/lib/mockups/catalog";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
 import { UPLOAD_MIME_TYPES } from "@/lib/storage/keys";
@@ -46,16 +49,20 @@ export const MockupProperties = ({ element }: { element: MockupElement }) => {
   const filled = assetId !== null;
 
   // Same centre and width; the picture covers the new screen. The device
-  // showing stays as it is, framing and all.
+  // showing stays as it is, framing and all. These keep an adjustment of
+  // the picture under way first, so cancelling it leaves them.
   const switchTo = (next: DeviceMockup) => {
     if (next.id === element.deviceId) {
       return;
     }
-    store.getState().change((doc) => switchDevice(doc, element.id, next));
+    changeAfterAdjusting(store, (doc) => switchDevice(doc, element.id, next));
   };
-  const choosePicture = () => requestSidebarTab(UPLOADS_TAB, element.id);
+  const choosePicture = () => {
+    store.getState().finishCrop(true);
+    requestSidebarTab(UPLOADS_TAB, element.id);
+  };
   const remove = () =>
-    store.getState().change((doc) => clearMockup(doc, element.id));
+    changeAfterAdjusting(store, (doc) => clearMockup(doc, element.id));
 
   return (
     <>
@@ -72,7 +79,8 @@ export const MockupProperties = ({ element }: { element: MockupElement }) => {
               variant="outline"
               size="sm"
               disabled={locked || !(device && known)}
-              onClick={() => store.getState().startCrop(element.id)}
+              onClick={() => startCropping(store, element.id)}
+              {...{ [STARTS_ADJUSTING]: "" }}
             >
               <RiCropLine data-icon="inline-start" />
               Adjust picture

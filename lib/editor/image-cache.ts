@@ -139,8 +139,9 @@ const loadDocumentImages = async (document: DesignDocument): Promise<void> => {
 };
 
 // Within the export's wait for pictures: a stalled lookup or download
-// leaves its node loading, which downloads of mockups refuse with a clear
-// error
+// leaves its node loading (a photo's placeholder, a mockup's empty screen),
+// which downloads refuse with a clear error to try again (renderPage's
+// failOnUnready); thumbnails and previews draw the placeholder
 const waitForImages = (document: DesignDocument): Promise<void> =>
   settleWithin(loadDocumentImages(document), IMAGE_PREPARE_TIMEOUT_MS);
 

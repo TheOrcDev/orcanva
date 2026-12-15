@@ -20,6 +20,7 @@ import { useUpdateElement } from "@/hooks/use-selected-element";
 import { FRAME_SHAPES } from "@/lib/document/frame-shapes";
 import type { FrameElement } from "@/lib/document/schema";
 import { detachPhoto } from "@/lib/editor/frames";
+import { STARTS_ADJUSTING } from "@/lib/editor/panel-adjusting";
 
 export const FrameProperties = ({ element }: { element: FrameElement }) => {
   const store = useEditorStoreApi();
@@ -77,6 +78,7 @@ export const FrameProperties = ({ element }: { element: FrameElement }) => {
               size="sm"
               disabled={element.locked}
               onClick={() => store.getState().startCrop(element.id)}
+              {...{ [STARTS_ADJUSTING]: "" }}
             >
               <RiCropLine data-icon="inline-start" />
               Crop

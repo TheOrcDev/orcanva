@@ -1,9 +1,11 @@
-// Whether a mockup on the page is ready to download. The editor shows a
-// mockup whatever its state, so the element stays visible: a box while its
-// device art loads, the device with an empty screen while its picture
-// loads, a grey box named after the device when its art failed. A download
-// fails instead of shipping one of those (renderPage's failOnUndrawnMockups);
-// thumbnails and previews draw whatever is there.
+// Whether the pictures on a page are ready to download: a mockup's, and an
+// image's or a frame's photo. The editor shows them whatever their state, so
+// the element stays visible: a mockup is a box while its device art loads,
+// the device with an empty screen while its picture loads, a grey box named
+// after the device when its art failed; a photo is a grey box while it loads
+// and a red one when it failed or is gone. A download fails instead of
+// shipping one of those (renderPage's failOnUnready); thumbnails and
+// previews draw whatever is there.
 
 // Why a mockup with a picture can't be downloaded yet:
 // - loading: its device art or picture is still loading (or its composite
@@ -90,16 +92,35 @@ export const markMockupUndrawn = (canvas: object, isUndrawn: boolean) => {
 export const isUndrawnMockup = (image: unknown): boolean =>
   typeof image === "object" && image !== null && undrawn.has(image);
 
-// The problem of the Konva node each mockup draws (its loading box, its
-// grey box, or its composite's image), kept up to date by MockupNode and
-// useMockupCanvas. Konva nodes on the page, so the off-screen pages a
-// multi-page download draws are checked the same way.
-const nodeProblems = new WeakMap<object, MockupProblem>();
+// Why a photo (an image's or a frame's) can't be downloaded yet, like a
+// mockup's picture: still loading (past the export's wait), or failed to
+// load or gone, which retrying can't fix
+export type PhotoProblem = "photo-loading" | "photo-failed";
 
-export const markMockupNode = (
-  node: object | null,
-  problem: MockupProblem | null
-) => {
+// What keeps a page from downloading
+export type UnreadyProblem = MockupProblem | PhotoProblem;
+
+// The problem of a photo still drawn as its placeholder, from its image and
+// asset the way a mockup's picture is judged (mockupPictureState): a photo
+// that loaded draws even if its asset has since gone missing
+export const photoProblem = (picture: {
+  missing: boolean;
+  status: "loading" | "ready" | "error";
+}): PhotoProblem | null => {
+  const state = mockupPictureState({ assigned: true, ...picture });
+  if (state === "loading") {
+    return "photo-loading";
+  }
+  return state === "error" ? "photo-failed" : null;
+};
+
+// The problem of the Konva node each picture draws: a mockup's loading box,
+// grey box or composite's image (kept by MockupNode and useMockupCanvas),
+// and a photo's placeholder (PhotoNode). Konva nodes on the page, so the
+// off-screen pages a multi-page download draws are checked the same way.
+const nodeProblems = new WeakMap<object, UnreadyProblem>();
+
+const markNode = (node: object | null, problem: UnreadyProblem | null) => {
   if (!node) {
     return;
   }
@@ -110,22 +131,38 @@ export const markMockupNode = (
   }
 };
 
-export const mockupNodeProblem = (node: object): MockupProblem | null =>
+export const markMockupNode = (
+  node: object | null,
+  problem: MockupProblem | null
+) => markNode(node, problem);
+
+export const markPhotoNode = (
+  node: object | null,
+  problem: PhotoProblem | null
+) => markNode(node, problem);
+
+export const nodeProblem = (node: object): UnreadyProblem | null =>
   nodeProblems.get(node) ?? null;
 
-// Retrying can't fix these, so they're named before a mockup still loading
-const SEVERITY: Record<MockupProblem, number> = {
+// A mockup's node's mark (what its tests read)
+export const mockupNodeProblem = (node: object): UnreadyProblem | null =>
+  nodeProblem(node);
+
+// Retrying can't fix failures, so they're named before anything loading
+const SEVERITY: Record<UnreadyProblem, number> = {
   "art-failed": 2,
   loading: 0,
+  "photo-failed": 3,
+  "photo-loading": 0,
   "picture-failed": 3,
   undrawn: 1,
 };
 
-// The worst problem among a page's mockups, or null when all are ready
-export const worstMockupProblem = (
-  problems: Iterable<MockupProblem | null>
-): MockupProblem | null => {
-  let worst: MockupProblem | null = null;
+// The worst problem on a page, or null when everything is ready
+export const worstProblem = (
+  problems: Iterable<UnreadyProblem | null>
+): UnreadyProblem | null => {
+  let worst: UnreadyProblem | null = null;
   for (const problem of problems) {
     if (problem && (!worst || SEVERITY[problem] > SEVERITY[worst])) {
       worst = problem;
@@ -134,23 +171,27 @@ export const worstMockupProblem = (
   return worst;
 };
 
-const MESSAGES: Record<MockupProblem, string> = {
+const MESSAGES: Record<UnreadyProblem, string> = {
   "art-failed":
     "A mockup's device couldn't be loaded. Check your connection and reload the page.",
   loading:
     "A mockup's device or picture is still loading. Try again in a moment.",
+  "photo-failed":
+    "A picture couldn't be loaded. Replace or remove the picture.",
+  "photo-loading": "A picture is still loading. Try again in a moment.",
   "picture-failed":
     "A mockup's picture couldn't be loaded. Replace or remove the picture.",
   undrawn: "A mockup's picture couldn't be drawn in this browser.",
 };
 
-// A download refused because a mockup isn't ready (`problem` says why)
-export class UndrawnMockupError extends Error {
-  readonly problem: MockupProblem;
+// A download refused because a picture on the page isn't ready (`problem`
+// says why)
+export class UnreadyPageError extends Error {
+  readonly problem: UnreadyProblem;
 
-  constructor(problem: MockupProblem) {
+  constructor(problem: UnreadyProblem) {
     super(MESSAGES[problem]);
-    this.name = "UndrawnMockupError";
+    this.name = "UnreadyPageError";
     this.problem = problem;
   }
 }

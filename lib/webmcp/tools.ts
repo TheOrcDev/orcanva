@@ -704,8 +704,9 @@ export const editorTools = (deps: EditorToolDeps): ModelContextTool[] => {
       run: async ({ format, scale }) => {
         const { height, width } = pageSize();
         const blob = await deps.render({
-          // A download never ships a mockup with an empty screen
-          failOnUndrawnMockups: true,
+          // A download never ships a picture that isn't ready: a mockup
+          // with an empty screen, a photo's placeholder
+          failOnUnready: true,
           format,
           pixelRatio: scale,
           quality: format === "png" ? undefined : 0.92,

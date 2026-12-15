@@ -342,24 +342,65 @@ describe("renderPagePng's mockups", () => {
     expect(layersSizes()).toEqual([[45, 75]]);
   });
 
-  it("shows an empty screen for a picture it can't read, without reading the device again", async () => {
+  it("fails, naming the mockup, for a picture it can't decode, drawing nothing in its place", async () => {
     const document = createDocument(PAGE);
     document.elements = mockupRow(2, PHONE, 60, ASSET);
+    const [first] = document.elements;
     const { read, reads } = countingReader(await deviceFiles());
-    const png = await renderPagePng(
-      document,
-      new Map([
-        [ASSET, { bytes: new Uint8Array([60, 104]), mimeType: "image/png" }],
-      ]),
-      read
+    await expect(
+      renderPagePng(
+        document,
+        new Map([
+          [ASSET, { bytes: new Uint8Array([60, 104]), mimeType: "image/png" }],
+        ]),
+        read
+      )
+    ).rejects.toThrow(
+      new RegExp(
+        `^Mockup ${first?.id} \\("small-phone"\\) \\(and 1 more\\): its picture couldn't be decoded \\(.+\\)\\. Replace or remove the picture`,
+        "u"
+      )
     );
     expect([...reads.values()]).toEqual([1, 1, 1]);
-    expect(renderMockupPng).toHaveBeenLastCalledWith(
-      expect.objectContaining({ photo: null })
-    );
-    // The body is black; the screen is the empty grey, not the grey box
-    expect(await pixelAt(png, 2, 2)).toEqual([0, 0, 0]);
-    expect(await pixelAt(png, 30, 50)).not.toEqual(GREY);
+    // Tried once with the picture, never again with an empty screen
+    expect(renderMockupPng).toHaveBeenCalledTimes(1);
+    expect(pageSvgs).toEqual([]);
+  });
+
+  it("fails for a mockup's picture when the device's files can't be read, starting no more composites", async () => {
+    const photo = await solid({ height: 20, width: 10 }, [255, 0, 0, 255]);
+    const document = createDocument(PAGE);
+    // The broken device sorts first; the other's four composites never start
+    const broken = phone("a-broken-phone");
+    DEVICES.set(broken.id, broken);
+    try {
+      document.elements = [
+        ...mockupRow(1, broken, 60, ASSET),
+        ...mockupRow(4, OTHER, 60).map((element, index) => ({
+          ...element,
+          crop: { height: 0.5, width: 0.5, x: index / 10, y: 0 },
+        })),
+      ];
+      const [first] = document.elements;
+      const { read } = countingReader(await deviceFiles());
+      await expect(
+        renderPagePng(
+          document,
+          new Map([[ASSET, { bytes: photo, mimeType: "image/png" }]]),
+          read
+        )
+      ).rejects.toThrow(
+        `Mockup ${first?.id} ("a-broken-phone"): the a-broken-phone device art couldn't be read (No ${broken.base})`
+      );
+      // At most the one that started beside it ran
+      expect(vi.mocked(renderMockupPng).mock.calls.length).toBeLessThanOrEqual(
+        1
+      );
+      expect(watch.running).toBe(0);
+      expect(pageSvgs).toEqual([]);
+    } finally {
+      DEVICES.delete(broken.id);
+    }
   });
 
   it("draws grey boxes when a device's files can't be read, trying once", async () => {

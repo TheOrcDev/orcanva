@@ -205,7 +205,7 @@ export const MockupViewport = ({
   useImperativeHandle(
     ref,
     () => ({
-      png: () => {
+      png: async () => {
         const warp = warpRef.current;
         if (
           !warp ||
@@ -213,9 +213,17 @@ export const MockupViewport = ({
           errorRef.current ||
           loadedSourceRef.current !== source
         ) {
-          return Promise.resolve(null);
+          return null;
         }
-        return warp.png(cropRef.current);
+        const blob = warp.png(cropRef.current);
+        // The GPU failed the export's draw and dropped the pictures, so the
+        // screen can't be shown or saved either
+        if (!warp.ready) {
+          loadedSourceRef.current = null;
+          setError(GPU_MESSAGE);
+          return null;
+        }
+        return await blob;
       },
     }),
     [source]
@@ -289,23 +297,28 @@ export const MockupViewport = ({
         closeRasters(loaded);
         throw new Error(DEVICE_MESSAGE);
       }
+      let problem: string | null = null;
       try {
         warp.setDevice(base, mask, overlay, device.corners);
         warp.setPhoto(photo);
-        inverseRef.current = screenHomography(device.corners).inverse;
-        maskRef.current = maskPixels(mask.source);
-        warp.draw(cropRef.current);
-        loadedSourceRef.current = source;
-      } catch (error_) {
-        if (!cancelled) {
-          setError(
-            error_ instanceof Error && error_.message === GPU_MESSAGE
-              ? GPU_MESSAGE
-              : DEVICE_MESSAGE
-          );
+        // False when the GPU failed the uploads: nothing is shown or saved
+        if (warp.draw(cropRef.current)) {
+          inverseRef.current = screenHomography(device.corners).inverse;
+          maskRef.current = maskPixels(mask.source);
+          loadedSourceRef.current = source;
+        } else {
+          problem = GPU_MESSAGE;
         }
+      } catch (error_) {
+        problem =
+          error_ instanceof Error && error_.message === GPU_MESSAGE
+            ? GPU_MESSAGE
+            : DEVICE_MESSAGE;
       }
       closeRasters(loaded);
+      if (problem && !cancelled) {
+        setError(problem);
+      }
     };
     run().catch((error_: unknown) => {
       if (cancelled) {

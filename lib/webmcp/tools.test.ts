@@ -267,7 +267,7 @@ describe("editor WebMCP tools", () => {
     // A mockup that can't be drawn stops the download instead of a blank
     // screen
     expect(deps.render).toHaveBeenLastCalledWith(
-      expect.objectContaining({ failOnUndrawnMockups: true, pixelRatio: 2 })
+      expect.objectContaining({ failOnUnready: true, pixelRatio: 2 })
     );
   });
 

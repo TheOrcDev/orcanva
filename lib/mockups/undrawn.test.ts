@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  UndrawnMockupError,
+  UnreadyPageError,
   markMockupNode,
+  markPhotoNode,
   mockupNodeProblem,
   mockupPictureState,
   mockupProblem,
-  worstMockupProblem,
+  nodeProblem,
+  photoProblem,
+  worstProblem,
 } from "@/lib/mockups/undrawn";
 
 describe("mockupProblem", () => {
@@ -94,22 +97,70 @@ describe("mockup node marks", () => {
   });
 
   it("names the worst problem among a page's mockups", () => {
-    expect(worstMockupProblem([null, null])).toBe(null);
-    expect(worstMockupProblem([null, "loading", "undrawn"])).toBe("undrawn");
-    expect(worstMockupProblem(["loading", "art-failed", "undrawn"])).toBe(
+    expect(worstProblem([null, null])).toBe(null);
+    expect(worstProblem([null, "loading", "undrawn"])).toBe("undrawn");
+    expect(worstProblem(["loading", "art-failed", "undrawn"])).toBe(
       "art-failed"
     );
-    expect(worstMockupProblem(["picture-failed", "art-failed"])).toBe(
+    expect(worstProblem(["picture-failed", "art-failed"])).toBe(
       "picture-failed"
     );
   });
 
   it("says why a download was refused", () => {
-    const error = new UndrawnMockupError("picture-failed");
+    const error = new UnreadyPageError("picture-failed");
     expect(error.problem).toBe("picture-failed");
     expect(error.message).toMatch(/picture couldn't be loaded/u);
-    expect(new UndrawnMockupError("undrawn").message).toMatch(
+    expect(new UnreadyPageError("undrawn").message).toMatch(
       /couldn't be drawn in this browser/u
+    );
+  });
+});
+
+describe("photo marks", () => {
+  it("marks a photo still loading, and one failed or gone", () => {
+    expect(photoProblem({ missing: false, status: "loading" })).toBe(
+      "photo-loading"
+    );
+    expect(photoProblem({ missing: false, status: "error" })).toBe(
+      "photo-failed"
+    );
+    // Gone: failed rather than waited for, as a mockup's picture
+    expect(photoProblem({ missing: true, status: "loading" })).toBe(
+      "photo-failed"
+    );
+  });
+
+  it("leaves a photo that loaded unmarked, even if its asset is gone", () => {
+    expect(photoProblem({ missing: false, status: "ready" })).toBe(null);
+    expect(photoProblem({ missing: true, status: "ready" })).toBe(null);
+  });
+
+  it("keeps a photo's mark on its node beside the mockups' marks", () => {
+    const placeholder = {};
+    const mockup = {};
+    markPhotoNode(placeholder, "photo-loading");
+    markMockupNode(mockup, "loading");
+    expect(nodeProblem(placeholder)).toBe("photo-loading");
+    expect(nodeProblem(mockup)).toBe("loading");
+    markPhotoNode(placeholder, null);
+    expect(nodeProblem(placeholder)).toBe(null);
+    expect(() => markPhotoNode(null, "photo-failed")).not.toThrow();
+  });
+
+  it("names a failed photo before anything loading, and says to retry a loading one", () => {
+    expect(worstProblem(["loading", "photo-loading"])).toBe("loading");
+    expect(worstProblem(["photo-loading", "undrawn"])).toBe("undrawn");
+    expect(worstProblem(["loading", "photo-failed", "art-failed"])).toBe(
+      "photo-failed"
+    );
+    const loading = new UnreadyPageError("photo-loading");
+    expect(loading.problem).toBe("photo-loading");
+    expect(loading.message).toBe(
+      "A picture is still loading. Try again in a moment."
+    );
+    expect(new UnreadyPageError("photo-failed").message).toMatch(
+      /picture couldn't be loaded/u
     );
   });
 });

@@ -14,6 +14,7 @@ import {
   mockupRasterSize,
   readDeviceLayers,
   renderMockupPng,
+  UnreadablePictureError,
 } from "@/lib/mockups/raster";
 import type { DeviceLayers } from "@/lib/mockups/raster";
 
@@ -60,6 +61,8 @@ vi.mock(import("@/lib/mockups/raster"), async (importOriginal) => ({
 }));
 
 const RED = [255, 0, 0];
+
+const ASSET = "8a5b3f4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b";
 
 // readDeviceLayers is mocked, so the device files are never read
 const readNothing = () => Promise.resolve(new Uint8Array());
@@ -144,40 +147,73 @@ describe("renderPagePng", () => {
     expect(await pixelAt(turned, 250, 110)).toEqual([255, 255, 255]);
   });
 
-  it("shows an empty screen for a picture it can't read", async () => {
+  it("fails, naming the mockup, for a picture it can't decode", async () => {
     vi.mocked(renderMockupPng).mockRejectedValueOnce(
-      new Error("Input buffer contains unsupported image format")
+      new UnreadablePictureError(
+        new Error("Input buffer contains unsupported image format")
+      )
     );
     const page = { height: 720, width: 1280 };
     const document = createDocument(page);
     const photo = { bytes: new Uint8Array([60, 104]), mimeType: "image/png" };
-    const assetId = "8a5b3f4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b";
-    document.elements = [createMockupElement(page, TEST_PHONE, assetId)];
-    const png = await renderPagePng(
-      document,
-      new Map([[assetId, photo]]),
-      readNothing
+    const mockup = createMockupElement(page, TEST_PHONE, ASSET);
+    document.elements = [mockup];
+    await expect(
+      renderPagePng(document, new Map([[ASSET, photo]]), readNothing)
+    ).rejects.toThrow(
+      `Mockup ${mockup.id} ("${TEST_PHONE.label}"): its picture couldn't be decoded (Input buffer contains unsupported image format)`
     );
-    expect(renderMockupPng).toHaveBeenLastCalledWith(
-      expect.objectContaining({ photo: null })
-    );
-    expect(await pixelAt(png, 640, 360)).toEqual(RED);
   });
 
-  it("draws a grey box when the device's files can't be read", async () => {
-    vi.mocked(renderMockupPng)
-      .mockRejectedValueOnce(new Error("ENOENT"))
-      .mockRejectedValueOnce(new Error("ENOENT"));
+  it("fails, naming the mockup, for a picture that wasn't read", async () => {
+    vi.mocked(renderMockupPng).mockClear();
+    const page = { height: 720, width: 1280 };
+    const document = createDocument(page);
+    const mockup = {
+      ...createMockupElement(page, TEST_PHONE, ASSET),
+      name: "Hero phone",
+    };
+    document.elements = [mockup];
+    await expect(
+      renderPagePng(document, new Map(), readNothing)
+    ).rejects.toThrow(
+      `Mockup ${mockup.id} ("Hero phone"): its picture (asset ${ASSET}) couldn't be read`
+    );
+    expect(renderMockupPng).not.toHaveBeenCalled();
+  });
+
+  it("fails, naming the mockup, when the device's files can't be read for its picture", async () => {
+    vi.mocked(readDeviceLayers).mockRejectedValueOnce(
+      new Error("Couldn't load mockup-files/test/base.webp (404)")
+    );
     const page = { height: 720, width: 1280 };
     const document = createDocument(page);
     const photo = { bytes: new Uint8Array([1, 2, 3]), mimeType: "image/png" };
-    const assetId = "8a5b3f4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b";
-    document.elements = [createMockupElement(page, TEST_PHONE, assetId)];
-    const png = await renderPagePng(
-      document,
-      new Map([[assetId, photo]]),
-      readNothing
+    const mockup = createMockupElement(page, TEST_PHONE, ASSET);
+    document.elements = [mockup, { ...mockup, id: "copy", x: 10 }];
+    await expect(
+      renderPagePng(document, new Map([[ASSET, photo]]), readNothing)
+    ).rejects.toThrow(
+      `Mockup ${mockup.id} ("${TEST_PHONE.label}") (and 1 more): the ${TEST_PHONE.label} device art couldn't be read (Couldn't load mockup-files/test/base.webp (404))`
     );
+  });
+
+  it("draws a grey box when the device's files can't be read for an empty mockup", async () => {
+    vi.mocked(readDeviceLayers).mockRejectedValueOnce(new Error("ENOENT"));
+    const page = { height: 720, width: 1280 };
+    const document = createDocument(page);
+    document.elements = [createMockupElement(page, TEST_PHONE)];
+    const png = await renderPagePng(document, new Map(), readNothing);
+    expect(await pixelAt(png, 640, 360)).toEqual([229, 229, 229]);
+  });
+
+  it("draws a grey box for a device it doesn't know, even with a picture it can't read", async () => {
+    const page = { height: 720, width: 1280 };
+    const document = createDocument(page);
+    document.elements = [
+      { ...createMockupElement(page, TEST_PHONE, ASSET), deviceId: "tablet" },
+    ];
+    const png = await renderPagePng(document, new Map(), readNothing);
     expect(await pixelAt(png, 640, 360)).toEqual([229, 229, 229]);
   });
 

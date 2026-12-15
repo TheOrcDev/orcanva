@@ -4,16 +4,17 @@ import { describe, expect, it } from "vitest";
 import { renderPage } from "@/lib/export/render-page";
 import type { RenderOptions } from "@/lib/export/render-page";
 import {
-  UndrawnMockupError,
+  UnreadyPageError,
   markMockupNode,
   markMockupUndrawn,
+  markPhotoNode,
 } from "@/lib/mockups/undrawn";
-import type { MockupProblem } from "@/lib/mockups/undrawn";
+import type { MockupProblem, PhotoProblem } from "@/lib/mockups/undrawn";
 
 const PAGE = { height: 100, width: 100 };
 
 const DOWNLOAD: RenderOptions = {
-  failOnUndrawnMockups: true,
+  failOnUnready: true,
   format: "png",
   pixelRatio: 2,
 };
@@ -52,22 +53,29 @@ const imageMarked = (problem: MockupProblem | null) => {
   return image;
 };
 
+// The placeholder PhotoNode draws for an image's or a frame's photo
+const placeholderMarked = (problem: PhotoProblem | null) => {
+  const box = new Konva.Rect({ height: 50, width: 50 });
+  markPhotoNode(box, problem);
+  return box;
+};
+
 const refusal = async (page: Konva.Group, options = DOWNLOAD) => {
   try {
     await renderPage(page, PAGE, options);
   } catch (error) {
-    return error instanceof UndrawnMockupError ? error : null;
+    return error instanceof UnreadyPageError ? error : null;
   }
   return null;
 };
 
-describe("renderPage with failOnUndrawnMockups", () => {
+describe("renderPage with failOnUnready", () => {
   it("refuses a page showing a mockup whose picture couldn't be drawn", async () => {
     const canvas = {};
     markMockupUndrawn(canvas, true);
     await expect(
       renderPage(pageOf(imageOf(canvas)), PAGE, DOWNLOAD)
-    ).rejects.toBeInstanceOf(UndrawnMockupError);
+    ).rejects.toBeInstanceOf(UnreadyPageError);
   });
 
   it("goes on to draw a page whose mockups drew, or when not asked to check", async () => {
@@ -120,6 +128,53 @@ describe("renderPage with failOnUndrawnMockups", () => {
     expect(
       await refusal(
         pageOf(boxMarked("loading"), imageMarked("picture-failed")),
+        THUMBNAIL
+      )
+    ).toBe(null);
+  });
+
+  it("refuses a photo still loading past the export's wait, to try again", async () => {
+    const loading = await refusal(pageOf(placeholderMarked("photo-loading")));
+    expect(loading?.problem).toBe("photo-loading");
+    expect(loading?.message).toMatch(/picture is still loading.*try again/iu);
+  });
+
+  it("refuses a photo that failed or is gone, as a mockup's picture", async () => {
+    const failed = await refusal(pageOf(placeholderMarked("photo-failed")));
+    expect(failed?.problem).toBe("photo-failed");
+    expect(failed?.message).toMatch(/picture couldn't be loaded/u);
+    // A failure is named before anything still loading
+    const both = await refusal(
+      pageOf(boxMarked("loading"), placeholderMarked("photo-failed"))
+    );
+    expect(both?.problem).toBe("photo-failed");
+  });
+
+  // ElementNode draws a hidden element as a hidden group, still holding its
+  // photo's placeholder: it isn't in the output, so it can't block it
+  it("ignores marks on hidden elements", async () => {
+    const page = pageOf(
+      placeholderMarked("photo-failed"),
+      boxMarked("loading"),
+      placeholderMarked(null)
+    );
+    const [failed, loading] = page.getChildren();
+    failed?.visible(false);
+    loading?.visible(false);
+    expect(await refusal(page)).toBe(null);
+    const hiddenShape = placeholderMarked("photo-loading");
+    hiddenShape.visible(false);
+    expect(await refusal(pageOf(hiddenShape))).toBe(null);
+  });
+
+  it("downloads a photo that's ready, and thumbnails a placeholder", async () => {
+    expect(await refusal(pageOf(placeholderMarked(null)))).toBe(null);
+    expect(
+      await refusal(
+        pageOf(
+          placeholderMarked("photo-loading"),
+          placeholderMarked("photo-failed")
+        ),
         THUMBNAIL
       )
     ).toBe(null);

@@ -25,6 +25,7 @@ import { fullPhotoSize } from "@/lib/document/crop";
 import { centerIn, coverSize } from "@/lib/document/geometry";
 import type { ImageElement } from "@/lib/document/schema";
 import { moveElementTo, updateElement } from "@/lib/editor/document-ops";
+import { STARTS_ADJUSTING } from "@/lib/editor/panel-adjusting";
 import { scalePhotoEffects } from "@/lib/photo-effects/geometry";
 
 export const ImageProperties = ({ element }: { element: ImageElement }) => {
@@ -74,6 +75,7 @@ export const ImageProperties = ({ element }: { element: ImageElement }) => {
           variant="outline"
           disabled={element.locked}
           onClick={() => store.getState().startCrop(element.id)}
+          {...{ [STARTS_ADJUSTING]: "" }}
         >
           <RiCropLine data-icon="inline-start" />
           Crop

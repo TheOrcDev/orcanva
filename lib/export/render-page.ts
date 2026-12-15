@@ -6,12 +6,12 @@ import {
   EDITOR_HINT_NAME,
 } from "@/lib/editor/node-names";
 import {
-  UndrawnMockupError,
+  UnreadyPageError,
   isUndrawnMockup,
-  mockupNodeProblem,
-  worstMockupProblem,
+  nodeProblem,
+  worstProblem,
 } from "@/lib/mockups/undrawn";
-import type { MockupProblem } from "@/lib/mockups/undrawn";
+import type { UnreadyProblem } from "@/lib/mockups/undrawn";
 
 export type ExportFormat = "png" | "jpeg" | "webp";
 
@@ -35,22 +35,37 @@ export interface RenderOptions {
   quality?: number;
   // Leave the page background out (PNG/WebP only)
   transparent?: boolean;
-  // Throw UndrawnMockupError rather than draw a mockup that isn't ready:
-  // its device art or picture still loading or failed, or its picture
-  // undrawn (downloads; previews and thumbnails draw what's there)
-  failOnUndrawnMockups?: boolean;
+  // Throw UnreadyPageError rather than draw a picture that isn't ready: a
+  // photo or a mockup's device art or picture still loading (past the
+  // export's wait) or failed, or a mockup's picture undrawn (downloads;
+  // previews and thumbnails draw what's there)
+  failOnUnready?: boolean;
 }
 
-// What keeps the page's mockups from downloading, if anything: the marks
+// What keeps the page from downloading, if anything: the marks PhotoNode,
 // MockupNode and useMockupCanvas keep on the nodes they draw, and a
 // composite whose picture couldn't be drawn. The clone shares the page's
 // nodes' images, so the page says.
-const pageMockupProblem = (pageNode: Konva.Group): MockupProblem | null =>
-  worstMockupProblem(
+// Whether `node` is drawn on the page: hidden itself or inside a hidden
+// group (a hidden element) means it isn't in the output, so it can't keep
+// the page from downloading
+const drawnOnPage = (node: Konva.Node, pageNode: Konva.Group): boolean => {
+  let current: Konva.Node | null = node;
+  while (current && current !== pageNode) {
+    if (!current.visible()) {
+      return false;
+    }
+    current = current.getParent();
+  }
+  return true;
+};
+
+const pageProblem = (pageNode: Konva.Group): UnreadyProblem | null =>
+  worstProblem(
     pageNode
-      .find(() => true)
+      .find((node: Konva.Node) => drawnOnPage(node, pageNode))
       .map((node) => {
-        const marked = mockupNodeProblem(node);
+        const marked = nodeProblem(node);
         if (marked) {
           return marked;
         }
@@ -67,10 +82,10 @@ export const renderPage = async (
   page: Size,
   options: RenderOptions
 ): Promise<Blob> => {
-  if (options.failOnUndrawnMockups) {
-    const problem = pageMockupProblem(pageNode);
+  if (options.failOnUnready) {
+    const problem = pageProblem(pageNode);
     if (problem) {
-      throw new UndrawnMockupError(problem);
+      throw new UnreadyPageError(problem);
     }
   }
   const container = document.createElement("div");

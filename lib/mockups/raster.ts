@@ -51,8 +51,18 @@ export const composeMockup = (
   return { data, height: base.height, width: base.width };
 };
 
+// A picture sharp couldn't decode (renderMockupPng), told apart from the
+// device's layers failing so an export can say which part is broken
+export class UnreadablePictureError extends Error {
+  constructor(cause: unknown) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    super(`The picture couldn't be decoded (${reason})`, { cause });
+    this.name = "UnreadablePictureError";
+  }
+}
+
 // Upright, and no larger than the editor would upload it to the GPU
-const readPhoto = async (photo: Buffer): Promise<Rgba> => {
+const decodePhoto = async (photo: Buffer): Promise<Rgba> => {
   const { data, info } = await sharp(photo)
     .autoOrient()
     .resize({
@@ -65,6 +75,14 @@ const readPhoto = async (photo: Buffer): Promise<Rgba> => {
     .raw()
     .toBuffer({ resolveWithObject: true });
   return { data, height: info.height, width: info.width };
+};
+
+const readPhoto = async (photo: Buffer): Promise<Rgba> => {
+  try {
+    return await decodePhoto(photo);
+  } catch (error) {
+    throw new UnreadablePictureError(error);
+  }
 };
 
 // The photo shrunk so the part the crop shows is about the screen's pixel
@@ -171,7 +189,7 @@ interface MockupPngOptions {
   // the PNG takes their size
   layers: DeviceLayers;
   // Encoded picture bytes (any format sharp reads), or null for an empty
-  // screen. One sharp can't read throws.
+  // screen. One sharp can't read throws UnreadablePictureError.
   photo: Buffer | null;
   crop: ImageCrop | null;
 }

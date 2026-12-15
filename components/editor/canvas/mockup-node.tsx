@@ -33,7 +33,7 @@ const UNKNOWN_TEXT_SCALE = 0.06;
 const MIN_UNKNOWN_TEXT = 8;
 
 // Marks the box a mockup draws instead of its device with why it can't be
-// downloaded, if it can't (renderPage's failOnUndrawnMockups)
+// downloaded, if it can't (renderPage's failOnUnready)
 const markedAs =
   (problem: MockupProblem | null) => (node: Konva.Rect | null) => {
     markMockupNode(node, problem);

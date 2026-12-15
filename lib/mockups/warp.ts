@@ -24,6 +24,16 @@ interface Raster {
   height: number;
 }
 
+interface Layers {
+  base: WebGLTexture;
+  mask: WebGLTexture;
+  photo: WebGLTexture;
+  overlay: WebGLTexture;
+}
+
+// More than WebGL has error flags, so draining them always ends
+const MAX_GL_ERRORS = 8;
+
 interface Slots {
   base: WebGLUniformLocation;
   mask: WebGLUniformLocation;
@@ -99,16 +109,44 @@ const texture = (gl: WebGL2RenderingContext): WebGLTexture => {
   return created;
 };
 
+const createLayers = (gl: WebGL2RenderingContext): Layers => {
+  const base = texture(gl);
+  const mask = texture(gl);
+  const photo = texture(gl);
+  // The photo is shrunk onto the screen, so it reads from a mip chain as in
+  // the editor; the device art is drawn 1:1
+  gl.texParameteri(
+    gl.TEXTURE_2D,
+    gl.TEXTURE_MIN_FILTER,
+    gl.LINEAR_MIPMAP_LINEAR
+  );
+  return { base, mask, overlay: texture(gl), photo };
+};
+
+// Whether the GPU did what was asked since the last check: the context is
+// still there and no error flag is set. Every flag is cleared, so an old
+// error doesn't fail the next check.
+const glSucceeded = (gl: WebGL2RenderingContext): boolean => {
+  let succeeded = !gl.isContextLost();
+  for (let count = 0; count < MAX_GL_ERRORS; count += 1) {
+    if (gl.getError() === gl.NO_ERROR) {
+      break;
+    }
+    succeeded = false;
+  }
+  return succeeded;
+};
+
 // One WebGL2 context for a canvas. Drawing and the PNG snapshot happen in
 // the same turn, so the context leaves preserveDrawingBuffer off.
 export class MockupWarp {
   private readonly gl: WebGL2RenderingContext;
   private readonly program: WebGLProgram;
   private readonly slots: Slots;
-  private readonly base: WebGLTexture;
-  private readonly mask: WebGLTexture;
-  private readonly photo: WebGLTexture;
-  private readonly overlay: WebGLTexture;
+  // Null after the GPU failed them; setDevice makes new ones
+  private layers: Layers | null;
+  // Pictures uploaded since the GPU last confirmed a draw
+  private unchecked = false;
   private readonly array: WebGLVertexArrayObject;
   private inverse: Matrix3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
   private size = { height: 0, width: 0 };
@@ -145,17 +183,7 @@ export class MockupWarp {
     }
     gl.bindVertexArray(array);
     this.array = array;
-    this.base = texture(gl);
-    this.mask = texture(gl);
-    this.photo = texture(gl);
-    // The photo is shrunk onto the screen, so it reads from a mip chain as in
-    // the editor; the device art is drawn 1:1
-    gl.texParameteri(
-      gl.TEXTURE_2D,
-      gl.TEXTURE_MIN_FILTER,
-      gl.LINEAR_MIPMAP_LINEAR
-    );
-    this.overlay = texture(gl);
+    this.layers = createLayers(gl);
   }
 
   static create(canvas: HTMLCanvasElement): MockupWarp {
@@ -164,6 +192,11 @@ export class MockupWarp {
 
   get lost(): boolean {
     return this.gl.isContextLost();
+  }
+
+  // Whether there's a device and a photo the GPU took, to draw again
+  get ready(): boolean {
+    return this.layers !== null && this.size.width > 0 && !this.lost;
   }
 
   setDevice(
@@ -182,21 +215,28 @@ export class MockupWarp {
     if (!(fits(base) && fits(mask) && fits(overlay))) {
       throw new Error(DEVICE_MESSAGE);
     }
+    this.layers ??= createLayers(this.gl);
     this.size = { height, width };
     const { canvas } = this.gl;
     canvas.width = width;
     canvas.height = height;
     this.inverse = screenHomography(corners).inverse;
-    this.upload(this.base, base.source);
-    this.upload(this.mask, mask.source);
-    this.upload(this.overlay, overlay.source);
+    this.upload(this.layers.base, base.source);
+    this.upload(this.layers.mask, mask.source);
+    this.upload(this.layers.overlay, overlay.source);
+    this.unchecked = true;
   }
 
   setPhoto(image: Raster) {
+    const { layers } = this;
+    if (!layers) {
+      throw new Error(GPU_MESSAGE);
+    }
+    this.unchecked = true;
     const long = Math.max(image.width, image.height);
     const limit = Math.min(MAX_IMAGE_SIDE, this.maxTexture);
     if (long <= limit) {
-      this.upload(this.photo, image.source);
+      this.upload(layers.photo, image.source);
       this.gl.generateMipmap(this.gl.TEXTURE_2D);
       return;
     }
@@ -209,35 +249,43 @@ export class MockupWarp {
       throw new Error(GPU_MESSAGE);
     }
     context.drawImage(image.source, 0, 0, copy.width, copy.height);
-    this.upload(this.photo, copy);
+    this.upload(layers.photo, copy);
     this.gl.generateMipmap(this.gl.TEXTURE_2D);
   }
 
-  draw(crop: ImageCrop) {
-    if (this.size.width === 0 || this.gl.isContextLost()) {
-      return;
+  // False when nothing was drawn or the GPU failed the new pictures (out of
+  // memory, a lost context): their textures are deleted, and nothing draws
+  // until setDevice and setPhoto again. getError waits for the GPU, so only
+  // the first draw after an upload asks it; png asks again.
+  draw(crop: ImageCrop): boolean {
+    const { gl, layers } = this;
+    if (!layers || this.size.width === 0 || gl.isContextLost()) {
+      return false;
     }
-    const { gl } = this;
     gl.viewport(0, 0, this.size.width, this.size.height);
     gl.useProgram(this.program);
-    this.bind(MOCKUP_UNITS.base, this.base, this.slots.base);
-    this.bind(MOCKUP_UNITS.mask, this.mask, this.slots.mask);
-    this.bind(MOCKUP_UNITS.photo, this.photo, this.slots.photo);
-    this.bind(MOCKUP_UNITS.overlay, this.overlay, this.slots.overlay);
+    this.bind(MOCKUP_UNITS.base, layers.base, this.slots.base);
+    this.bind(MOCKUP_UNITS.mask, layers.mask, this.slots.mask);
+    this.bind(MOCKUP_UNITS.photo, layers.photo, this.slots.photo);
+    this.bind(MOCKUP_UNITS.overlay, layers.overlay, this.slots.overlay);
     gl.uniformMatrix3fv(this.slots.inverse, false, columnMajor(this.inverse));
     gl.uniform4f(this.slots.crop, crop.x, crop.y, crop.width, crop.height);
     gl.uniform2f(this.slots.size, this.size.width, this.size.height);
     // This context is premultiplied, so the colour stays as it is
     gl.uniform1f(this.slots.straight, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (this.unchecked) {
+      return this.confirm();
+    }
+    return true;
   }
 
-  // Copies the drawing buffer before yielding, then encodes that copy.
+  // Copies the drawing buffer before yielding, then encodes that copy. Null
+  // when the GPU failed the draw, so a blank or stale screen never ships.
   png(crop: ImageCrop): Promise<Blob | null> {
-    if (this.gl.isContextLost() || this.size.width === 0) {
+    if (!(this.draw(crop) && this.confirm())) {
       return Promise.resolve(null);
     }
-    this.draw(crop);
     const copy = new OffscreenCanvas(this.size.width, this.size.height);
     const context = copy.getContext("2d");
     if (!context) {
@@ -251,12 +299,33 @@ export class MockupWarp {
     // React may set up another renderer on this same canvas after cleanup.
     // Release our resources without destroying the canvas's shared context.
     const { gl } = this;
-    gl.deleteTexture(this.base);
-    gl.deleteTexture(this.mask);
-    gl.deleteTexture(this.photo);
-    gl.deleteTexture(this.overlay);
+    this.forget();
     gl.deleteVertexArray(this.array);
     gl.deleteProgram(this.program);
+  }
+
+  // Checks the GPU took everything since the last check; if not, a failed
+  // upload left its texture without the pictures, so all of them go.
+  private confirm(): boolean {
+    this.unchecked = false;
+    if (glSucceeded(this.gl)) {
+      return true;
+    }
+    this.forget();
+    this.size = { height: 0, width: 0 };
+    return false;
+  }
+
+  private forget() {
+    const { gl, layers } = this;
+    if (!layers) {
+      return;
+    }
+    gl.deleteTexture(layers.base);
+    gl.deleteTexture(layers.mask);
+    gl.deleteTexture(layers.photo);
+    gl.deleteTexture(layers.overlay);
+    this.layers = null;
   }
 
   private upload(target: WebGLTexture, source: TexImageSource) {

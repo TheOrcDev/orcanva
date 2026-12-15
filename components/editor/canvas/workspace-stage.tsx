@@ -24,6 +24,10 @@ import { ElementNode } from "@/components/editor/canvas/element-node";
 import type { LiveCrop } from "@/components/editor/canvas/element-node";
 import { EraseOverlay } from "@/components/editor/canvas/erase-overlay";
 import { LineHandles } from "@/components/editor/canvas/line-handles";
+import {
+  mockupCropControls,
+  startCropping,
+} from "@/components/editor/canvas/mockup-crop-controls";
 import { MockupHint } from "@/components/editor/canvas/mockup-hints";
 import { PageCropOverlay } from "@/components/editor/canvas/page-crop-overlay";
 import { RemoteSelections } from "@/components/editor/canvas/remote-selections";
@@ -114,7 +118,8 @@ import { graphicEntrySchema } from "@/lib/graphics/entry";
 import type { GraphicEntry } from "@/lib/graphics/entry";
 
 // Used only while a mockup's picture is being adjusted, so they're split
-// from the editor's main chunk and load after it
+// from the editor's main chunk and load after it (mockupCropControls
+// fetches them as the editor opens, and adjusting waits for them)
 const MockupCropOverlay = dynamic(
   () =>
     import("@/components/editor/canvas/mockup-crop-overlay").then(
@@ -369,6 +374,10 @@ export const WorkspaceStage = () => {
   }, []);
 
   useEffect(() => {
+    mockupCropControls.load().catch(() => null);
+  }, []);
+
+  useEffect(() => {
     if (zoomMode !== "fit" || viewport.width === 0) {
       return;
     }
@@ -510,7 +519,7 @@ export const WorkspaceStage = () => {
   );
 
   const cropImage = useCallback(
-    (id: string) => store.getState().startCrop(id),
+    (id: string) => startCropping(store, id),
     [store]
   );
 
