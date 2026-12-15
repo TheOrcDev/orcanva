@@ -1,6 +1,6 @@
 # 08. let two different models decide on their own. then make them argue
 
-Status: in progress (slice 1: decision 0001, server PNG rendering)
+Status: done (slice 1: decision 0001, server PNG rendering, PR #19)
 
 Fit: good (both Claude Opus 5.5 on Claude Hub and Gemini 4 Neon on Antigravity are available for true blind cross-family debate, and Orcanva has concrete expensive-to-reverse architecture forks ahead with 0 ADRs today)
 
@@ -111,8 +111,31 @@ Record: [`docs/decisions/0001-server-png-rendering.md`](../../docs/decisions/000
 
 ## Result (fill in after the run)
 
-- After value:
-- Real gain vs target:
-- Why the gap:
+```
+Prompt: let two different models decide on their own. then make them argue
+Baseline: 0 decision records, 0 recorded blind two-model debates (main dde86a8)
+After: 1 decision record (docs/decisions/0001, server PNG rendering): 2 blind rounds by Claude Opus 5.5 and Gemini 4 Neon, 4 answers kept word for word, 17 rows of claims checked (25 claims graded by side), 2 export_png defects found on main
+Target: every expensive-to-reverse decision argued blind and recorded. Real gain: 1 decision of the 2 the plan named, not every one; it is argued and recorded, not decided (the owner's call)
+Why the gap: one slice; decision #2 (collab conflict semantics) was not argued; the deciding numbers need a Vercel deployment and a prototype
+Reviewed by: Gemini 4 Neon, findings closed: 6 (PR #19: 2 major, 4 minor), plus 2 from Opus's own fairness audit
+Tests added: none (a decision record, not a fix); the evidence log is the 17-row fact-check table; fail on old code: n/a
+```
+
+- After value: **1** decision record in the repo (from 0), with an index and the method (`docs/decisions/README.md`). **1** recorded blind two-model debate (from 0): Round 1 in fresh sessions, Round 2 with each model shown the other's answer, both picks unchanged. **17** rows of disputed or load-bearing claims checked by reading the code, running something on Warchief, or a primary source. Graded by side: Opus 6 right, 3 partly, 1 wrong; Neon 10 right, 4 partly, 1 wrong.
+- What the argument changed:
+  - Neither model changed its pick. Opus added a fallback, Konva ≥ 10.10 on `@napi-rs/canvas`, after Neon pointed out Konva's new napi backend and the stdio server.
+  - The fact checks overturned one claim from each side: Neon's Vercel bundle-headroom claim, and Opus's "mostly plumbing". They also measured a Docker cost for B (+860 MiB, 233 packages) larger than either model said.
+- Found on `main` along the way (follow-ups, not fixed in this docs-only plan):
+  - `export_png` ignores rounded image corners. librsvg ignores `clip-path="inset(...)"`, measured with a control.
+  - Headerless tables stripe the wrong rows, and a table with no stripe colour loses its row fill.
+- Real gain vs target: the target was every expensive-to-reverse decision. Real: 1 of the 2 the plan named (server PNG rendering), argued and recorded but not decided, as the method requires.
+- Why the gap: the plan ran as one slice. Decision #2 (collaboration conflict semantics: row-level last-writer-wins vs field merge or CRDTs) was not argued. The numbers that would decide decision #1 (cold start on Vercel, WebGL2 in serverless Chromium, Skia vs Chrome text metrics, CPU filter time at 4K) need a deployment and a prototype, which aren't available here.
 - Review findings closed:
+  - Opus's audit of how the record describes it: 2 misstatements (credit for the stdio and WebGL2 points), fixed.
+  - Neon's review of PR #19: NOT PASS with 2 major findings (row 7 graded against Neon; a one-sided tally and a spike list without Neon's pick) and 4 minor ones (row 3's size, missing credit and option costs, a README column, row 15 precision), all fixed. Re-review: PASS, 0 findings.
+  - Both reviews found errors in the moderator's work, the same family as one adviser. A cross-family check of the record mattered as much as the debate.
+- Tests added: none. This plan writes a decision record; its proof is the evidence log (17 fact-check rows, each with its command or source) and the four word-for-word answers.
 - Follow-ups:
+  - The owner's call on decision 0001: whether to prototype, which candidates, and PR #8 in the meantime. It's being asked separately.
+  - Fix the two `export_png` defects (rows 6 and 15 of the record).
+  - Decision #2 (collaboration conflict semantics), argued the same way, if the owner wants it.
