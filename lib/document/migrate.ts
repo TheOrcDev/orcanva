@@ -14,6 +14,8 @@ const upgrades: Upgrade[] = [
   // so nothing in it changes; a design's version says whether code from
   // before pages can still edit it (see documentVersionFor).
   (raw) => ({ ...raw, version: 2 }),
+  // 2 → 3: mockup elements arrived; nothing in a document changes
+  (raw) => ({ ...raw, version: 3 }),
 ];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

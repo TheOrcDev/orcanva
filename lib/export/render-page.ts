@@ -1,7 +1,17 @@
 import Konva from "konva";
 
 import type { Size } from "@/lib/document/geometry";
-import { BACKGROUND_NODE_NAME } from "@/lib/editor/node-names";
+import {
+  BACKGROUND_NODE_NAME,
+  EDITOR_HINT_NAME,
+} from "@/lib/editor/node-names";
+import {
+  UnreadyPageError,
+  isUndrawnMockup,
+  nodeProblem,
+  worstProblem,
+} from "@/lib/mockups/undrawn";
+import type { UnreadyProblem } from "@/lib/mockups/undrawn";
 
 export type ExportFormat = "png" | "jpeg" | "webp";
 
@@ -25,7 +35,45 @@ export interface RenderOptions {
   quality?: number;
   // Leave the page background out (PNG/WebP only)
   transparent?: boolean;
+  // Throw UnreadyPageError rather than draw a picture that isn't ready: a
+  // photo or a mockup's device art or picture still loading (past the
+  // export's wait) or failed, or a mockup's picture undrawn (downloads;
+  // previews and thumbnails draw what's there)
+  failOnUnready?: boolean;
 }
+
+// What keeps the page from downloading, if anything: the marks PhotoNode,
+// MockupNode and useMockupCanvas keep on the nodes they draw, and a
+// composite whose picture couldn't be drawn. The clone shares the page's
+// nodes' images, so the page says.
+// Whether `node` is drawn on the page: hidden or fully transparent itself
+// or inside such a group (a hidden element, one at 0% opacity) means it adds
+// no pixels to the output, so it can't keep the page from downloading
+const drawnOnPage = (node: Konva.Node, pageNode: Konva.Group): boolean => {
+  let current: Konva.Node | null = node;
+  while (current && current !== pageNode) {
+    if (!current.visible() || current.opacity() === 0) {
+      return false;
+    }
+    current = current.getParent();
+  }
+  return true;
+};
+
+const pageProblem = (pageNode: Konva.Group): UnreadyProblem | null =>
+  worstProblem(
+    pageNode
+      .find((node: Konva.Node) => drawnOnPage(node, pageNode))
+      .map((node) => {
+        const marked = nodeProblem(node);
+        if (marked) {
+          return marked;
+        }
+        return node instanceof Konva.Image && isUndrawnMockup(node.image())
+          ? "undrawn"
+          : null;
+      })
+  );
 
 // Renders the page from an offscreen clone at scale 1 so output size is
 // exactly design size × pixelRatio, with no zoom rounding or UI layers.
@@ -34,6 +82,12 @@ export const renderPage = async (
   page: Size,
   options: RenderOptions
 ): Promise<Blob> => {
+  if (options.failOnUnready) {
+    const problem = pageProblem(pageNode);
+    if (problem) {
+      throw new UnreadyPageError(problem);
+    }
+  }
   const container = document.createElement("div");
   const stage = new Konva.Stage({
     container,
@@ -54,6 +108,9 @@ export const renderPage = async (
       x: 0,
       y: 0,
     });
+    for (const node of clone.find(`.${EDITOR_HINT_NAME}`)) {
+      node.destroy();
+    }
     if (options.transparent && options.format !== "jpeg") {
       for (const node of clone.find(`.${BACKGROUND_NODE_NAME}`)) {
         node.visible(false);

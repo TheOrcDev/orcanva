@@ -32,10 +32,10 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { canExportAt, slugify } from "@/lib/document/geometry";
-import type { DesignDocument } from "@/lib/document/schema";
 import { selectDocument } from "@/lib/editor/store";
 import type { EditorStoreApi } from "@/lib/editor/store";
-import { prepareForRender } from "@/lib/export/prepare";
+import { drawDownloadPages } from "@/lib/export/draw-pages";
+import { nextFrame, prepareForRender } from "@/lib/export/prepare";
 import {
   EXPORT_EXTENSIONS,
   downloadBlob,
@@ -43,6 +43,7 @@ import {
 } from "@/lib/export/render-page";
 import type { ExportFormat, RenderOptions } from "@/lib/export/render-page";
 import { formatSize } from "@/lib/format";
+import { UnreadyPageError } from "@/lib/mockups/undrawn";
 
 type DownloadFormat = ExportFormat | "pdf";
 type PageScope = "this" | "all";
@@ -75,32 +76,6 @@ const pageSuffix = (index: number) => `-${String(index + 1).padStart(2, "0")}`;
 
 const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
 
-// Draws pages one at a time: the one on screen from the canvas, the others
-// off screen. `onPage` hears which page is being drawn.
-const drawPages = async (
-  store: EditorStoreApi,
-  node: Parameters<typeof renderPage>[0],
-  render: RenderOffscreen,
-  pages: readonly { id: string; document: DesignDocument }[],
-  options: RenderOptions,
-  onPage: (index: number) => void
-): Promise<Blob[]> => {
-  const blobs: Blob[] = [];
-  for (const [index, page] of pages.entries()) {
-    onPage(index);
-    if (page.id === store.getState().activePageId) {
-      // oxlint-disable-next-line no-await-in-loop -- one page at a time
-      await prepareForRender(page.document);
-      // oxlint-disable-next-line no-await-in-loop -- one page at a time
-      blobs.push(await renderPage(node, page.document, options));
-    } else {
-      // oxlint-disable-next-line no-await-in-loop -- one page at a time
-      blobs.push(await render(page.document, options));
-    }
-  }
-  return blobs;
-};
-
 // The ZIP and PDF writers load only when a download needs them
 const loadZip = () => import("@/lib/export/zip");
 const loadPdf = () => import("@/lib/export/pdf");
@@ -129,33 +104,31 @@ const downloadPages = async ({
   store: EditorStoreApi;
   transparent: boolean;
 }): Promise<void> => {
-  // Ending an in-progress text edit commits it; prepare waits a frame so
-  // the canvas shows it before the document is read
-  store.getState().setEditingText(null);
-  await prepareForRender(selectDocument(store.getState()));
   const state = store.getState();
-  const pages = (
-    allPages
-      ? state.pages
-      : state.pages.filter((item) => item.id === state.activePageId)
-  ).map((item) => ({ document: item.doc.document, id: item.id }));
   const { height, width } = selectDocument(state);
   const name = slugify(state.name);
-  const progress = (index: number) =>
-    onPage(pages.length > 1 ? { done: index, total: pages.length } : null);
+  // Each page is prepared once: the one on screen just before it's drawn
+  // from the canvas, the others by the off-screen render
+  const drawPages = (options: RenderOptions) =>
+    drawDownloadPages(() => store.getState(), allPages, {
+      drawActive: (document) => renderPage(node, document, options),
+      drawOffscreen: (document) => render(document, options),
+      frame: nextFrame,
+      onPage: (index, total) =>
+        onPage(total > 1 ? { done: index, total } : null),
+      prepare: prepareForRender,
+    });
 
   if (format === "pdf") {
     const ratio = canExportAt({ height, width }, PDF_MULTIPLIER)
       ? PDF_MULTIPLIER
       : 1;
-    const blobs = await drawPages(
-      store,
-      node,
-      render,
-      pages,
-      { format: "jpeg", pixelRatio: ratio, quality: quality / 100 },
-      progress
-    );
+    const blobs = await drawPages({
+      failOnUnready: true,
+      format: "jpeg",
+      pixelRatio: ratio,
+      quality: quality / 100,
+    });
     const { PT_PER_PX, pdfBlob } = await loadPdf();
     const pdfPages = await Promise.all(
       blobs.map(async (blob) => ({
@@ -171,19 +144,13 @@ const downloadPages = async ({
     return;
   }
 
-  const blobs = await drawPages(
-    store,
-    node,
-    render,
-    pages,
-    {
-      format,
-      pixelRatio: size,
-      quality: format === "png" ? undefined : quality / 100,
-      transparent,
-    },
-    progress
-  );
+  const blobs = await drawPages({
+    failOnUnready: true,
+    format,
+    pixelRatio: size,
+    quality: format === "png" ? undefined : quality / 100,
+    transparent,
+  });
   const pixels = `${width * size}x${height * size}`;
   const extension = EXPORT_EXTENSIONS[format];
   const [only] = blobs;
@@ -246,8 +213,15 @@ export const ExportPopover = ({ compact = false }: { compact?: boolean }) => {
           store,
           transparent: supportsTransparency && transparent,
         });
-      } catch {
-        toast.add({ title: "Export failed", type: "error" });
+      } catch (error) {
+        toast.add({
+          // Say why when a picture isn't ready: still loading (try again),
+          // failed, or a mockup this browser couldn't draw
+          description:
+            error instanceof UnreadyPageError ? error.message : undefined,
+          title: "Export failed",
+          type: "error",
+        });
       }
       setProgress(null);
     });

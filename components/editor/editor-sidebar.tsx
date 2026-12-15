@@ -6,10 +6,12 @@ import {
   RiImageLine,
   RiLayoutMasonryLine,
   RiShapesLine,
+  RiSmartphoneLine,
   RiStackLine,
   RiText,
 } from "@remixicon/react";
 import type { RemixiconComponentType } from "@remixicon/react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import {
@@ -19,12 +21,15 @@ import {
 import { useEditorStoreApi } from "@/components/editor/editor-store-context";
 import { GraphicsPanel } from "@/components/editor/panels/graphics-panel";
 import { LayersPanel } from "@/components/editor/panels/layers-panel";
+import { MockupPictureHint } from "@/components/editor/panels/mockup-properties";
+import { MockupsPanel } from "@/components/editor/panels/mockups-panel";
 import { ShapesPanel } from "@/components/editor/panels/shapes-panel";
 import { TemplatesPanel } from "@/components/editor/panels/templates-panel";
 import { TextPanel } from "@/components/editor/panels/text-panel";
 import { UploadsPanel } from "@/components/editor/panels/uploads-panel";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { endPictureTarget, useSidebarRequest } from "@/hooks/use-sidebar-tab";
 
 export interface SidebarTab {
   value: string;
@@ -44,9 +49,21 @@ export const TABS: SidebarTab[] = [
     value: "templates",
   },
   {
+    icon: RiSmartphoneLine,
+    label: "Mockups",
+    panel: <MockupsPanel />,
+    value: "mockups",
+  },
+  {
     icon: RiImageLine,
     label: "Uploads",
-    panel: <UploadsPanel />,
+    // The hint shows after a mockup's "Replace picture"
+    panel: (
+      <>
+        <MockupPictureHint />
+        <UploadsPanel />
+      </>
+    ),
     value: "uploads",
   },
   {
@@ -85,11 +102,28 @@ export const TABS: SidebarTab[] = [
 export const EditorSidebar = () => {
   // Opened from a link to a comment: its tab comes first
   const linked = useEditorStoreApi().getState().openThreadId !== null;
+  // Templates sit on top as a place to start, but Uploads open first
+  const [openTab, setOpenTab] = useState(linked ? "comments" : "uploads");
+  // Another part of the editor asked for a tab (one asked for before this
+  // sidebar mounted doesn't count)
+  const request = useSidebarRequest();
+  const [seen, setSeen] = useState(request);
+  if (request !== seen) {
+    setSeen(request);
+    if (request) {
+      setOpenTab(request.tab);
+    }
+  }
   return (
     <aside className="bg-background flex shrink-0 border-r" aria-label="Tools">
-      {/* Templates sit on top as a place to start, but Uploads open first */}
       <Tabs
-        defaultValue={linked ? "comments" : "uploads"}
+        value={openTab}
+        onValueChange={(value: string) => {
+          // Leaving the tab ends a "Replace picture"; opening Uploads by
+          // hand never picks for a mockup
+          endPictureTarget();
+          setOpenTab(value);
+        }}
         orientation="vertical"
       >
         <div className="border-r p-2">

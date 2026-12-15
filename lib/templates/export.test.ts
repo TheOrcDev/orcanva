@@ -4,13 +4,16 @@ import {
   createDocument,
   createFrameElement,
   createImageElement,
+  createMockupElement,
   createTextElement,
 } from "@/lib/document/factories";
+import { TEST_PHONE } from "@/lib/document/mockup-test-devices";
 import type { DesignDocument } from "@/lib/document/schema";
 import {
   designToTemplate,
   exportedImageWidth,
   sha256Hex,
+  showsPicture,
   templateAssetId,
 } from "@/lib/templates/export";
 import type { ExportedImage, TemplateMeta } from "@/lib/templates/export";
@@ -127,6 +130,31 @@ describe("designToTemplate", () => {
     expect(() =>
       designToTemplate(design("a", "b"), new Map([["a", image([1])]]), META)
     ).toThrow("No image for asset b");
+  });
+});
+
+describe("showsPicture", () => {
+  it("counts images, frames and mockups as showing a photo", () => {
+    expect(showsPicture(createImageElement({ ...PHOTO, id: "a" }, PAGE))).toBe(
+      true
+    );
+    expect(showsPicture(createFrameElement(PAGE))).toBe(true);
+    expect(
+      showsPicture(createMockupElement(PAGE, TEST_PHONE, "a", PHOTO))
+    ).toBe(true);
+    expect(showsPicture(createTextElement("heading", PAGE))).toBe(false);
+  });
+
+  it("lets a mockup's photo ship with the template", () => {
+    const mockup = createMockupElement(PAGE, TEST_PHONE, "m", PHOTO);
+    const { template } = designToTemplate(
+      { ...createDocument(PAGE), elements: [mockup] },
+      new Map([["m", image([7, 8, 9])]]),
+      META
+    );
+    expect(template.assets.map((asset) => asset.id)).toEqual([
+      templateAssetId(sha256Hex(new Uint8Array([7, 8, 9]))),
+    ]);
   });
 });
 

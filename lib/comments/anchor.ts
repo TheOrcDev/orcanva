@@ -52,7 +52,8 @@ const anchorSize = (
     case "rect":
     case "ellipse":
     case "graphic":
-    case "table": {
+    case "table":
+    case "mockup": {
       return { height: element.height, width: element.width };
     }
     default: {

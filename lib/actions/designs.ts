@@ -194,7 +194,10 @@ export const createResizedCopy = async (
       id,
       name,
       ownerId: viewer.id,
-      version: documentVersionFor(pages.length),
+      version: documentVersionFor(
+        pages.length,
+        elements.map((element) => element.data)
+      ),
       visibility: "private",
       width,
     }),

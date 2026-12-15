@@ -11,6 +11,7 @@ import { SIZE_PAGES } from "@/lib/seo/size-pages";
 import { TEMPLATES } from "@/lib/templates/catalog";
 import {
   sha256Hex,
+  showsPicture,
   sortTemplates,
   summarizeTemplate,
   templateAssetId,
@@ -88,10 +89,7 @@ describe.each(templates.map((template) => [template.id, template]))(
     it("lists exactly the images it shows", () => {
       const shown = new Set(
         document.elements.flatMap((element) =>
-          (element.type === "image" || element.type === "frame") &&
-          element.assetId
-            ? [element.assetId]
-            : []
+          showsPicture(element) && element.assetId ? [element.assetId] : []
         )
       );
       const listed = template.assets.map((asset) => asset.id);

@@ -7,10 +7,13 @@ import {
   createGraphicElement,
   createImageElement,
   createLinearElement,
+  createMockupDocument,
+  createMockupElement,
   createTableElement,
   createTextElement,
 } from "@/lib/document/factories";
 import { migrateDocument } from "@/lib/document/migrate";
+import { TEST_DEVICES, TEST_PHONE } from "@/lib/document/mockup-test-devices";
 import {
   DOCUMENT_VERSION,
   designDocumentSchema,
@@ -18,6 +21,7 @@ import {
   parseElement,
 } from "@/lib/document/schema";
 import { BUILTIN_GRAPHICS } from "@/lib/graphics/builtin";
+import { DEVICES } from "@/lib/mockups/catalog";
 
 const PAGE = { height: 720, width: 1280 };
 const ASSET = {
@@ -40,6 +44,8 @@ describe("design document schema", () => {
       createLinearElement("line", PAGE),
       createLinearElement("arrow", PAGE),
       createTableElement(PAGE),
+      createMockupElement(PAGE, TEST_PHONE),
+      createMockupElement(PAGE, TEST_PHONE, ASSET.id, ASSET),
       ...BUILTIN_GRAPHICS.map((graphic) => createGraphicElement(graphic, PAGE))
     );
 
@@ -166,6 +172,42 @@ describe("design document schema", () => {
     ).toThrow();
   });
 
+  it("keeps a mockup of a device this build doesn't know", () => {
+    const mockup = {
+      ...createMockupElement(PAGE, TEST_PHONE, ASSET.id, ASSET),
+      deviceId: "tablet-from-the-future",
+    };
+    expect(elementSchema.parse(mockup)).toEqual(mockup);
+    expect(() => elementSchema.parse({ ...mockup, deviceId: "" })).toThrow();
+  });
+
+  it("reads a mockup saved without a crop as cover fit", () => {
+    const { crop, ...saved } = createMockupElement(PAGE, TEST_PHONE);
+    expect(crop).toBeNull();
+    expect(elementSchema.parse(saved)).toMatchObject({ crop: null });
+  });
+
+  it('accepts the design "Use in a design" makes for every device', () => {
+    for (const device of [...TEST_DEVICES, ...DEVICES]) {
+      const document = createMockupDocument(device);
+      expect(designDocumentSchema.parse(document)).toEqual(document);
+      const [mockup] = document.elements;
+      expect(mockup).toMatchObject({ assetId: null, deviceId: device.id });
+      if (mockup?.type !== "mockup") {
+        throw new Error("The design should hold one mockup");
+      }
+      // Centred, 90% of the page on its tighter side, at the art's aspect
+      expect(mockup.x * 2 + mockup.width).toBeCloseTo(document.width);
+      expect(mockup.y * 2 + mockup.height).toBeCloseTo(document.height);
+      expect(
+        Math.max(mockup.width / document.width, mockup.height / document.height)
+      ).toBeCloseTo(0.9);
+      expect(mockup.width / mockup.height).toBeCloseTo(
+        device.size.width / device.size.height
+      );
+    }
+  });
+
   it("rejects unknown element types (migrateDocument leaves them out)", () => {
     const document = {
       ...createDocument(PAGE),
@@ -212,6 +254,16 @@ describe("parseElement", () => {
 });
 
 describe("migrateDocument", () => {
+  it("upgrades a version 2 document, from before mockups, as it is", () => {
+    const rect = createBoxElement("rect", PAGE);
+    const document = { ...createDocument(PAGE), elements: [rect], version: 2 };
+    expect(migrateDocument(document)).toEqual({
+      ...document,
+      version: DOCUMENT_VERSION,
+    });
+    expect(DOCUMENT_VERSION).toBe(3);
+  });
+
   it("keeps fields newer code added to elements", () => {
     const rect = { ...createBoxElement("rect", PAGE), futureField: "kept" };
     const document = { ...createDocument(PAGE), elements: [rect] };
@@ -247,7 +299,6 @@ describe("migrateDocument", () => {
       ...old,
       version: DOCUMENT_VERSION,
     });
-    expect(DOCUMENT_VERSION).toBe(2);
   });
 
   it("rejects non-objects and future versions", () => {

@@ -21,6 +21,7 @@ import {
 } from "@/components/editor/editor-store-context";
 import { fitZoom } from "@/lib/document/geometry";
 import type { DesignDocument } from "@/lib/document/schema";
+import { resolveDocumentAssets } from "@/lib/editor/image-cache";
 import { createEditorStore } from "@/lib/editor/store";
 import type { EditorAsset, EditorStoreApi } from "@/lib/editor/store";
 import { prepareForRender } from "@/lib/export/prepare";
@@ -273,11 +274,33 @@ type ShowPage = (
   update: (current: OffscreenPage | null) => OffscreenPage | null
 ) => void;
 
+// Keeps `copy`'s images and missing-image marks the editor's until the
+// returned function is called: a lookup only fills the editor's store, so a
+// photo found after the copy was made (preparation looks the page's unknown
+// photos up again) would otherwise stay loading in it
+const followEditorAssets = (
+  editor: EditorStoreApi,
+  copy: EditorStoreApi
+): (() => void) =>
+  editor.subscribe((state, previous) => {
+    if (
+      state.assets !== previous.assets ||
+      state.missingAssetIds !== previous.missingAssetIds
+    ) {
+      copy.setState({
+        assets: state.assets,
+        missingAssetIds: state.missingAssetIds,
+      });
+    }
+  });
+
 // The queue behind PageRenderHost: each job mounts its page (through
 // `show`), waits for it, draws it once the render preparers are done, and
 // unmounts it. It draws with the editor's images: their URLs come from the
-// editor's store, which is also where the image preloader looks.
-const createOffscreenRenderer = (
+// editor's store, which is also where the image preloader looks. The page's
+// unknown photos are looked up first, and the page's store follows the
+// editor's images for the job's lifetime, so one found later still draws.
+export const createOffscreenRenderer = (
   editor: EditorStoreApi,
   show: ShowPage
 ): RenderOffscreen => {
@@ -290,6 +313,7 @@ const createOffscreenRenderer = (
       document: DesignDocument;
       options: RenderOptions;
     }) => {
+      await resolveDocumentAssets(document);
       const { assets, designId, missingAssetIds } = editor.getState();
       const store = createStaticStore({
         assets,
@@ -297,20 +321,17 @@ const createOffscreenRenderer = (
         document,
         missingAssetIds,
       });
+      const unfollow = followEditorAssets(editor, store);
       count += 1;
       const key = count;
-      const hide = () =>
-        show((current) => (current?.key === key ? null : current));
       try {
         const node = await waitForPage((onPage) =>
           show(() => ({ document, key, onPage, store }))
         );
-        const blob = await renderStaticPage(node, document, options);
-        hide();
-        return blob;
-      } catch (error) {
-        hide();
-        throw error;
+        return await renderStaticPage(node, document, options);
+      } finally {
+        unfollow();
+        show((current) => (current?.key === key ? null : current));
       }
     }
   );

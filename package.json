@@ -20,6 +20,8 @@
     "claim-designs": "tsx scripts/claim-designs.ts",
     "make-admin": "tsx scripts/make-admin.ts",
     "graphics:build": "tsx scripts/build-graphics.ts",
+    "mockups:build": "tsx scripts/build-device-mockups.ts",
+    "mockups:generate": "tsx scripts/generate-device-mockup.ts",
     "template:export": "tsx scripts/export-template.ts",
     "template:open": "tsx scripts/open-template.ts",
     "mcp": "tsx --conditions=react-server mcp/server.ts",
@@ -73,6 +75,7 @@
     "zustand": "^5.0.16"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.3.4",
     "@shadcn/lint": "^0.2.3",
     "@tabler/icons": "^3.50.0",
     "@tailwindcss/postcss": "^4",
@@ -84,6 +87,7 @@
     "@vitest/coverage-v8": "5.0.5",
     "dotenv": "^18.0.9",
     "drizzle-kit": "^0.31.11",
+    "fake-indexeddb": "^6.2.9",
     "husky": "^9.1.7",
     "knip": "5.88.1",
     "oxfmt": "^0.74.0",

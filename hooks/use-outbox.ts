@@ -12,6 +12,8 @@ import {
 import type { AwaitSync, Outbox } from "@/lib/collab/outbox";
 
 const NOT_FOUND = 404;
+// The design is stored with a newer document version than this tab reads
+const CONFLICT = 409;
 
 // Sends this session's edits to the server as they happen (see
 // lib/collab/outbox). Returns a flush for leaving the editor and a way to
@@ -40,6 +42,10 @@ export const useOutbox = (
           // Made private or deleted while we were editing
           if (error instanceof SaveError && error.status === NOT_FOUND) {
             store.getState().loseAccess();
+            return;
+          }
+          if (error instanceof SaveError && error.status === CONFLICT) {
+            store.getState().markOutdated();
             return;
           }
           toast.add({

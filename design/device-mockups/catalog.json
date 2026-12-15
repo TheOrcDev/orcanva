@@ -1,0 +1,10 @@
+[
+  { "id": "phone-front", "label": "Phone, front" },
+  { "id": "phone-angle", "label": "Phone, angle" },
+  { "id": "phone-hand", "label": "Phone, in hand" },
+  { "id": "phone-tilt", "label": "Phone, tilted" },
+  { "id": "phone-thumb", "label": "Phone, thumb" },
+  { "id": "laptop-front", "label": "Laptop, front" },
+  { "id": "laptop-angle", "label": "Laptop, angle" },
+  { "id": "laptop-open", "label": "Laptop, open" }
+]

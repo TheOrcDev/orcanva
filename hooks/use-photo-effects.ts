@@ -1,7 +1,7 @@
 "use client";
 
 import type Konva from "konva";
-import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 
 import { useEditor } from "@/components/editor/editor-store-context";
@@ -84,7 +84,7 @@ export const usePhotoEffects = (
   clip: PhotoClip,
   active: boolean
 ) => {
-  const { assetId, crop, filter, flipX, flipY, height, width } = element;
+  const { assetId, crop, filter, flipX, flipY, height, id, width } = element;
   const url = useEditor((state) =>
     assetId ? state.assets.find((asset) => asset.id === assetId)?.url : null
   );
@@ -202,16 +202,22 @@ export const usePhotoEffects = (
       return;
     }
     if (!image) {
-      // Exports wait for it to load
-      photoEffectsScheduler.hold(canvases);
+      // Exports of its page wait for it to load
+      photoEffectsScheduler.hold(canvases, id);
       return;
     }
-    photoEffectsScheduler.request(canvases, () =>
-      draw(shape, paintKey, shapeKey)
+    photoEffectsScheduler.request(
+      canvases,
+      () => draw(shape, paintKey, shapeKey),
+      id
     );
-  }, [image, missing, paintKey, shapeKey, shapeRef, status, visible]);
+  }, [id, image, missing, paintKey, shapeKey, shapeRef, status, visible]);
 
-  useEffect(() => {
+  // Its work is cancelled as the node unmounts, in that same commit (before
+  // passive effects or the next frame), so a node that's gone (its element
+  // hidden or made fully transparent, an off-screen page drawn) never holds
+  // an export
+  useLayoutEffect(() => {
     const canvases = canvasesRef.current;
     return () => {
       photoEffectsScheduler.release(canvases);

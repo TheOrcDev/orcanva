@@ -1,17 +1,20 @@
 import sharp from "sharp";
 
 import { isNonePaint } from "@/lib/document/color";
-import type { Size } from "@/lib/document/geometry";
+import type { Rect, Size } from "@/lib/document/geometry";
 import type {
   Background,
   DesignDocument,
   DesignElement,
   GraphicElement,
+  ImageCrop,
   ImageElement,
   LinearElement,
+  MockupElement,
   TableElement,
   TextElement,
 } from "@/lib/document/schema";
+import { pngSize } from "@/lib/export/png-size";
 import {
   fontFaceKey,
   linePathData,
@@ -27,6 +30,16 @@ import {
 } from "@/lib/fonts/catalog";
 import { artTransform, outlineReach } from "@/lib/graphics/draw";
 import { paletteColor } from "@/lib/graphics/paint";
+import { findDevice } from "@/lib/mockups/catalog";
+import type { DeviceMockup } from "@/lib/mockups/catalog";
+import {
+  UnreadablePictureError,
+  mockupRasterSize,
+  readDeviceLayers,
+  renderMockupPng,
+  resizeLayers,
+} from "@/lib/mockups/raster";
+import type { DeviceLayers } from "@/lib/mockups/raster";
 
 export interface PageImage {
   bytes: Uint8Array;
@@ -268,39 +281,102 @@ const textSvg = (element: TextElement, fonts: FontMap): string => {
   }
 };
 
+// A picture the page's SVG holds once, in <defs>, however many elements
+// draw it: drawn at `size` there, and scaled from it by each <use>
+interface SharedPicture {
+  id: string;
+  image: PageImage;
+  size: Size;
+}
+
+// Where an image element draws its whole photo, in its box's space: the
+// box itself, or larger and shifted so the crop fills the box
+const photoBox = (element: ImageElement): Rect => {
+  if (!element.crop) {
+    return { height: element.height, width: element.width, x: 0, y: 0 };
+  }
+  const width = element.width / element.crop.width;
+  const height = element.height / element.crop.height;
+  return {
+    height,
+    width,
+    x: -element.crop.x * width,
+    y: -element.crop.y * height,
+  };
+};
+
+// An image or frame's photo as an image element: frames share its drawing
+const framedImage = (element: DesignElement): ImageElement | null => {
+  if (element.type === "image") {
+    return element;
+  }
+  if (element.type === "frame" && element.assetId) {
+    return {
+      ...element,
+      assetId: element.assetId,
+      cornerRadius: 0,
+      type: "image",
+    };
+  }
+  return null;
+};
+
+// A hidden element, or one at 0% opacity, adds no pixels to the page
+const drawsNothing = (element: DesignElement): boolean =>
+  !element.visible || element.opacity === 0;
+
+// The pictures the page's drawn images and frames draw, by asset id,
+// each at the size its first element draws it
+const pagePictures = (
+  document: DesignDocument,
+  images: ReadonlyMap<string, PageImage>
+): Map<string, SharedPicture> => {
+  const pictures = new Map<string, SharedPicture>();
+  for (const element of document.elements) {
+    const image = drawsNothing(element) ? null : framedImage(element);
+    const picture = image ? images.get(image.assetId) : undefined;
+    if (!(image && picture) || pictures.has(image.assetId)) {
+      continue;
+    }
+    const { height, width } = photoBox(image);
+    pictures.set(image.assetId, {
+      id: `picture-${pictures.size}`,
+      image: picture,
+      size: { height, width },
+    });
+  }
+  return pictures;
+};
+
+// Draws a shared picture over `box`
+const pictureUseSvg = (picture: SharedPicture, box: Rect): string =>
+  `<use href="#${picture.id}" transform="translate(${box.x} ${box.y}) scale(${box.width / picture.size.width} ${box.height / picture.size.height})"/>`;
+
 const imageSvg = (
   element: ImageElement,
-  images: ReadonlyMap<string, PageImage>
+  pictures: ReadonlyMap<string, SharedPicture>
 ): string => {
-  const image = images.get(element.assetId);
-  if (!image) {
+  const picture = pictures.get(element.assetId);
+  // A photo that wasn't read is a grey box. Only a mockup's picture fails
+  // the export (mockupJobs), as only mockups fail the editor's downloads.
+  if (!picture) {
     return `<rect width="${element.width}" height="${element.height}" fill="#e5e5e5"/>`;
   }
-  const href = dataUri(image);
   const radius =
     element.cornerRadius > 0
       ? ` clip-path="inset(0 round ${element.cornerRadius})"`
       : "";
-  let x = 0;
-  let y = 0;
-  let { width } = element;
-  let { height } = element;
-  if (element.crop) {
-    width = element.width / element.crop.width;
-    height = element.height / element.crop.height;
-    x = -element.crop.x * width;
-    y = -element.crop.y * height;
-  }
   const scaleX = element.flipX ? -1 : 1;
   const scaleY = element.flipY ? -1 : 1;
   const flip =
     scaleX === 1 && scaleY === 1
       ? ""
       : ` transform="translate(${element.flipX ? element.width : 0} ${element.flipY ? element.height : 0}) scale(${scaleX} ${scaleY})"`;
+  const photo = pictureUseSvg(picture, photoBox(element));
   if (element.crop) {
-    return `<svg width="${element.width}" height="${element.height}"${radius}${flip}><image href="${href}" x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="none"/></svg>`;
+    return `<svg width="${element.width}" height="${element.height}"${radius}${flip}>${photo}</svg>`;
   }
-  return `<image href="${href}" width="${element.width}" height="${element.height}" preserveAspectRatio="none"${radius}${flip}/>`;
+  return radius || flip ? `<g${radius}${flip}>${photo}</g>` : photo;
 };
 
 const graphicSvg = (element: GraphicElement): string => {
@@ -339,6 +415,57 @@ const graphicSvg = (element: GraphicElement): string => {
     })
     .join("");
   return `<g transform="matrix(${a} ${b} ${c} ${d} ${e} ${f})">${outline}${layers}</g>`;
+};
+
+// A mockup composite drawn ahead (rendering it is async), shared by every
+// mockup of the same device, picture and crop. The page's SVG holds its PNG
+// once, in <defs> at its own pixel size, and each mockup draws it with <use>
+// scaled to its box: 64 copies of one laptop are one PNG, not 64.
+interface MockupComposite {
+  // Its id in the SVG's <defs>
+  id: string;
+  png: Buffer;
+  size: Size;
+}
+
+// Every picture and composite the page draws, once each
+const pageDefs = (
+  pictures: Iterable<SharedPicture>,
+  composites: Iterable<MockupComposite>
+): string => {
+  const shared = new Map<string, SharedPicture>();
+  for (const picture of pictures) {
+    shared.set(picture.id, picture);
+  }
+  for (const { id, png, size } of composites) {
+    shared.set(id, { id, image: { bytes: png, mimeType: "image/png" }, size });
+  }
+  if (shared.size === 0) {
+    return "";
+  }
+  const images = [...shared.values()]
+    .map(
+      ({ id, image, size }) =>
+        `<image id="${id}" href="${dataUri(image)}" width="${size.width}" height="${size.height}" preserveAspectRatio="none"/>`
+    )
+    .join("");
+  return `<defs>${images}</defs>`;
+};
+
+// A mockup's composite stretched over its box; the group around it turns
+// and places it. A device this build doesn't know, or an empty mockup whose
+// device files failed to load, is a grey box.
+const mockupSvg = (
+  element: MockupElement,
+  mockups: ReadonlyMap<string, MockupComposite>
+): string => {
+  const drawn = mockups.get(element.id);
+  if (!drawn) {
+    return `<rect width="${element.width}" height="${element.height}" fill="#e5e5e5"/>`;
+  }
+  const sx = element.width / drawn.size.width;
+  const sy = element.height / drawn.size.height;
+  return `<use href="#${drawn.id}" transform="scale(${sx} ${sy})"/>`;
 };
 
 const tableCellFill = (
@@ -442,10 +569,11 @@ const tableSvg = (element: TableElement, fonts: FontMap): string => {
 
 const elementSvg = (
   element: DesignElement,
-  images: ReadonlyMap<string, PageImage>,
+  pictures: ReadonlyMap<string, SharedPicture>,
+  mockups: ReadonlyMap<string, MockupComposite>,
   fonts: FontMap
 ): string => {
-  if (!element.visible) {
+  if (drawsNothing(element)) {
     return "";
   }
   let inner = "";
@@ -464,17 +592,11 @@ const elementSvg = (
       inner = textSvg(element, fonts);
       break;
     }
-    case "image": {
-      inner = imageSvg(element, images);
-      break;
-    }
+    case "image":
     case "frame": {
-      const { assetId } = element;
-      inner = assetId
-        ? imageSvg(
-            { ...element, assetId, cornerRadius: 0, type: "image" },
-            images
-          )
+      const image = framedImage(element);
+      inner = image
+        ? imageSvg(image, pictures)
         : `<rect width="${element.width}" height="${element.height}" fill="none" stroke="#999" stroke-dasharray="8 6"/>`;
       break;
     }
@@ -486,6 +608,10 @@ const elementSvg = (
       inner = tableSvg(element, fonts);
       break;
     }
+    case "mockup": {
+      inner = mockupSvg(element, mockups);
+      break;
+    }
     default: {
       inner = "";
     }
@@ -493,25 +619,273 @@ const elementSvg = (
   return wrapGroup(element, inner);
 };
 
+// `mockups` holds each visible mockup's composite, by element id
+// (renderPageMockups)
 const pageDocumentSvg = (
   document: DesignDocument,
-  images: ReadonlyMap<string, PageImage> = new Map(),
-  fonts: FontMap = new Map()
+  images: ReadonlyMap<string, PageImage>,
+  mockups: ReadonlyMap<string, MockupComposite>,
+  fonts: FontMap
 ): string => {
   const size = { height: document.height, width: document.width };
+  const pictures = pagePictures(document, images);
   const body = [
+    pageDefs(pictures.values(), mockups.values()),
     backgroundSvg(document.background, size),
-    ...document.elements.map((element) => elementSvg(element, images, fonts)),
+    ...document.elements.map((element) =>
+      elementSvg(element, pictures, mockups, fonts)
+    ),
   ].join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}">${body}</svg>`;
 };
 
+// Reads a device's art by its path on the site (/mockup-files/…)
+type ReadDeviceFile = (file: string) => Promise<Uint8Array>;
+
+// Composites run two at a time. Each holds a device's layers and a picture
+// decoded (tens of MB at the art's full size) and keeps a core busy in a JS
+// loop, so more at once only adds memory on a hosted worker, not speed.
+const MOCKUP_CONCURRENCY = 2;
+
+// One composite the page needs, shared by every mockup that shows the same
+// device, picture and crop
+interface MockupJob {
+  // Its composite's id in the page's SVG
+  id: string;
+  device: DeviceMockup;
+  picture: PageImage | null;
+  crop: ImageCrop | null;
+  // The largest any of its mockups is drawn (mockupRasterSize)
+  size: Size;
+  // Its mockups, in page order
+  elements: MockupElement[];
+}
+
+const larger = (a: Size, b: Size): Size => ({
+  height: Math.max(a.height, b.height),
+  width: Math.max(a.width, b.width),
+});
+
+// Names a mockup in an export error, as get_design lists it
+const mockupLabel = (element: MockupElement): string =>
+  element.name
+    ? `Mockup ${element.id} (${JSON.stringify(element.name)})`
+    : `Mockup ${element.id}`;
+
+// The page's drawn mockups (visible and not fully transparent) of known
+// devices, grouped into the composites they need, a device's together so its
+// layers can go once it's drawn. Throws for a mockup whose picture wasn't
+// read (storage failed, or the asset is gone): exporting it would show an
+// empty screen instead.
+const mockupJobs = (
+  document: DesignDocument,
+  images: ReadonlyMap<string, PageImage>
+): MockupJob[] => {
+  const jobs = new Map<string, MockupJob>();
+  for (const element of document.elements) {
+    if (element.type !== "mockup" || drawsNothing(element)) {
+      continue;
+    }
+    const device = findDevice(element.deviceId);
+    if (!device) {
+      continue;
+    }
+    const picture = element.assetId ? images.get(element.assetId) : null;
+    if (picture === undefined) {
+      throw new Error(
+        `${mockupLabel(element)}: its picture (asset ${element.assetId}) couldn't be read from storage, or is gone. Export again, or replace or remove the picture.`
+      );
+    }
+    const size = mockupRasterSize(device.size, element);
+    const key = JSON.stringify([device.id, element.assetId, element.crop]);
+    const job = jobs.get(key);
+    if (job) {
+      job.size = larger(job.size, size);
+      job.elements.push(element);
+      continue;
+    }
+    jobs.set(key, {
+      crop: element.crop,
+      device,
+      elements: [element],
+      id: `mockup-${jobs.size}`,
+      picture,
+      size,
+    });
+  }
+  return [...jobs.values()].toSorted((a, b) =>
+    a.device.id.localeCompare(b.device.id)
+  );
+};
+
+interface DeviceLayerShare {
+  size: Size;
+  jobsLeft: number;
+  layers: Promise<DeviceLayers> | null;
+}
+
+// Each device's layers for one export: read and decoded once, at the
+// largest size its composites need, and let go after its last composite.
+// Nothing outlives the export.
+const deviceLayerLoader = (
+  jobs: readonly MockupJob[],
+  readDeviceFile: ReadDeviceFile
+) => {
+  const shares = new Map<string, DeviceLayerShare>();
+  for (const { device, size } of jobs) {
+    const share = shares.get(device.id);
+    if (share) {
+      share.size = larger(share.size, size);
+      share.jobsLeft += 1;
+    } else {
+      shares.set(device.id, { jobsLeft: 1, layers: null, size });
+    }
+  }
+  const shareOf = (device: DeviceMockup): DeviceLayerShare => {
+    const share = shares.get(device.id);
+    if (!share) {
+      throw new Error(`No mockup job uses device ${device.id}`);
+    }
+    return share;
+  };
+  return {
+    // Layers at the job's size, shrunk from the shared ones when it's drawn
+    // smaller than another mockup of the device
+    acquire: async (job: MockupJob): Promise<DeviceLayers> => {
+      const share = shareOf(job.device);
+      share.layers ??= readDeviceLayers(job.device, readDeviceFile, share.size);
+      return resizeLayers(await share.layers, job.size);
+    },
+    release: (job: MockupJob) => {
+      const share = shareOf(job.device);
+      share.jobsLeft -= 1;
+      if (share.jobsLeft === 0) {
+        share.layers = null;
+      }
+    },
+  };
+};
+
+// Runs `run` over `items`, at most `limit` at a time. After a run throws,
+// no more start; the first error is thrown once the running ones finish, so
+// no composite outlives the export.
+const forEachLimited = async <T>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T) => Promise<void>
+): Promise<void> => {
+  const queue = [...items];
+  const errors: unknown[] = [];
+  const worker = async (): Promise<void> => {
+    const item = errors.length > 0 ? undefined : queue.shift();
+    if (item === undefined) {
+      return;
+    }
+    try {
+      await run(item);
+    } catch (error) {
+      errors.push(error);
+      return;
+    }
+    await worker();
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, queue.length) }, worker)
+  );
+  if (errors.length > 0) {
+    throw errors[0];
+  }
+};
+
+const reasonOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+// Why a mockup with a picture couldn't be drawn, naming its first element
+const mockupJobError = (
+  job: MockupJob,
+  stage: "art" | "draw",
+  error: unknown
+): Error => {
+  const [first] = job.elements;
+  const label = first ? mockupLabel(first) : "A mockup";
+  const others =
+    job.elements.length > 1 ? ` (and ${job.elements.length - 1} more)` : "";
+  if (stage === "art") {
+    return new Error(
+      `${label}${others}: the ${job.device.label} device art couldn't be read (${reasonOf(error)}). Try exporting again.`,
+      { cause: error }
+    );
+  }
+  if (error instanceof UnreadablePictureError) {
+    return new Error(
+      `${label}${others}: its picture couldn't be decoded (${reasonOf(error.cause)}). Replace or remove the picture, then export again.`,
+      { cause: error }
+    );
+  }
+  return new Error(
+    `${label}${others}: it couldn't be drawn (${reasonOf(error)})`,
+    { cause: error }
+  );
+};
+
+// Draws the page's visible mockups with their pictures, as the editor's
+// downloads do. A mockup with a picture that can't be drawn (its picture or
+// its device art unreadable) fails the export with an error naming it,
+// rather than shipping an empty screen or a grey box. An empty mockup whose
+// device can't be drawn is left out and shows as a grey box, as are all of
+// them when no `readDeviceFile` is given.
+const renderPageMockups = async (
+  document: DesignDocument,
+  images: ReadonlyMap<string, PageImage>,
+  readDeviceFile?: ReadDeviceFile
+): Promise<Map<string, MockupComposite>> => {
+  const drawn = new Map<string, MockupComposite>();
+  if (!readDeviceFile) {
+    return drawn;
+  }
+  const jobs = mockupJobs(document, images);
+  const loader = deviceLayerLoader(jobs, readDeviceFile);
+  await forEachLimited(jobs, MOCKUP_CONCURRENCY, async (job) => {
+    let stage: "art" | "draw" = "art";
+    try {
+      const layers = await loader.acquire(job);
+      stage = "draw";
+      const png = await renderMockupPng({
+        crop: job.crop,
+        device: job.device,
+        layers,
+        photo: job.picture ? Buffer.from(job.picture.bytes) : null,
+      });
+      const composite: MockupComposite = {
+        id: job.id,
+        png,
+        size: pngSize(png),
+      };
+      for (const element of job.elements) {
+        drawn.set(element.id, composite);
+      }
+    } catch (error) {
+      if (job.picture) {
+        throw mockupJobError(job, stage, error);
+      }
+      // An empty mockup whose device can't be drawn: a grey box
+    } finally {
+      loader.release(job);
+    }
+  });
+  return drawn;
+};
+
 export const renderPagePng = async (
   document: DesignDocument,
-  images: ReadonlyMap<string, PageImage> = new Map()
+  images: ReadonlyMap<string, PageImage> = new Map(),
+  readDeviceFile?: ReadDeviceFile
 ): Promise<Uint8Array> => {
-  const fonts = await loadDocumentFonts(document);
-  const svg = pageDocumentSvg(document, images, fonts);
+  const [mockups, fonts] = await Promise.all([
+    renderPageMockups(document, images, readDeviceFile),
+    loadDocumentFonts(document),
+  ]);
+  const svg = pageDocumentSvg(document, images, mockups, fonts);
   return new Uint8Array(
     await sharp(Buffer.from(svg))
       .resize(document.width, document.height, { fit: "fill" })

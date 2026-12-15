@@ -16,7 +16,9 @@ export const unknownAssetIds = (
   const wanted = new Set<string>();
   for (const element of document.elements) {
     if (
-      (element.type === "image" || element.type === "frame") &&
+      (element.type === "image" ||
+        element.type === "frame" ||
+        element.type === "mockup") &&
       element.assetId
     ) {
       wanted.add(element.assetId);

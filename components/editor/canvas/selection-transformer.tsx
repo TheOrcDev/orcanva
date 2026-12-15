@@ -49,21 +49,24 @@ const anchorsFor = (element: DesignElement): string[] => {
     // Curved text has no wrap width to change, only a size
     return element.curve === 0 ? TEXT_ANCHORS : CORNER_ANCHORS;
   }
-  // Graphics scale from their corners; side handles would only squash them
-  if (element.type === "graphic") {
+  // Graphics and mockups scale from their corners; side handles would only
+  // squash them
+  if (element.type === "graphic" || element.type === "mockup") {
     return CORNER_ANCHORS;
   }
   return ALL_ANCHORS;
 };
 
-// Images, text, graphics and tables keep their ratio from a corner (Shift
-// frees it); shapes are free (Shift locks it). Konva's default
-// shiftBehavior toggles keepRatio. Side handles are always free.
+// Images, text, graphics, tables and mockups keep their ratio from a corner
+// (Shift frees it, though a mockup's bake evens it out again); shapes are
+// free (Shift locks it). Konva's default shiftBehavior toggles keepRatio.
+// Side handles are always free.
 const keepsRatio = (element: DesignElement): boolean =>
   element.type === "image" ||
   element.type === "text" ||
   element.type === "graphic" ||
-  element.type === "table";
+  element.type === "table" ||
+  element.type === "mockup";
 
 // Mirrors how Konva decides whether a corner keeps the box's ratio
 const keepsProportion = (transformer: Konva.Transformer, event: unknown) => {

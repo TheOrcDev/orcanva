@@ -111,6 +111,10 @@ const elementColors = (element: DesignElement): Colors => {
     case "table": {
       return tableColors(element);
     }
+    case "mockup": {
+      // The device art and its picture are pictures, not paint
+      return [];
+    }
     default: {
       // Unreachable while every type is listed; a new one fails to compile
       return element satisfies never;

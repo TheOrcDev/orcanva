@@ -1,15 +1,10 @@
 "use client";
 
 import { RiImageAddLine } from "@remixicon/react";
-import {
-  useCallback,
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { ChangeEvent, DragEvent, ReactNode, Ref } from "react";
 
+import { createObjectUrlKeeper } from "@/components/landing/picture-requests";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -33,26 +28,20 @@ const firstImage = (files: FileList | null | undefined, accept: string) =>
   [...(files ?? [])].find((file) => isAccepted(file, accept));
 
 // A blob URL for each picture a tool shows, one alive at a time: showing the
-// next revokes the last, and leaving the page revokes it too
+// next revokes the last, and leaving the page revokes it too. A picture
+// that finishes decoding after the tool is gone gets no URL that outlives
+// it (createObjectUrlKeeper).
 export const useObjectUrl = () => {
-  const shown = useRef<string | null>(null);
+  // One per tool, for its whole life
+  // oxlint-disable-next-line react/hook-use-state
+  const [keeper] = useState(createObjectUrlKeeper);
 
-  useEffect(
-    () => () => {
-      if (shown.current) {
-        URL.revokeObjectURL(shown.current);
-      }
-    },
-    []
-  );
+  useEffect(() => {
+    keeper.open();
+    return () => keeper.close();
+  }, [keeper]);
 
-  return useCallback((blob: Blob) => {
-    if (shown.current) {
-      URL.revokeObjectURL(shown.current);
-    }
-    shown.current = URL.createObjectURL(blob);
-    return shown.current;
-  }, []);
+  return keeper.show;
 };
 
 // The box a landing tool takes its image in: choose one, drop one on it or

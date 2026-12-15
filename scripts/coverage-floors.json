@@ -211,6 +211,16 @@
         "measured": 90.07
       }
     },
+    "lib/mockups": {
+      "lines": {
+        "floor": 89,
+        "measured": 90.54
+      },
+      "branches": {
+        "floor": 79,
+        "measured": 80.51
+      }
+    },
     "lib/net": {
       "lines": {
         "floor": 61,

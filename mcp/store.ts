@@ -23,7 +23,9 @@ import { finishSnapshot } from "@/lib/db/queries/versions";
 import { assets, designs } from "@/lib/db/schema";
 import type { ChangesWrites } from "@/lib/document/changes-payload";
 import { createDocument } from "@/lib/document/factories";
+import { DOCUMENT_VERSION } from "@/lib/document/schema";
 import type { Background, DesignDocument } from "@/lib/document/schema";
+import { drawnPictureIds } from "@/lib/export/drawn-pictures";
 import { renderPagePng } from "@/lib/export/server-png";
 import type { PageImage } from "@/lib/export/server-png";
 import { fetchPublicBytes } from "@/lib/net/public-url";
@@ -242,6 +244,7 @@ export const newPositions = (
 };
 
 const emptyWrites = (): ChangesWrites => ({
+  clientVersion: DOCUMENT_VERSION,
   deletes: [],
   firstPageBackground: null,
   name: null,
@@ -453,18 +456,8 @@ export const readThumbnail = async (
   };
 };
 
-const photoAssetIds = (document: DesignDocument): string[] => {
-  const ids: string[] = [];
-  for (const element of document.elements) {
-    if (
-      (element.type === "image" || element.type === "frame") &&
-      element.assetId
-    ) {
-      ids.push(element.assetId);
-    }
-  }
-  return [...new Set(ids)];
-};
+// Only what the export draws (lib/export/drawn-pictures.ts)
+const photoAssetIds = drawnPictureIds;
 
 const loadAssetBytes = async (row: {
   key: string;
@@ -535,7 +528,8 @@ export const exportPage = async (
   height: number;
 }> => {
   const images = await loadPageImages(document);
-  const png = await renderPagePng(document, images);
+  // Mockup art comes from public/, which the hosted server fetches
+  const png = await renderPagePng(document, images, readPublicBytes);
   let downloadUrl: string | null = null;
   try {
     const key = `exports/${crypto.randomUUID()}.png`;

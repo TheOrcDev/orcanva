@@ -13,6 +13,11 @@ export const PHOTO_EFFECTS_NAME = "photo-effects";
 // never select or drag what's underneath
 export const TOOL_UI_NAME = "tool-ui";
 
+// Editor guidance drawn on the page itself, where page elements cover it
+// and the page clips it (an empty mockup's "Drop an image"); renders leave
+// it out
+export const EDITOR_HINT_NAME = "editor-hint";
+
 export const isToolUi = (node: Konva.Node): boolean =>
   node.hasName(TOOL_UI_NAME) || Boolean(node.findAncestor(`.${TOOL_UI_NAME}`));
 

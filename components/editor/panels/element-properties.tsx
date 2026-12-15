@@ -19,6 +19,7 @@ import { GraphicProperties } from "@/components/editor/panels/graphic-properties
 import { IconAction } from "@/components/editor/panels/icon-action";
 import { ImageProperties } from "@/components/editor/panels/image-properties";
 import { LineProperties } from "@/components/editor/panels/line-properties";
+import { MockupProperties } from "@/components/editor/panels/mockup-properties";
 import { NumberInput } from "@/components/editor/panels/number-input";
 import { PanelSection } from "@/components/editor/panels/panel-section";
 import { TableProperties } from "@/components/editor/panels/table-properties";
@@ -32,6 +33,8 @@ import {
   arrangeElement,
   duplicateElements,
   removeElements,
+  boundEvenSize,
+  MAX_ELEMENT_LENGTH,
 } from "@/lib/editor/document-ops";
 import type { ArrangeDirection } from "@/lib/editor/document-ops";
 
@@ -42,6 +45,7 @@ const TYPE_LABELS: Record<DesignElement["type"], string> = {
   graphic: "Graphic",
   image: "Image",
   line: "Line",
+  mockup: "Mockup",
   rect: "Rectangle",
   table: "Table",
   text: "Text",
@@ -67,21 +71,26 @@ const hasBox = (
   element.type === "rect" ||
   element.type === "ellipse" ||
   element.type === "graphic" ||
-  element.type === "table";
+  element.type === "table" ||
+  element.type === "mockup";
 
-// A graphic keeps its shape when one side is typed in, as its corners do
+// A graphic or a mockup keeps its shape when one side is typed in, as its
+// corners do, scaled down evenly when the other side would pass the size
+// limit
 const sizePatch = (
   element: Extract<DesignElement, { width: number; height: number }>,
   side: "width" | "height",
   value: number
 ): { width?: number; height?: number } => {
-  if (element.type !== "graphic") {
+  if (element.type !== "graphic" && element.type !== "mockup") {
     return { [side]: value };
   }
   const ratio = element.height / element.width;
-  return side === "width"
-    ? { height: value * ratio, width: value }
-    : { height: value, width: value / ratio };
+  return boundEvenSize(
+    side === "width"
+      ? { height: value * ratio, width: value }
+      : { height: value, width: value / ratio }
+  );
 };
 
 const GeometryFields = ({ element }: { element: DesignElement }) => {
@@ -105,12 +114,14 @@ const GeometryFields = ({ element }: { element: DesignElement }) => {
           <NumberInput
             label="W"
             min={1}
+            max={MAX_ELEMENT_LENGTH}
             value={element.width}
             onCommit={(width) => update(sizePatch(element, "width", width))}
           />
           <NumberInput
             label="H"
             min={1}
+            max={MAX_ELEMENT_LENGTH}
             value={element.height}
             onCommit={(height) => update(sizePatch(element, "height", height))}
           />
@@ -159,6 +170,9 @@ const TypeProperties = ({ element }: { element: DesignElement }) => {
     }
     case "table": {
       return <TableProperties element={element} />;
+    }
+    case "mockup": {
+      return <MockupProperties element={element} />;
     }
     case "text": {
       return (

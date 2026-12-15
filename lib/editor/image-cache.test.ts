@@ -1,5 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  createDocument,
+  createImageElement,
+  createMockupElement,
+} from "@/lib/document/factories";
+import { TEST_PHONE } from "@/lib/document/mockup-test-devices";
+import type { DesignDocument } from "@/lib/document/schema";
 import type { EditorAsset } from "@/lib/editor/store";
 
 // Decoded images kept that nothing pins (lib/editor/image-cache.ts)
@@ -177,5 +184,217 @@ describe("image cache", () => {
       created[1]
     );
     expect(cache.getLoadedImage("/api/assets/broken")).toBe(created[1]);
+  });
+});
+
+// What a mounted node (useAssetImage) hears of its picture
+const onScreen = (cache: Cache, url: string) => {
+  const reports: (StandInImage | null)[] = [];
+  const stop = cache.watchImage(url, (image) => {
+    reports.push(image as unknown as StandInImage | null);
+  });
+  return { reports, stop };
+};
+
+// Lets the loads started so far settle
+const settleLoads = async () => {
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  setImmediate(() => resolve(undefined));
+  await promise;
+};
+
+describe("watching a picture", () => {
+  it("shows a picture that failed once another load brings it", async () => {
+    const cache = await freshCache();
+    decodeWith = () => Promise.reject(new Error("offline"));
+    const node = onScreen(cache, "/api/assets/flaky");
+    await settleLoads();
+    expect(node.reports).toEqual([null]);
+
+    decodeWith = () => Promise.resolve();
+    await cache.loadImage("/api/assets/flaky");
+
+    expect(node.reports).toEqual([null, created[1]]);
+    node.stop();
+  });
+
+  it("reports a picture once, however it arrives", async () => {
+    const cache = await freshCache();
+    const node = onScreen(cache, "/api/assets/photo");
+    await settleLoads();
+    await cache.loadImage("/api/assets/photo");
+
+    expect(node.reports).toEqual([created[0]]);
+    node.stop();
+  });
+
+  it("stops hearing a picture once stopped, keeping no listener", async () => {
+    const cache = await freshCache();
+    decodeWith = () => Promise.reject(new Error("offline"));
+    const gone = onScreen(cache, "/api/assets/shared");
+    const stays = onScreen(cache, "/api/assets/shared");
+    await settleLoads();
+    gone.stop();
+    // Stopping twice (a re-run cleanup) changes nothing
+    gone.stop();
+    decodeWith = () => Promise.resolve();
+    await cache.loadImage("/api/assets/shared");
+
+    expect(gone.reports).toEqual([null]);
+    expect(stays.reports).toEqual([null, created[1]]);
+    stays.stop();
+    expect(cache.watchedImageCount()).toBe(0);
+  });
+});
+
+// The export's wait for pictures (lib/export/prepare.ts)
+const IMAGE_PREPARE_TIMEOUT_MS = 60_000;
+
+// A promise nothing ever settles
+const stalled = () => Promise.withResolvers<undefined>().promise;
+
+// A page showing these assets' photos
+const showing = (...assetIds: string[]): DesignDocument => {
+  const page = { height: 100, width: 100 };
+  return {
+    ...createDocument(page),
+    elements: assetIds.map((id) =>
+      createImageElement({ height: 10, id, name: id, width: 10 }, page)
+    ),
+  };
+};
+
+// prepareForRender's promise, and whether it has settled yet
+const prepare = async (assetIds: string[]) => {
+  const { prepareForRender } = await import("@/lib/export/prepare");
+  let settled = false;
+  const done = prepareForRender(showing(...assetIds));
+  const watch = async () => {
+    await done;
+    settled = true;
+  };
+  watch().catch(() => null);
+  return { done, settled: () => settled };
+};
+
+describe("image preparation for exports", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("requestAnimationFrame", (draw: () => void) => {
+      draw();
+      return 0;
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("stops waiting for an asset lookup that stalls", async () => {
+    const cache = await freshCache();
+    cache.setAssetResolver(() => stalled());
+    const preparing = await prepare(["stalled"]);
+    await vi.advanceTimersByTimeAsync(IMAGE_PREPARE_TIMEOUT_MS - 1);
+    expect(preparing.settled()).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(preparing.settled()).toBe(true);
+  });
+
+  it("keeps waiting well past the mockups' wait for a slow picture", async () => {
+    const cache = await freshCache();
+    cache.setAssetUrls(design("big", 1));
+    const download = Promise.withResolvers<undefined>();
+    decodeWith = () => download.promise;
+    const preparing = await prepare(["big-0"]);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(preparing.settled()).toBe(false);
+
+    download.resolve(undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(preparing.settled()).toBe(true);
+  });
+
+  it("stops waiting for a picture whose download stalls, without failing", async () => {
+    const cache = await freshCache();
+    cache.setAssetUrls(design("slow", 1));
+    decodeWith = () => stalled();
+    const preparing = await prepare(["slow-0"]);
+    await vi.advanceTimersByTimeAsync(IMAGE_PREPARE_TIMEOUT_MS);
+
+    expect(preparing.settled()).toBe(true);
+    await expect(preparing.done).resolves.toBeUndefined();
+  });
+
+  it("tries a picture that failed again, and the node on screen shows it", async () => {
+    const cache = await freshCache();
+    cache.setAssetUrls(design("flaky", 1));
+    decodeWith = () => Promise.reject(new Error("offline"));
+    const node = onScreen(cache, "/api/assets/flaky-0");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(node.reports).toEqual([null]);
+
+    decodeWith = () => Promise.resolve();
+    const preparing = await prepare(["flaky-0"]);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(preparing.settled()).toBe(true);
+    expect(created).toHaveLength(2);
+    expect(node.reports).toEqual([null, created[1]]);
+    node.stop();
+  });
+
+  it("waits for a lookup and a download that finish, leaving no timer", async () => {
+    const cache = await freshCache();
+    cache.setAssetResolver((ids) => {
+      cache.setAssetUrls(design("fresh", ids.length));
+      return Promise.resolve();
+    });
+    const preparing = await prepare(["fresh-0"]);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(preparing.settled()).toBe(true);
+    expect(created.map((image) => image.src)).toEqual(["/api/assets/fresh-0"]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("doesn't wait on, look up or load the picture of an element at 0% opacity", async () => {
+    const cache = await freshCache();
+    const lookedUp: string[][] = [];
+    cache.setAssetResolver((ids) => {
+      lookedUp.push(ids);
+      return stalled();
+    });
+    decodeWith = () => stalled();
+    const page = { height: 100, width: 100 };
+    const clear = { opacity: 0 };
+    const document: DesignDocument = {
+      ...createDocument(page),
+      elements: [
+        {
+          ...createMockupElement(page, TEST_PHONE, "clear-mockup", page),
+          ...clear,
+        },
+        {
+          ...createImageElement(
+            { height: 10, id: "clear-photo", name: "photo", width: 10 },
+            page
+          ),
+          ...clear,
+        },
+      ],
+    };
+    const { prepareForRender } = await import("@/lib/export/prepare");
+    let settled = false;
+    const done = prepareForRender(document).then(() => {
+      settled = true;
+      return settled;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(settled).toBe(true);
+    await done;
+    expect(lookedUp).toEqual([]);
+    expect(created).toEqual([]);
   });
 });

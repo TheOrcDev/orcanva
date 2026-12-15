@@ -32,6 +32,7 @@ import { useEditorShortcuts } from "@/hooks/use-editor-shortcuts";
 import { useFileDrop } from "@/hooks/use-file-drop";
 import { useLimitNotice } from "@/hooks/use-limit-notice";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useMockupHandoff } from "@/hooks/use-mockup-handoff";
 import { useNewerElementsNotice } from "@/hooks/use-newer-elements-notice";
 import { useOutbox } from "@/hooks/use-outbox";
 import { usePresence } from "@/hooks/use-presence";
@@ -74,6 +75,7 @@ const EditorShell = ({
   useNewerElementsNotice();
   useRestoreNotice();
   useLimitNotice();
+  useMockupHandoff();
   // Tools for an AI agent in the browser (WebMCP), where it has them
   useWebMcp();
 

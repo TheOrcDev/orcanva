@@ -37,3 +37,15 @@ pnpm-debug.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Mockup source art: kept outside the repository, put back here to rebuild
+# or re-measure a mockup (design/device-mockups/README.md)
+/design/device-mockups/renders/
+/design/device-mockups/affinity/
+/design/device-mockups/blender/
+/design/device-mockups/sources/
+/design/device-mockups/illustrations/*/
+# Written by pnpm mockups:build
+/design/device-mockups/renders/*/mockup.png
+/design/device-mockups/preview.png
+*.blend1

@@ -4,8 +4,10 @@ import {
   createDocument,
   createFrameElement,
   createImageElement,
+  createMockupElement,
 } from "@/lib/document/factories";
 import { FRAME_SHAPES } from "@/lib/document/frame-shapes";
+import { TEST_PHONE } from "@/lib/document/mockup-test-devices";
 import type { PhotoEffects } from "@/lib/document/schema";
 import {
   detachPhoto,
@@ -185,10 +187,22 @@ describe("removePhotos", () => {
     });
   });
 
+  it("empties mockups showing the deleted photos", () => {
+    const mockup = createMockupElement(PAGE, TEST_PHONE, PHOTO.id, PHOTO);
+    const document = { ...createDocument(PAGE), elements: [mockup] };
+    expect(removePhotos(document, [PHOTO.id]).elements).toEqual([
+      { ...mockup, assetId: null, crop: null },
+    ]);
+  });
+
   it("leaves a page without them as it was", () => {
     const document = {
       ...createDocument(PAGE),
-      elements: [createImageElement(OTHER, PAGE), createFrameElement(PAGE)],
+      elements: [
+        createImageElement(OTHER, PAGE),
+        createFrameElement(PAGE),
+        createMockupElement(PAGE, TEST_PHONE, OTHER.id, OTHER),
+      ],
     };
     expect(removePhotos(document, [PHOTO.id])).toBe(document);
   });

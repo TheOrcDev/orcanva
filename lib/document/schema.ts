@@ -2,7 +2,10 @@ import { z } from "zod";
 
 // 2: designs have pages (plan 10). The elements and each page's document
 // are as in 1, so 1 upgrades as it is (lib/document/migrate.ts).
-export const DOCUMENT_VERSION = 2;
+// 3: mockup elements. Nothing else changed, so 2 upgrades as it is; a
+// design's version says whether code from before mockups may still edit it
+// (MOCKUPS_VERSION in lib/document/pages.ts).
+export const DOCUMENT_VERSION = 3;
 export const MIN_CANVAS_SIZE = 16;
 export const MAX_CANVAS_SIZE = 4096;
 // Per design, across all its pages
@@ -171,6 +174,22 @@ export const frameElementSchema = z.object({
   height: length,
   shape: z.string().min(1).max(32),
   type: z.literal("frame"),
+  width: length,
+});
+
+// A device (phone, laptop) showing a picture on its screen, drawn live from
+// the mockup catalog. The box keeps the device art's aspect. The device id
+// is a plain string so a client that doesn't know a newer device still
+// keeps the element (it draws a placeholder).
+export const mockupElementSchema = z.object({
+  ...baseElement,
+  // The picture on the screen; null = empty
+  assetId: z.uuid().nullable(),
+  // The part of the picture on the screen; null = cover fit
+  crop: imageCropSchema.nullable().default(null),
+  deviceId: z.string().min(1).max(64),
+  height: length,
+  type: z.literal("mockup"),
   width: length,
 });
 
@@ -445,6 +464,7 @@ export const elementSchema = z.discriminatedUnion("type", [
   arrowElementSchema,
   graphicElementSchema,
   tableElementSchema,
+  mockupElementSchema,
 ]);
 
 export const designDocumentSchema = z.object({
@@ -463,6 +483,7 @@ export type ImageAdjustments = z.infer<typeof imageAdjustmentsSchema>;
 export type ImageFilter = z.infer<typeof imageFilterSchema>;
 export type ImageCrop = z.infer<typeof imageCropSchema>;
 export type FrameElement = z.infer<typeof frameElementSchema>;
+export type MockupElement = z.infer<typeof mockupElementSchema>;
 // Elements that show a photo
 export type PhotoElement = ImageElement | FrameElement;
 export type PhotoEffects = Pick<PhotoElement, "glow" | "outline" | "shadow">;

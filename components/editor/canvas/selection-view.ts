@@ -3,6 +3,7 @@ import type {
   DesignElement,
   PhotoElement,
   LinearElement,
+  MockupElement,
   TextElement,
 } from "@/lib/document/schema";
 import { isEditable } from "@/lib/editor/selection";
@@ -29,6 +30,9 @@ interface SelectionView {
   editingText: TextElement | undefined;
   // An image, or a frame with a photo in it
   cropping: PhotoElement | undefined;
+  // A mockup with a picture on it, its picture being adjusted (it brings
+  // its own tool: the picture moves through the device's warp)
+  croppingMockup: MockupElement | undefined;
   // The same, with the magic eraser open on it
   erasing: PhotoElement | undefined;
 }
@@ -69,6 +73,8 @@ export const selectionView = (
 
   return {
     cropping: withPhoto(cropping),
+    croppingMockup:
+      cropping?.type === "mockup" && cropping.assetId ? cropping : undefined,
     editingText: editing?.type === "text" ? editing : undefined,
     erasing: withPhoto(erasing),
     line:

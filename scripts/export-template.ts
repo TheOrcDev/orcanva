@@ -46,6 +46,7 @@ import {
   documentsSource,
   exportedImageWidth,
   sha256Hex,
+  showsPicture,
   templateJson,
 } from "@/lib/templates/export";
 import type { ExportedImage } from "@/lib/templates/export";
@@ -272,10 +273,7 @@ const exportImages = async (
   const assetIds = [
     ...new Set(
       document.elements.flatMap((element) =>
-        (element.type === "image" || element.type === "frame") &&
-        element.assetId
-          ? [element.assetId]
-          : []
+        showsPicture(element) && element.assetId ? [element.assetId] : []
       )
     ),
   ];

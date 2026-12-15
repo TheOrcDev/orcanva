@@ -12,12 +12,23 @@
     "scripts/bench-*.ts",
     "scripts/soak-*.ts",
     "scripts/sweep-*.ts",
+    // The mockups' Affinity and illustration tools, run by hand
+    // (design/device-mockups/README.md)
+    "scripts/prepare-real-device-mockups.mjs",
+    "scripts/install-real-device-mockups.mjs",
+    "design/device-mockups/illustrations/render-illustrations.ts",
   ],
   // Knip's drizzle plugin runs drizzle.config.ts, which throws without
   // DATABASE_URL, so it and the schema it names are plain entries instead
   "drizzle": false,
   // Agent skills are vendored from upstream and managed by skills-lock.json
-  "ignore": ["**/.agents/skills/**", "**/.claude/skills/**"],
+  "ignore": [
+    "**/.agents/skills/**",
+    "**/.claude/skills/**",
+    // Runs inside Affinity, whose script modules (/application.js, …) only
+    // exist there (design/device-mockups/README.md)
+    "design/device-mockups/create-affinity-mockups.js",
+  ],
   "ignoreIssues": {
     // The shadcn CLI owns components/ui: its files keep every part upstream
     // exports, so `shadcn add` stays drop-in

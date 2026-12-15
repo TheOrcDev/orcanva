@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { firstPageIdOf, resolvePageId, sortPages } from "@/lib/document/pages";
+import {
+  MOCKUPS_VERSION,
+  PAGES_VERSION,
+  documentVersionFor,
+  firstPageIdOf,
+  resolvePageId,
+  sortPages,
+} from "@/lib/document/pages";
+import { DOCUMENT_VERSION } from "@/lib/document/schema";
 
 describe("resolvePageId", () => {
   it("takes the page a write names", () => {
@@ -30,5 +38,25 @@ describe("pages", () => {
         { id: "a", position: "a1" },
       ]).map((page) => page.id)
     ).toEqual(["b", "a", "c"]);
+  });
+});
+
+describe("documentVersionFor", () => {
+  it("keeps a one-page design editable by code from before pages", () => {
+    expect(documentVersionFor(1)).toBe(1);
+    expect(documentVersionFor(1, [{ type: "image" }, null, "text"])).toBe(1);
+  });
+
+  it("gives a design with more pages the pages version", () => {
+    expect(documentVersionFor(3)).toBe(PAGES_VERSION);
+  });
+
+  it("gives a design holding a mockup the mockups version", () => {
+    expect(documentVersionFor(1, [{ type: "rect" }, { type: "mockup" }])).toBe(
+      MOCKUPS_VERSION
+    );
+    expect(documentVersionFor(4, [{ type: "mockup" }])).toBe(MOCKUPS_VERSION);
+    expect(MOCKUPS_VERSION).toBeGreaterThan(PAGES_VERSION);
+    expect(MOCKUPS_VERSION).toBe(DOCUMENT_VERSION);
   });
 });

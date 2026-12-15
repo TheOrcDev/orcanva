@@ -45,6 +45,7 @@ export const POST = async (
   const viewer = await getViewer();
   const result = await getDb().execute<{
     found: number;
+    outdated: boolean;
     snapshot_id: string | null;
     txid: string;
   }>(
@@ -57,6 +58,10 @@ export const POST = async (
   );
 
   const [row] = result.rows;
+  if (row?.outdated) {
+    // Newer code stored this design in a shape this tab can't read
+    return json({ error: "Reload to keep editing" }, 409);
+  }
   if (!row?.found) {
     return json({ error: "Not found" }, 404);
   }

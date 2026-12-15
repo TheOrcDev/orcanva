@@ -238,7 +238,7 @@ export interface EditorState {
   pageCropRatio: PageCropRatio;
   // Lines shown while something snaps during a drag
   guides: SnapGuide[];
-  // The frame a dragged photo would drop into
+  // The frame or mockup a dragged photo would drop into
   dropTargetId: string | null;
   zoom: number;
   zoomMode: "fit" | "manual";
@@ -281,9 +281,22 @@ export interface EditorState {
   mentionable: readonly MentionPerson[] | null;
 }
 
+// How a change goes into the undo history
+interface ChangeOptions {
+  // A step of its own even while a transaction (a drag, a crop, a slider)
+  // is open: for a change that lands by itself, as an upload finishing
+  // does, which cancelling the transaction mustn't take away. It mustn't
+  // touch what the transaction changed (`changedInOpenStep`).
+  ownStep?: boolean;
+}
+
 export interface EditorActions {
   // Applies a document change; transient while a transaction is open
-  change: (recipe: (document: DesignDocument) => DesignDocument) => void;
+  // (unless `options.ownStep`)
+  change: (
+    recipe: (document: DesignDocument) => DesignDocument,
+    options?: ChangeOptions
+  ) => void;
   // Same as change, without an undo step: measurement that follows from
   // something already committed (a font that finished loading)
   revise: (recipe: (document: DesignDocument) => DesignDocument) => void;
@@ -313,9 +326,11 @@ export interface EditorActions {
   duplicatePage: (id: string) => string | null;
   deletePage: (id: string) => boolean;
   movePage: (id: string, index: number) => void;
-  // One change to every page (resize, page crop, Magic Resize): one step
+  // One change to every page (resize, page crop, Magic Resize): one step,
+  // folded into an open transaction unless `options.ownStep`
   changeAllPages: (
-    recipe: (document: DesignDocument) => DesignDocument
+    recipe: (document: DesignDocument) => DesignDocument,
+    options?: ChangeOptions
   ) => void;
   applyLiveComments: (rows: readonly LiveCommentRow[]) => void;
   setLiveStatus: (status: LiveStatus) => void;
@@ -673,6 +688,22 @@ const applyLocal = (
   };
 };
 
+// Records a local edit as `recordChange` does or, with `ownStep`, as a step
+// of its own that goes before the open transaction, so cancelling that
+// transaction reverts only what it changed and undo takes back the
+// transaction first, then this
+const recordEdit = (
+  history: History,
+  changes: ChangeSet,
+  options: ChangeOptions | undefined
+): History =>
+  options?.ownStep && history.open !== null
+    ? {
+        ...recordChange({ ...history, open: null }, changes),
+        open: history.open,
+      }
+    : recordChange(history, changes);
+
 // Records a page action as one undo step and shows `wanted` (the page on
 // screen by default)
 const commitStep = (
@@ -892,7 +923,7 @@ export const createEditorStore = (init: EditorInit) => {
     begin: () => set((state) => ({ history: beginTransaction(state.history) })),
     beginRestore: () => set({ restoring: true }),
     brandKit: init.viewer ? (init.brandKit ?? null) : null,
-    change: (recipe) =>
+    change: (recipe, options) =>
       set((state) => {
         if (state.outdated) {
           return state;
@@ -908,16 +939,21 @@ export const createEditorStore = (init: EditorInit) => {
         }
         return {
           ...applyLocal(state, writesOf(changes)),
-          history: recordChange(state.history, changes),
+          history: recordEdit(state.history, changes, options),
         };
       }),
-    changeAllPages: (recipe) =>
+    changeAllPages: (recipe, options) =>
       set((state) => {
         if (state.outdated) {
           return state;
         }
         const changes = allPagesChanges(state.pages, recipe);
-        return isEmptyChangeSet(changes) ? state : commitStep(state, changes);
+        return isEmptyChangeSet(changes)
+          ? state
+          : {
+              ...applyLocal(state, writesOf(changes)),
+              history: recordEdit(state.history, changes, options),
+            };
       }),
     clearSelection: () =>
       set((state) =>
@@ -1375,7 +1411,13 @@ export const createEditorStore = (init: EditorInit) => {
         return reconcile(state, settled.synced, settled.pending);
       }),
     skippedElementIds: [],
+    // Cropping another element keeps (and lets go of) the crop under way
+    // first; the same one again leaves it running as it is
     startCrop: (id) => {
+      if (get().cropTargetId === id) {
+        return;
+      }
+      get().finishCrop(true);
       get().finishErase();
       set((state) => ({
         cropTargetId: id,
@@ -1386,8 +1428,11 @@ export const createEditorStore = (init: EditorInit) => {
       }));
     },
     // Held like a crop, so remote edits wait instead of moving the photo
-    // under the brush
+    // under the brush. Erasing another image lets go of the one before.
     startErase: (id) => {
+      if (get().eraseTargetId !== id) {
+        get().finishErase();
+      }
       get().finishCrop(true);
       get().finishPageCrop(false);
       set((state) => ({
@@ -1458,6 +1503,13 @@ export const createEditorStore = (init: EditorInit) => {
 };
 
 export type EditorStoreApi = ReturnType<typeof createEditorStore>;
+
+// Whether the open transaction (a drag, a crop, a slider) has changed this
+// element. A change that lands by itself (`ownStep`) leaves such an
+// element alone: cancelling the transaction puts the element back as it
+// was before it, which would take that change away too.
+export const changedInOpenStep = (state: EditorStore, id: string): boolean =>
+  state.history.open?.elements.has(id) ?? false;
 
 export const selectDocument = (state: EditorStore): DesignDocument =>
   state.doc.document;

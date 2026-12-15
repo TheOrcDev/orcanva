@@ -8,7 +8,11 @@ import type {
   LinearElement,
   TextElement,
 } from "@/lib/document/schema";
-import { resizeDocument } from "@/lib/editor/document-ops";
+import {
+  MAX_ELEMENT_LENGTH,
+  boundEvenSize,
+  resizeDocument,
+} from "@/lib/editor/document-ops";
 import { selectionUnits } from "@/lib/editor/groups";
 import { linkedSets } from "@/lib/editor/linked-sets";
 import { unionRect } from "@/lib/editor/snapping";
@@ -90,7 +94,6 @@ export const MAGIC_RESIZE_RULES = {
 const MAX_FONT_SIZE = 4000;
 const MIN_STROKE_WIDTH = 0.5;
 const MAX_STROKE_WIDTH = 500;
-const MAX_LENGTH = 100_000;
 // Steps of the search for a text's largest size that fits
 const FIT_STEPS = 12;
 // A page px either way still counts as on the page
@@ -122,7 +125,7 @@ const lengthOf = (size: Size, axis: Axis) =>
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
 
-const clampLength = (value: number) => clamp(value, 1e-3, MAX_LENGTH);
+const clampLength = (value: number) => clamp(value, 1e-3, MAX_ELEMENT_LENGTH);
 
 const ratioOf = (resize: Resize, axis: Axis) =>
   axis === "x" ? resize.sx : resize.sy;
@@ -135,6 +138,15 @@ const scaleStroke = (width: number, factor: number) =>
 
 const scaleLineStroke = (width: number, factor: number) =>
   clamp(width * factor, MIN_STROKE_WIDTH, MAX_STROKE_WIDTH);
+
+// (x, y) in a box's space turned by `rotation` degrees, as boxes turn
+// about their top-left corner
+const turned = (x: number, y: number, rotation: number): Point => {
+  const radians = (rotation * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  return { x: x * cos - y * sin, y: x * sin + y * cos };
+};
 
 // The element `factor` times bigger, its top-left corner moved from
 // `origin` to `target` and everything else in proportion. Elements turn
@@ -184,13 +196,25 @@ const scaleElementEvenly = <T extends DesignElement>(
         y,
       } as T;
     }
-    case "graphic": {
+    case "graphic":
+    case "mockup": {
+      // Art and devices keep their shape, scaled evenly within the size
+      // limits about the centre they'd have had
+      const scaled = {
+        height: next.height * factor,
+        width: next.width * factor,
+      };
+      const bounded = boundEvenSize(scaled);
+      const shift = turned(
+        (scaled.width - bounded.width) / 2,
+        (scaled.height - bounded.height) / 2,
+        next.rotation
+      );
       return {
         ...next,
-        height: clampLength(next.height * factor),
-        width: clampLength(next.width * factor),
-        x,
-        y,
+        ...bounded,
+        x: x + shift.x,
+        y: y + shift.y,
       } as T;
     }
     case "table": {
@@ -491,7 +515,8 @@ const isLinear = (element: DesignElement): element is LinearElement =>
 
 // Whether an element is part of the page's structure, which stretches with
 // the page rather than keeping its shape: a full-bleed photo, a backdrop, a
-// band or panel across a whole axis, or a divider
+// band or panel across a whole axis, or a divider. A mockup never is: a
+// device keeps its shape.
 const isStructure = (
   element: DesignElement,
   spans: Record<Axis, boolean>
