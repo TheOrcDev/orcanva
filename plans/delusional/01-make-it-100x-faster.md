@@ -1,6 +1,6 @@
 # 01. make this 100x faster
 
-Status: in progress (slice 1: magic resize's grouping, PR #25, merged; slice 2: CRC-32 for ZIP export)
+Status: done (slice 1: magic resize's grouping, PR #25; slice 2: CRC-32 for ZIP export, PR #26; closing audit and Result, this PR)
 
 Fit: partial (build, tests, bundle size, and pure-JS hot paths are measurable locally; runtime canvas FPS, WebGL, AI inference, and DB latency need `.env.local` + live services)
 
@@ -176,10 +176,49 @@ After Neon's review of PR #26 (PASS, 2 minor), both were fixed in the same PR:
 - **F1:** the headline "about 12×" became cold against warmed, as above: about 5 to 10 times on a one-off export, about 4 to 5 once V8 optimizes the old loop. The gap is mostly that tier-up, plus a little cache.
 - **F2:** the test's reference table was a plain `Array` of large numbers, slower than `main`'s `Uint32Array`, which flattered the fix. It's a `Uint32Array` now; the limit went from 4 to 3, and the test moved to its own file so the reference and `crc32` both start cold.
 
-## Result (fill in after the run)
+### Closing audit: is there another slice?
 
-- After value:
-- Real gain vs target:
-- Why the gap:
-- Review findings closed:
-- Follow-ups:
+At `f266245` (latest `main`). Only a measured, worthwhile gain would justify one.
+
+**What a user waits on, after both slices** (`scripts/bench-hot-paths.ts`, at the app's limits):
+
+| Path                                                 | ms per call |
+| ---------------------------------------------------- | ----------- |
+| A store edit, 500 elements (one drag step)           | 0.13        |
+| Document schema parse, 500 elements                  | 0.34        |
+| Magic resize, 500 elements (with text)               | 2.3 (4.3)   |
+| `prepareSearch`, whole catalog (once per panel open) | 12.7        |
+| `searchGraphics`, any query                          | 0.7–1.3     |
+| CRC-32, 20 MB                                        | 9.6         |
+| ZIP of 30 pages of 3 MB                              | 61.8        |
+
+Everything a drag, a keystroke or a resize does is now inside a frame (16 ms). The two that weren't are the two slices.
+
+**The other steps, measured:**
+
+- **Test suite isolation (step 2).** `vitest run --no-isolate` takes 0.98 s against 1.48 s (median of 5 each), but 3 tests fail: test files leak global state into each other (a Konva test breaks on a global another file changed). Isolation is what hides those leaks today, and the plan's guardrail says not to hide them, so this needs the leaks found first. It would save about half a second per local run; CI runs under coverage. Not done here.
+- **Client bundle (step 4).** The prerendered pages load 1.15 to 1.21 MB of JavaScript up front (uncompressed). None of it is Konva, the AI runtime, the PDF writer or the ZIP writer: those stay out of marketing pages. The biggest pieces are React DOM (254 KB), the sign-in client (`@neon/auth` on better-auth, 151 KB), the Next.js router (128 KB), Zod (112 KB) and Base UI (about 300 KB in five chunks). The sign-in client and Zod come with the header's session; loading them later would change how auth loads, which this effort doesn't touch without the owner. Not done here.
+- **Typecheck, lint, build.** Nothing in this plan targets them. Their medians moved (typecheck 2.46 → 1.86 s, lint 1.86 → 1.49 s, build 6.27 → 4.94 s, `vitest run` 1.79 → 1.64 s) with no change that could explain it: machine and cache state, so no gain is claimed.
+
+No other measured path is worth a slice, so plan 01 closes here.
+
+## Result
+
+```
+Prompt: make this 100x faster
+Baseline: vitest run 1.790 s, typecheck 2.460 s, lint 1.864 s, build 6.268 s (5-run medians at fe93207); magic resize at 500 elements 169-259 ms, CRC-32 of 20 MB 113-155 ms; everything else a user waits on under 1.3 ms, plus 10-14 ms once per graphics-panel open
+After: magic resize at 500 elements 2.3-3.3 ms (about 53x; 31x with text; templates of 3-15 elements unchanged at about 0.02 ms); ZIP assembly about 5-10x quicker on a one-off export (a 90 MB, 30-page ZIP 309-510 ms -> 60-71 ms) and about 4-5x once V8 has optimized the old loop (234 -> 62 ms); output identical for both
+Target: 100x across build, tests, bundle and runtime. Real gain: two user-facing stalls removed, 4x to 68x on those paths at the app's limits; nothing on typical designs, the build, the tests or the bundle
+Why the gap: the rest was already fast (under a frame), the tools' time is TypeScript, Turbopack and Vitest themselves, the bundle's size is React, the router, Base UI and the sign-in client, and runtime canvas, WebGL, AI and database latency aren't measurable without .env.local
+Reviewed by: Gemini 4 Neon, findings closed: 4 (PR #25: 2 minor; PR #26: 2 minor)
+Tests added: 2 fail on main (lib/editor/linked-sets.test.ts chain against star; lib/export/crc32-speed.test.ts against a byte at a time), plus guards: union-find order and breadth-first parity, zlib parity at every length and offset
+```
+
+- After value: two paths that stalled the tab are fixed, both at the app's own limits.
+  - Magic resize (every page of a resize, and each ticked size's preview): 500 elements 169–259 ms → 2.3–3.3 ms. Its grouping was cubic in the element count and is now quadratic. 180 resizes hash identically.
+  - ZIP export assembly: a CRC-32 of every byte, now 8 bytes per step. On a one-off export about 5–10×; once V8 has optimized the old loop about 4–5×. ZIPs are byte-identical, and the format gates read them back.
+- Real gain vs target: the target was 100× everywhere. Real: 4× to 68× on the two slow paths at their worst, and **nothing** elsewhere. Typical designs (the templates' 3–15 elements) resize in about 0.02 ms before and after, and small exports were already quick.
+- Not measured, stated plainly: canvas FPS while dragging, WebGL filter and effect frame time, AI inference and database save latency need `.env.local` with a test database and storage, plus a Playwright trace of a 500-element, 10-page design. The end-to-end export (drawing pages in the browser) isn't measured either, only the archive.
+- Why the gap: see above. Most of what users wait on was already inside a frame, and the developer tools' time belongs to the tools.
+- Review findings closed: PR #25 PASS with 2 minor (a steadier timing test; who gains, and why one layout shows 169–259 ms). PR #26 PASS with 2 minor (cold against warmed numbers instead of a 12× headline; a fair reference table in the speed test).
+- Follow-ups: find the 3 cross-file test leaks, then reconsider `--no-isolate` (0.98 s against 1.48 s); the owner's call on loading the sign-in client and Zod after the landing page draws (about 263 of 1,167 KB).
