@@ -43,11 +43,10 @@ describe("mockupPagePath", () => {
 });
 
 describe("mockupDesignPath", () => {
-  it("names the device and, when there is one, the handoff", () => {
-    expect(mockupDesignPath("d1", "phone-front")).toBe(
-      "/design/d1?mockup=phone-front"
-    );
-    const params = paramsOf(mockupDesignPath("d1", "phone-front", "t-2"));
+  it("names the device and the handoff, which the editor needs to act", () => {
+    const path = mockupDesignPath("d1", "phone-front", "t-2");
+    expect(new URL(path, "https://x.test").pathname).toBe("/design/d1");
+    const params = paramsOf(path);
     expect(params.get(MOCKUP_PARAM)).toBe("phone-front");
     expect(params.get(HANDOFF_PARAM)).toBe("t-2");
   });

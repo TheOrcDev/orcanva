@@ -20,6 +20,7 @@ import {
 } from "@/lib/editor/document-ops";
 import { photoIntoFrame } from "@/lib/editor/frames";
 import { fillMockup } from "@/lib/editor/mockups";
+import { fillTargetAtDrop, isFillTarget } from "@/lib/editor/photo-drop";
 import { editableSelection } from "@/lib/editor/selection";
 import {
   NO_SNAP,
@@ -54,8 +55,8 @@ interface DragGesture {
   photoId: string | null;
 }
 
-// The topmost unlocked frame or mockup under a point in stage pixels, other
-// than the dragged element itself
+// The topmost frame or mockup an image may fill (isFillTarget) under a point
+// in stage pixels
 const fillTargetUnder = (
   page: Konva.Group,
   document: DesignDocument,
@@ -63,12 +64,7 @@ const fillTargetUnder = (
   exclude: string
 ): string | null => {
   for (const element of document.elements.toReversed()) {
-    if (
-      (element.type !== "frame" && element.type !== "mockup") ||
-      element.locked ||
-      !element.visible ||
-      element.id === exclude
-    ) {
+    if (!isFillTarget(element, exclude)) {
       continue;
     }
     const node = page.findOne(`#${element.id}`);
@@ -216,9 +212,14 @@ export const useElementDrag = () => {
         gestureRef.current = null;
       }
       const state = store.getState();
-      const targetId = gesture.photoId ? state.dropTargetId : null;
-      const target = targetId
-        ? findElement(selectDocument(state), targetId)
+      // The hovered target is checked again: it may have been locked, hidden
+      // or deleted since the last pointer move
+      const target = gesture.photoId
+        ? fillTargetAtDrop(
+            selectDocument(state),
+            state.dropTargetId,
+            gesture.photoId
+          )
         : undefined;
       const image = gesture.photoId
         ? findElement(selectDocument(state), gesture.photoId)

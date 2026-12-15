@@ -495,20 +495,22 @@ export const DeviceMockupTool = () => {
     return () => window.removeEventListener("pageshow", reset);
   }, []);
 
-  // Keeps the picture for the page `token` goes to. False when the editor
-  // couldn't take it: it stays here, with a note (one pasted while the
-  // dialog was open). Without IndexedDB, or without a picture (one that
-  // didn't come back, which the dialog said), the next page gets an empty
-  // mockup.
-  const stash = async (token: string): Promise<boolean> => {
+  // Keeps the picture for the page `token` goes to, or without one (one
+  // that didn't come back, which the dialog said) just the device, for an
+  // empty mockup: the editor changes a design only for a stash, never for
+  // a link alone. False when the editor couldn't take the picture: it
+  // stays here, with a note (one pasted while the dialog was open).
+  // Without IndexedDB nothing is stashed, and a new design keeps the empty
+  // mockup it was made with while one of the viewer's gets none.
+  const stash = async (token: string, deviceId: string): Promise<boolean> => {
     const entry = pictureToHandOn();
     if (entry && !fitsInDesign(entry.blob)) {
       refuseTooLarge();
       return false;
     }
-    if (entry) {
-      await stashMockup(token, entry).catch(() => null);
-    }
+    await stashMockup(token, entry ?? { blob: null, deviceId }).catch(
+      () => null
+    );
     return true;
   };
 
@@ -521,7 +523,7 @@ export const DeviceMockupTool = () => {
     }
     const token = handoffToken.current ?? newHandoffToken();
     handoffToken.current = token;
-    if (!(await stash(token))) {
+    if (!(await stash(token, device.id))) {
       return;
     }
     let destination = designId;
@@ -542,7 +544,7 @@ export const DeviceMockupTool = () => {
   // under a token of its own
   const signUpFirst = async (shown: DeviceMockup) => {
     const token = newHandoffToken();
-    if (await stash(token)) {
+    if (await stash(token, shown.id)) {
       window.location.assign(
         signUpUrl(mockupPagePath(shown.id, { handoff: token, use: true }))
       );

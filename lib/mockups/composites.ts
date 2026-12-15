@@ -104,7 +104,7 @@ interface CompositeCacheOptions<Value> {
   maxIdle: number;
 }
 
-interface CompositeCache<Value> {
+export interface CompositeCache<Value> {
   // Holds `to` and lets go of `from` (null: nothing held yet). `fresh`:
   // the value is new to `to`, made or moved over from `from` when nobody
   // else held that, so it must be drawn.

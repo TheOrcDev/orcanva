@@ -9,7 +9,9 @@ import type { Size } from "@/lib/document/geometry";
 import type { ImageCrop } from "@/lib/document/schema";
 import { registerRenderPreparer } from "@/lib/export/prepare";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
-import { compositeKey, createCompositeCache } from "@/lib/mockups/composites";
+import { createCompositeCache } from "@/lib/mockups/composites";
+import { holdMockupComposite, showComposite } from "@/lib/mockups/node-canvas";
+import type { HeldComposite, MockupComposite } from "@/lib/mockups/node-canvas";
 import { paintMockup } from "@/lib/mockups/paint";
 import {
   decodedDeviceImages,
@@ -17,7 +19,8 @@ import {
   releaseDeviceImages,
   retainDeviceImages,
 } from "@/lib/mockups/render";
-import type { DeviceImages, MockupSources } from "@/lib/mockups/render";
+import type { DeviceImages } from "@/lib/mockups/render";
+import type { PictureState } from "@/lib/mockups/undrawn";
 import { createEffectsScheduler } from "@/lib/photo-effects/scheduler";
 
 // Draws each composite at most once per frame (a crop being dragged changes
@@ -111,16 +114,6 @@ const warnFailure = () => {
   });
 };
 
-interface MockupComposite {
-  canvas: HTMLCanvasElement;
-  // What it shows, or is about to
-  sources: MockupSources | null;
-  size: Size;
-  painted: boolean;
-  // Redraw the layers of the nodes that show it, once it's painted
-  viewers: Set<() => void>;
-}
-
 // Idle composites kept past their last node (a crop undone, a node that
 // remounts); each is up to a device art's size
 const MAX_IDLE_COMPOSITES = 2;
@@ -182,20 +175,14 @@ const requestPaint = (composite: MockupComposite) => {
 interface MockupLook {
   device: DeviceMockup;
   images: DeviceImagesState;
-  // The picture on the screen, once loaded; null shows an empty screen
+  // The picture on the screen: none, loading (exports wait rather than
+  // catch the empty screen), loaded, or failed
+  picture: PictureState;
+  // The picture, once loaded
   photo: HTMLImageElement | null;
-  // The picture is still loading: exports wait rather than catch the
-  // empty screen
-  photoPending: boolean;
   crop: ImageCrop | null;
   // The composite's pixel size (mockupRasterScale)
   size: Size;
-}
-
-interface Held {
-  key: string;
-  composite: MockupComposite;
-  deviceId: string;
 }
 
 // Puts the canvas a mockup node shows on `nodeRef`'s image (once the
@@ -204,21 +191,28 @@ interface Held {
 // the CPU (paintMockup). Nodes with the same device, picture, crop and size
 // share one (composites), redrawn whenever the look changes; the export
 // clone shares it too, so downloads and thumbnails show the same pixels.
+// The image is marked with whether it's ready to download (undrawn.ts).
 export const useMockupCanvas = (
   nodeRef: RefObject<Konva.Image | null>,
-  { crop, device, images, photo, photoPending, size }: MockupLook
+  { crop, device, images, photo, picture, size }: MockupLook
 ): void => {
+  // The composite this node holds
+  const heldRef = useRef<HeldComposite | null>(null);
   // Fixed for the node's life: who the scheduler waits on while the
-  // picture loads, and how a composite's paint redraws this node
+  // picture loads, and how a composite's paint redraws this node (and
+  // marks it drawn, or undrawn)
   // oxlint-disable-next-line react/hook-use-state
   const [{ owner, redraw }] = useState(() => ({
     owner: {},
     redraw: () => {
-      nodeRef.current?.getLayer()?.batchDraw();
+      const node = nodeRef.current;
+      const held = heldRef.current;
+      if (node && held) {
+        showComposite(node, held);
+      }
+      node?.getLayer()?.batchDraw();
     },
   }));
-  // The composite this node holds
-  const heldRef = useRef<Held | null>(null);
   const cropX = crop?.x ?? null;
   const cropY = crop?.y ?? 0;
   const cropWidth = crop?.width ?? 1;
@@ -239,55 +233,40 @@ export const useMockupCanvas = (
       return;
     }
     if (!ready) {
+      // No image node to show it on yet (a loading box instead)
       mockupScheduler.hold(owner);
       return;
     }
-    const shown =
-      cropX === null
-        ? null
-        : { height: cropHeight, width: cropWidth, x: cropX, y: cropY };
-    if (photoPending) {
-      // Exports wait for the picture
-      mockupScheduler.hold(owner);
-      if (held?.deviceId === device.id) {
-        // A picture being replaced stays up meanwhile
-        return;
-      }
-    } else {
-      mockupScheduler.release(owner);
-    }
-    // While the picture loads, the device with an empty screen rather
-    // than nothing
-    const picture = photoPending ? null : photo;
-    const look = { height, width };
-    const key = compositeKey({
-      crop: shown,
-      deviceId: device.id,
-      photo: picture,
-      size: look,
-    });
-    const { fresh, value } = composites.swap(held?.key ?? null, key);
-    if (held && held.composite !== value) {
-      held.composite.viewers.delete(redraw);
-    }
-    value.viewers.add(redraw);
-    if (fresh || !value.painted) {
-      value.sources = { ...ready, crop: shown, device, photo: picture };
-      value.size = look;
-      value.painted = false;
-    }
-    if (!value.painted) {
-      requestPaint(value);
-    }
-    heldRef.current = { composite: value, deviceId: device.id, key };
     // Set on the node rather than through state: the node mounted in this
     // commit (its ref is set before this effect runs), and a render more
     // would only pass the same canvas down
-    const node = nodeRef.current;
-    if (node && node.image() !== value.canvas) {
-      node.image(value.canvas);
-      node.getLayer()?.batchDraw();
-    }
+    heldRef.current = holdMockupComposite(
+      held,
+      nodeRef.current,
+      {
+        crop:
+          cropX === null
+            ? null
+            : { height: cropHeight, width: cropWidth, x: cropX, y: cropY },
+        device,
+        images: ready,
+        photo,
+        picture,
+        size: { height, width },
+      },
+      {
+        composites,
+        redraw,
+        requestPaint,
+        wait: (waiting) => {
+          if (waiting) {
+            mockupScheduler.hold(owner);
+          } else {
+            mockupScheduler.release(owner);
+          }
+        },
+      }
+    );
   }, [
     cropHeight,
     cropWidth,
@@ -299,7 +278,7 @@ export const useMockupCanvas = (
     nodeRef,
     owner,
     photo,
-    photoPending,
+    picture,
     ready,
     redraw,
     width,

@@ -5,7 +5,13 @@ import {
   BACKGROUND_NODE_NAME,
   EDITOR_HINT_NAME,
 } from "@/lib/editor/node-names";
-import { UndrawnMockupError, isUndrawnMockup } from "@/lib/mockups/undrawn";
+import {
+  UndrawnMockupError,
+  isUndrawnMockup,
+  mockupNodeProblem,
+  worstMockupProblem,
+} from "@/lib/mockups/undrawn";
+import type { MockupProblem } from "@/lib/mockups/undrawn";
 
 export type ExportFormat = "png" | "jpeg" | "webp";
 
@@ -29,10 +35,30 @@ export interface RenderOptions {
   quality?: number;
   // Leave the page background out (PNG/WebP only)
   transparent?: boolean;
-  // Throw UndrawnMockupError rather than draw a mockup whose picture
-  // couldn't be drawn (downloads; previews and thumbnails draw it empty)
+  // Throw UndrawnMockupError rather than draw a mockup that isn't ready:
+  // its device art or picture still loading or failed, or its picture
+  // undrawn (downloads; previews and thumbnails draw what's there)
   failOnUndrawnMockups?: boolean;
 }
+
+// What keeps the page's mockups from downloading, if anything: the marks
+// MockupNode and useMockupCanvas keep on the nodes they draw, and a
+// composite whose picture couldn't be drawn. The clone shares the page's
+// nodes' images, so the page says.
+const pageMockupProblem = (pageNode: Konva.Group): MockupProblem | null =>
+  worstMockupProblem(
+    pageNode
+      .find(() => true)
+      .map((node) => {
+        const marked = mockupNodeProblem(node);
+        if (marked) {
+          return marked;
+        }
+        return node instanceof Konva.Image && isUndrawnMockup(node.image())
+          ? "undrawn"
+          : null;
+      })
+  );
 
 // Renders the page from an offscreen clone at scale 1 so output size is
 // exactly design size × pixelRatio, with no zoom rounding or UI layers.
@@ -41,14 +67,11 @@ export const renderPage = async (
   page: Size,
   options: RenderOptions
 ): Promise<Blob> => {
-  // The clone shares the page's images, so the page says
-  if (
-    options.failOnUndrawnMockups &&
-    pageNode
-      .find<Konva.Image>("Image")
-      .some((node) => isUndrawnMockup(node.image()))
-  ) {
-    throw new UndrawnMockupError();
+  if (options.failOnUndrawnMockups) {
+    const problem = pageMockupProblem(pageNode);
+    if (problem) {
+      throw new UndrawnMockupError(problem);
+    }
   }
   const container = document.createElement("div");
   const stage = new Konva.Stage({

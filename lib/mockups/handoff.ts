@@ -20,6 +20,24 @@ export interface MockupHandoff {
   createdAt: number;
 }
 
+// A handoff without a picture (the viewer went on without one, from the
+// dialog): just the device, for the editor to put an empty mockup of it.
+// It's a stash all the same, so a design only changes for a handoff the
+// mockups page made, never for a link alone.
+interface DeviceHandoff {
+  blob: null;
+  deviceId: string;
+  createdAt: number;
+}
+
+// What a stash holds
+export type HandoffRecord = MockupHandoff | DeviceHandoff;
+
+// What the mockups page stashes; the time is added then
+type HandoffEntry =
+  | Omit<MockupHandoff, "createdAt">
+  | Omit<DeviceHandoff, "createdAt">;
+
 // Where the stashes live, by token; tests pass a memory one
 export interface HandoffStore {
   // Gets the stash under `token` and deletes it, atomically: undefined when
@@ -28,7 +46,7 @@ export interface HandoffStore {
   // Puts `value` under `token`, deleting the other stashes `isStale` picks
   write: (
     token: string,
-    value: MockupHandoff,
+    value: HandoffRecord,
     isStale: (stashed: unknown) => boolean
   ) => Promise<void>;
 }
@@ -116,16 +134,23 @@ const browserHandoffStore: HandoffStore = {
   },
 };
 
-const isHandoff = (value: unknown): value is MockupHandoff => {
+const isHandoff = (value: unknown): value is HandoffRecord => {
   if (typeof value !== "object" || value === null) {
     return false;
   }
   const entry = value as Partial<Record<keyof MockupHandoff, unknown>>;
+  if (
+    typeof entry.deviceId !== "string" ||
+    typeof entry.createdAt !== "number"
+  ) {
+    return false;
+  }
+  if (entry.blob === null) {
+    return true;
+  }
   return (
     entry.blob instanceof Blob &&
     typeof entry.name === "string" &&
-    typeof entry.deviceId === "string" &&
-    typeof entry.createdAt === "number" &&
     (entry.crop === null || imageCropSchema.safeParse(entry.crop).success)
   );
 };
@@ -135,7 +160,7 @@ const isHandoff = (value: unknown): value is MockupHandoff => {
 // read it first can write last and see a newer tab's stash as ahead of it
 // (and a clock set back is no reason to lose a picture). One far ahead is
 // from a clock that's since been fixed, and goes like an old one.
-const isFresh = (handoff: MockupHandoff, now: number): boolean =>
+const isFresh = (handoff: HandoffRecord, now: number): boolean =>
   Math.abs(now - handoff.createdAt) <= HANDOFF_MAX_AGE;
 
 // Whether the editor can take the picture: it uploads it, and uploads stop
@@ -144,14 +169,14 @@ const isFresh = (handoff: MockupHandoff, now: number): boolean =>
 export const fitsInDesign = (blob: Blob): boolean =>
   blob.size <= MAX_UPLOAD_BYTES;
 
-// Keeps the picture for the page `token` goes to, and drops stashes nobody
-// took within the hour (or that aren't stashes), never another tab's newer
-// one (isFresh). Rejects when the browser
-// has no IndexedDB (or refuses it, as some private windows do); callers
-// carry on without it.
+// Keeps the picture (or just the device) for the page `token` goes to, and
+// drops stashes nobody took within the hour (or that aren't stashes), never
+// another tab's newer one (isFresh). Rejects when the browser has no
+// IndexedDB (or refuses it, as some private windows do); callers carry on
+// without it.
 export const stashMockup = async (
   token: string,
-  entry: Omit<MockupHandoff, "createdAt">,
+  entry: HandoffEntry,
   { now = Date.now(), store = browserHandoffStore } = {}
 ): Promise<void> => {
   await store.write(
@@ -161,19 +186,30 @@ export const stashMockup = async (
   );
 };
 
-// The stash under `token`, if it's for `deviceId` and recent. It's emptied
-// either way, so a picture is used once and never turns up in a later
-// visit.
-export const takeMockup = async (
+// The stash under `token`, if it's for `deviceId` and recent, with or
+// without a picture. It's emptied either way, so a handoff is used once and
+// never turns up in a later visit.
+export const takeHandoff = async (
   token: string,
   deviceId: string,
   { now = Date.now(), store = browserHandoffStore } = {}
-): Promise<MockupHandoff | null> => {
+): Promise<HandoffRecord | null> => {
   const value = await store.take(token);
   if (!isHandoff(value) || value.deviceId !== deviceId) {
     return null;
   }
   return isFresh(value, now) ? value : null;
+};
+
+// The picture stashed under `token` (takeHandoff), or null, a stash without
+// one included
+export const takeMockup = async (
+  token: string,
+  deviceId: string,
+  options: { now?: number; store?: HandoffStore } = {}
+): Promise<MockupHandoff | null> => {
+  const handoff = await takeHandoff(token, deviceId, options);
+  return handoff?.blob ? handoff : null;
 };
 
 // The id of the design "New design" makes for a handoff: the same viewer

@@ -9,10 +9,12 @@ import { insertElement } from "@/lib/editor/document-ops";
 import { stopIfOutdated } from "@/lib/editor/outdated";
 import type { EditorStoreApi } from "@/lib/editor/store";
 import { selectDocument } from "@/lib/editor/store";
-import { findDevice } from "@/lib/mockups/catalog";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
-import { isHandoffToken, takeMockup } from "@/lib/mockups/handoff";
 import type { MockupHandoff } from "@/lib/mockups/handoff";
+import {
+  arrivingHandoff,
+  hasHandoffParams,
+} from "@/lib/mockups/handoff-arrival";
 import { openMockupOf, putHandoffPicture } from "@/lib/mockups/handoff-target";
 import type { HandoffTarget } from "@/lib/mockups/handoff-target";
 import { HANDOFF_PARAM, MOCKUP_PARAM } from "@/lib/routes";
@@ -84,32 +86,27 @@ const fillFromHandoff = async (
   }
 };
 
-const handOver = async (
-  store: EditorStoreApi,
-  deviceId: string,
-  token: string | null
-) => {
-  const device = findDevice(deviceId);
-  if (!device) {
+// Only a handoff the mockups page stashed under this URL's token changes
+// the design (arrivingHandoff): a link alone, or one whose stash is gone,
+// stale or for another device, does nothing. Another tab's stash for the
+// same device stays for its own design.
+const handOver = async (store: EditorStoreApi, search: URLSearchParams) => {
+  const arrival = await arrivingHandoff(search);
+  if (!arrival) {
     return;
   }
-  // Only the stash this URL names: another tab's picture for the same
-  // device stays for its own design. No IndexedDB (some private windows) is
-  // the same as no picture.
-  const handoff = isHandoffToken(token)
-    ? await takeMockup(token, device.id).catch(() => null)
-    : null;
-  const target = placeMockup(store, device);
-  if (handoff) {
-    await fillFromHandoff(store, device, target, handoff);
+  const target = placeMockup(store, arrival.device);
+  if (arrival.picture) {
+    await fillFromHandoff(store, arrival.device, target, arrival.picture);
   }
 };
 
 // ?mockup=<device id>&handoff=<token> from "Use in a design" on the mockups
 // page: puts the picture stashed under that token on the page's empty
-// mockup of that device (or a new one), or just an empty mockup without a
-// picture. The parameters go at once, without a navigation, so a reload
-// doesn't add another.
+// mockup of that device (or a new one), or just that empty mockup when the
+// stash holds the device without a picture. The parameters go at once,
+// without a navigation, so a reload doesn't add another, and they go
+// whatever they hold.
 export const useMockupHandoff = () => {
   const store = useEditorStoreApi();
   // Once per editor, Strict Mode's second effect run included
@@ -121,14 +118,13 @@ export const useMockupHandoff = () => {
     }
     handled.current = true;
     const url = new URL(window.location.href);
-    const deviceId = url.searchParams.get(MOCKUP_PARAM);
-    if (deviceId === null) {
+    if (!hasHandoffParams(url.searchParams)) {
       return;
     }
-    const token = url.searchParams.get(HANDOFF_PARAM);
+    const search = new URLSearchParams(url.searchParams);
     url.searchParams.delete(MOCKUP_PARAM);
     url.searchParams.delete(HANDOFF_PARAM);
     window.history.replaceState(null, "", url);
-    handOver(store, deviceId, token).catch(() => null);
+    handOver(store, search).catch(() => null);
   }, [store]);
 };

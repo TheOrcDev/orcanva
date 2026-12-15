@@ -8,6 +8,7 @@ import {
   isHandoffToken,
   newHandoffToken,
   stashMockup,
+  takeHandoff,
   takeMockup,
 } from "@/lib/mockups/handoff";
 import type { HandoffStore } from "@/lib/mockups/handoff";
@@ -205,6 +206,53 @@ describe("mockup handoff", () => {
     );
     expect(taken).toStrictEqual(broken.map(() => null));
     expect(memories.every(({ slots }) => slots.size === 0)).toBe(true);
+  });
+
+  it("hands back a stash with only the device, but never as a picture", async () => {
+    const { store } = memoryStore();
+    await stashMockup(
+      TOKEN,
+      { blob: null, deviceId: "phone-front" },
+      { now: NOW, store }
+    );
+    expect(
+      await takeHandoff(TOKEN, "phone-front", { now: NOW, store })
+    ).toStrictEqual({ blob: null, createdAt: NOW, deviceId: "phone-front" });
+
+    // The mockups page wants a picture back from signing up: none
+    await stashMockup(
+      TOKEN,
+      { blob: null, deviceId: "phone-front" },
+      { now: NOW, store }
+    );
+    expect(
+      await takeMockup(TOKEN, "phone-front", { now: NOW, store })
+    ).toBeNull();
+  });
+
+  it("ignores a device-only stash that's stale or for another device", async () => {
+    const { slots, store } = memoryStore();
+    const deviceOnly = { blob: null, deviceId: "phone-front" } as const;
+    await stashMockup(TOKEN, deviceOnly, { now: NOW, store });
+    expect(
+      await takeHandoff(TOKEN, "laptop-open", { now: NOW, store })
+    ).toBeNull();
+    await stashMockup(TOKEN, deviceOnly, { now: NOW, store });
+    expect(
+      await takeHandoff(TOKEN, "phone-front", {
+        now: NOW + HANDOFF_MAX_AGE + 1,
+        store,
+      })
+    ).toBeNull();
+    expect(
+      await takeHandoff(TOKEN, "phone-front", {
+        now: NOW,
+        store: memoryStore({
+          [TOKEN]: { blob: null, createdAt: String(NOW), deviceId: "x" },
+        }).store,
+      })
+    ).toBeNull();
+    expect(slots.size).toBe(0);
   });
 
   it("takes pictures up to the upload limit into a design", () => {

@@ -70,19 +70,21 @@ export const mockupPagePath = (
   return `${MOCKUPS_PATH}?${params}`;
 };
 
-// ?mockup=<device id> on a design puts a mockup of that device on it, with
-// the picture stashed under ?handoff= when there is one (hooks/
-// use-mockup-handoff.ts)
+// ?mockup=<device id>&handoff=<token> on a design puts a mockup of that
+// device on it, with the picture stashed under the token when it holds one
+// (hooks/use-mockup-handoff.ts). Only that stash changes the design, so the
+// token is always there: without it, or once its stash is taken, the link
+// does nothing.
 export const MOCKUP_PARAM = "mockup";
 export const mockupDesignPath = (
   designId: string,
   deviceId: string,
-  handoff?: string
+  handoff: string
 ): string => {
-  const params = new URLSearchParams({ [MOCKUP_PARAM]: deviceId });
-  if (handoff) {
-    params.set(HANDOFF_PARAM, handoff);
-  }
+  const params = new URLSearchParams({
+    [HANDOFF_PARAM]: handoff,
+    [MOCKUP_PARAM]: deviceId,
+  });
   return `/design/${designId}?${params}`;
 };
 export const IMAGE_UPSCALER_PATH = "/image-upscaler";
