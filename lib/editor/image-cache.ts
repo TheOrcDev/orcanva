@@ -49,6 +49,38 @@ const markUsed = (url: string, image: HTMLImageElement) => {
   loaded.set(url, image);
 };
 
+type LoadedListener = (image: HTMLImageElement) => void;
+
+// What's on screen hears every successful decode of its URL, whoever asked
+// for it, so an export retrying a picture that failed clears the failed
+// node too. Only mounted watchers are here; each removes itself on unmount.
+const listeners = new Map<string, Set<LoadedListener>>();
+
+const notifyLoaded = (url: string, image: HTMLImageElement) => {
+  for (const listener of listeners.get(url) ?? []) {
+    listener(image);
+  }
+};
+
+const onImageLoaded = (url: string, listener: LoadedListener): (() => void) => {
+  let urlListeners = listeners.get(url);
+  if (!urlListeners) {
+    urlListeners = new Set();
+    listeners.set(url, urlListeners);
+  }
+  const own = urlListeners;
+  own.add(listener);
+  return () => {
+    own.delete(listener);
+    if (own.size === 0 && listeners.get(url) === own) {
+      listeners.delete(url);
+    }
+  };
+};
+
+// How many URLs something on screen watches (tests check none is left)
+export const watchedImageCount = (): number => listeners.size;
+
 export const getLoadedImage = (url: string): HTMLImageElement | undefined => {
   const image = loaded.get(url);
   if (image) {
@@ -69,12 +101,48 @@ export const loadImage = (url: string): Promise<HTMLImageElement> => {
   pending = image.decode().then(() => {
     markUsed(url, image);
     forgetClosedDesignImages();
+    notifyLoaded(url, image);
     return image;
   });
-  // Let a failed URL be retried later
+  // A failed URL isn't kept: the next load (an export's preparation, say)
+  // tries it again
   pending.catch(() => cache.delete(url));
   cache.set(url, pending);
   return pending;
+};
+
+// Loads `url` for something on screen and reports the picture, or null when
+// the load failed; a later successful load by anyone (an export retrying
+// it) reports the picture, so a failure doesn't stick. Returns the stop,
+// called on unmount.
+export const watchImage = (
+  url: string,
+  report: (image: HTMLImageElement | null) => void
+): (() => void) => {
+  let active = true;
+  let shown: HTMLImageElement | null = null;
+  const show = (image: HTMLImageElement) => {
+    if (active && image !== shown) {
+      shown = image;
+      report(image);
+    }
+  };
+  const stop = onImageLoaded(url, show);
+  const load = async () => {
+    try {
+      show(await loadImage(url));
+    } catch {
+      // A picture another load already brought stays
+      if (active && !shown) {
+        report(null);
+      }
+    }
+  };
+  load().catch(() => null);
+  return () => {
+    active = false;
+    stop();
+  };
 };
 
 // Only a lookup: being known doesn't keep an image decoded (pinImages does)

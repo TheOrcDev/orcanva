@@ -84,15 +84,10 @@ import {
   bakeTextTransform,
 } from "@/lib/editor/bake";
 import type { NodeTransform } from "@/lib/editor/bake";
-import {
-  findElement,
-  insertElement,
-  replaceElement,
-} from "@/lib/editor/document-ops";
+import { findElement, replaceElement } from "@/lib/editor/document-ops";
 import { ASSET_DRAG_TYPE, GRAPHIC_DRAG_TYPE } from "@/lib/editor/drag-data";
-import { fillFrame } from "@/lib/editor/frames";
 import { unitOf } from "@/lib/editor/groups";
-import { bakeMockupTransform, fillMockup } from "@/lib/editor/mockups";
+import { bakeMockupTransform } from "@/lib/editor/mockups";
 import {
   BACKGROUND_NODE_NAME,
   ELEMENT_NODE_NAME,
@@ -100,6 +95,10 @@ import {
   isToolUi,
   photoNodeOf,
 } from "@/lib/editor/node-names";
+import {
+  fillAfterAdjusting,
+  insertAfterAdjusting,
+} from "@/lib/editor/outside-changes";
 import { ratioValue } from "@/lib/editor/page-crop";
 import { toggleUnit } from "@/lib/editor/selection";
 import {
@@ -840,38 +839,26 @@ export const WorkspaceStage = () => {
     const graphic = draggedGraphic(
       event.dataTransfer.getData(GRAPHIC_DRAG_TYPE)
     );
+    // A crop or picture adjustment under way is kept first, so Cancel
+    // there can't take what's dropped back (lib/editor/outside-changes.ts)
     if (graphic) {
-      const element = createGraphicElement(
-        graphic,
-        { height: pageHeight, width: pageWidth },
-        at
+      insertAfterAdjusting(store, (page) =>
+        createGraphicElement(graphic, page, at)
       );
-      const state = store.getState();
-      state.change((doc) => insertElement(doc, element));
-      state.select([element.id]);
       return;
     }
 
     const target = fillTargetAt(event.clientX, event.clientY);
     const assetId = event.dataTransfer.getData(ASSET_DRAG_TYPE);
     if (assetId) {
-      const state = store.getState();
-      const asset = state.assets.find((item) => item.id === assetId);
+      const asset = store.getState().assets.find((item) => item.id === assetId);
       if (asset && target) {
-        state.change((doc) =>
-          target.type === "frame"
-            ? fillFrame(doc, target.id, asset)
-            : fillMockup(doc, target.id, asset.id, asset)
-        );
-        state.select([target.id]);
+        fillAfterAdjusting(store, target, asset);
+        store.getState().select([target.id]);
       } else if (asset) {
-        const element = createImageElement(
-          asset,
-          { height: pageHeight, width: pageWidth },
-          at
+        insertAfterAdjusting(store, (page) =>
+          createImageElement(asset, page, at)
         );
-        state.change((doc) => insertElement(doc, element));
-        state.select([element.id]);
       }
       return;
     }

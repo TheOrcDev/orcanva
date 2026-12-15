@@ -25,12 +25,14 @@ import {
 } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
 import { useBrandKitChange } from "@/hooks/use-brand-kit";
-import { useInsertElement } from "@/hooks/use-insert-element";
 import { useUpload } from "@/hooks/use-upload";
 import { isBrandKitFull } from "@/lib/brand-kit/schema";
 import { createImageElement } from "@/lib/document/factories";
 import { ASSET_DRAG_TYPE } from "@/lib/editor/drag-data";
-import { fillMockup } from "@/lib/editor/mockups";
+import {
+  fillAfterAdjusting,
+  insertAfterAdjusting,
+} from "@/lib/editor/outside-changes";
 import type { EditorAsset } from "@/lib/editor/store";
 import { UPLOAD_MIME_TYPES } from "@/lib/storage/keys";
 
@@ -58,7 +60,6 @@ const AssetTile = ({
   star?: LogoStar;
 }) => {
   const store = useEditorStoreApi();
-  const insert = useInsertElement();
   let starLabel = `Add ${asset.name} to your brand logos`;
   if (star?.starred) {
     starLabel = `Remove ${asset.name} from your brand logos`;
@@ -79,14 +80,16 @@ const AssetTile = ({
             : `Add ${asset.name} to the canvas`
         }
         title={asset.name}
+        // Either keeps a picture adjustment under way first, so Cancel
+        // there can't take this back
         onClick={() => {
           if (mockupId) {
-            store
-              .getState()
-              .change((doc) => fillMockup(doc, mockupId, asset.id, asset));
+            fillAfterAdjusting(store, { id: mockupId, type: "mockup" }, asset);
             return;
           }
-          insert((page) => createImageElement(asset, page));
+          insertAfterAdjusting(store, (page) =>
+            createImageElement(asset, page)
+          );
         }}
         onDragStart={(event) => {
           event.dataTransfer.setData(ASSET_DRAG_TYPE, asset.id);

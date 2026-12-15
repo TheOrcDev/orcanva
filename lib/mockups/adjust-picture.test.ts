@@ -17,9 +17,10 @@ import type { EditorStoreApi } from "@/lib/editor/store";
 import {
   changeAfterAdjusting,
   preloadOnce,
+  readiness,
   startAdjusting,
 } from "@/lib/mockups/adjust-picture";
-import type { Preload } from "@/lib/mockups/adjust-picture";
+import type { AdjustControls } from "@/lib/mockups/adjust-picture";
 import { findDevice } from "@/lib/mockups/catalog";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
 
@@ -78,7 +79,34 @@ const deferred = () => {
   };
 };
 
-const LOADED: Preload = { done: () => true, load: () => Promise.resolve() };
+const PARTS = ["overlay", "toolbar"] as const;
+
+// Controls whose code and mounting the test drives
+const pendingControls = (timeoutMs = 60_000) => {
+  const load = deferred();
+  const mounted = readiness(PARTS);
+  const controls: AdjustControls = { code: load.controls, mounted, timeoutMs };
+  const mountAll = () => {
+    for (const part of PARTS) {
+      mounted.mount(part);
+    }
+  };
+  return { controls, load, mountAll };
+};
+
+// Loaded and mounted: an adjustment starts at once
+const readyControls = () => {
+  const pending = pendingControls();
+  pending.mountAll();
+  return pending.controls;
+};
+
+// The controls arrive: their code loads, then they mount
+const arrive = async (pending: ReturnType<typeof pendingControls>) => {
+  pending.load.finish();
+  await pending.load.controls.load();
+  pending.mountAll();
+};
 
 describe("changes from a mockup's panel while its picture is adjusted", () => {
   it("keep a device switch when the adjustment is cancelled", () => {
@@ -138,38 +166,136 @@ describe("preloadOnce", () => {
   });
 });
 
+describe("readiness", () => {
+  it("is ready only while every part is mounted", async () => {
+    const mounted = readiness(PARTS);
+    const waiting = mounted.wait(60_000);
+    const unmountOverlay = mounted.mount("overlay");
+    expect(mounted.isReady()).toBe(false);
+    const unmountToolbar = mounted.mount("toolbar");
+    expect(mounted.isReady()).toBe(true);
+    await expect(waiting).resolves.toBe(true);
+
+    // Strict mode mounts twice: one unmount leaves it mounted
+    const again = mounted.mount("toolbar");
+    unmountToolbar();
+    expect(mounted.isReady()).toBe(true);
+    again();
+    unmountOverlay();
+    expect(mounted.isReady()).toBe(false);
+  });
+
+  it("gives up after its time", async () => {
+    const mounted = readiness(PARTS);
+    mounted.mount("overlay");
+    await expect(mounted.wait(5)).resolves.toBe(false);
+  });
+});
+
 describe("startAdjusting", () => {
-  it("waits for a mockup's controls before crop mode starts", async () => {
+  it("waits for a mockup's controls to load and mount before crop mode starts", async () => {
     const { id, store } = setup();
-    const load = deferred();
-    const started = startAdjusting(store, id, load.controls);
+    const pending = pendingControls();
+    const started = startAdjusting(store, id, pending.controls);
+
+    pending.load.finish();
+    await pending.load.controls.load();
+    await Promise.resolve();
+    // Loaded, but the overlay and toolbar aren't on the page yet
     expect(store.getState().cropTargetId).toBeNull();
 
-    load.finish();
+    pending.mountAll();
     await expect(started).resolves.toBe(true);
     expect(store.getState().cropTargetId).toBe(id);
   });
 
-  it("starts at once when the controls are loaded, or for other elements", async () => {
+  it("doesn't start when the controls never mount", async () => {
     const { id, store } = setup();
-    await startAdjusting(store, id, LOADED);
+    const pending = pendingControls(5);
+    const started = startAdjusting(store, id, pending.controls);
+    pending.load.finish();
+    await expect(started).resolves.toBe(false);
+    expect(store.getState().cropTargetId).toBeNull();
+  });
+
+  it("starts at once when the controls are mounted, or for other elements", async () => {
+    const { id, store } = setup();
+    await startAdjusting(store, id, readyControls());
     expect(store.getState().cropTargetId).toBe(id);
     store.getState().finishCrop(true);
 
     const rect = createBoxElement("rect", PAGE);
     store.getState().change((doc) => insertElement(doc, rect));
-    const pending = startAdjusting(store, rect.id, deferred().controls);
+    const pending = startAdjusting(store, rect.id, pendingControls().controls);
     expect(store.getState().cropTargetId).toBe(rect.id);
     await expect(pending).resolves.toBe(true);
   });
 
   it("doesn't start when the controls fail to load", async () => {
     const { id, store } = setup();
-    const load = deferred();
-    const started = startAdjusting(store, id, load.controls);
-    load.fail();
+    const pending = pendingControls();
+    const started = startAdjusting(store, id, pending.controls);
+    pending.load.fail();
     await expect(started).resolves.toBe(false);
     expect(store.getState().cropTargetId).toBeNull();
+  });
+
+  it("is dropped, never selecting the mockup back, when another layer is selected meanwhile", async () => {
+    const { id, store } = setup();
+    const rect = createBoxElement("rect", PAGE);
+    store.getState().change((doc) => insertElement(doc, rect));
+    store.getState().select([id]);
+    const pending = pendingControls();
+    const started = startAdjusting(store, id, pending.controls);
+
+    store.getState().select([rect.id]);
+    await arrive(pending);
+    await expect(started).resolves.toBe(false);
+    expect(store.getState().cropTargetId).toBeNull();
+    expect(store.getState().selectedIds).toStrictEqual([rect.id]);
+  });
+
+  it("is dropped by Escape, before the controls arrive", async () => {
+    const { id, store } = setup();
+    store.getState().select([id]);
+    const pending = pendingControls();
+    const escape = new AbortController();
+    const started = startAdjusting(store, id, pending.controls, escape.signal);
+
+    escape.abort();
+    // Settles without waiting for the controls
+    await expect(started).resolves.toBe(false);
+    await arrive(pending);
+    expect(store.getState().cropTargetId).toBeNull();
+  });
+
+  it("is dropped by a crop started (and ended) meanwhile", async () => {
+    const { id, store } = setup();
+    const rect = createBoxElement("rect", PAGE);
+    store.getState().change((doc) => insertElement(doc, rect));
+    store.getState().select([id]);
+    const pending = pendingControls();
+    const started = startAdjusting(store, id, pending.controls);
+
+    store.getState().startCrop(rect.id);
+    store.getState().finishCrop(true);
+    store.getState().select([id]);
+    await arrive(pending);
+    await expect(started).resolves.toBe(false);
+    expect(store.getState().cropTargetId).toBeNull();
+  });
+
+  it("is dropped by a later request, which starts in its place", async () => {
+    const { id, store } = setup();
+    store.getState().select([id]);
+    const pending = pendingControls();
+    const first = startAdjusting(store, id, pending.controls);
+    const second = startAdjusting(store, id, pending.controls);
+
+    await arrive(pending);
+    await expect(first).resolves.toBe(false);
+    await expect(second).resolves.toBe(true);
+    expect(store.getState().cropTargetId).toBe(id);
   });
 
   it("doesn't start when the mockup changed or something else began meanwhile", async () => {
@@ -183,10 +309,10 @@ describe("startAdjusting", () => {
     const outcomes = await Promise.all(
       changes.map(async (change) => {
         const { id, store } = setup();
-        const load = deferred();
-        const started = startAdjusting(store, id, load.controls);
+        const pending = pendingControls();
+        const started = startAdjusting(store, id, pending.controls);
         change(store, id);
-        load.finish();
+        await arrive(pending);
         return {
           cropping: store.getState().cropTargetId,
           started: await started,

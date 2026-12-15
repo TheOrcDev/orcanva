@@ -13,6 +13,18 @@ export const registerRenderPreparer = (
   }
 };
 
+// Waits that start once the preparers above have settled: a node redrawn
+// with something that loaded late (a mockup's composite, once its picture
+// decodes) paints only after React commits it, so the export waits for
+// that paint too rather than catching the node still loading
+const paintWaiters: (() => Promise<void>)[] = [];
+
+export const registerPaintWaiter = (waiter: () => Promise<void>) => {
+  if (!paintWaiters.includes(waiter)) {
+    paintWaiters.push(waiter);
+  }
+};
+
 // Longest an export waits on one preparer (effects, a mockup's composite,
 // an asset lookup), so preparation always settles and the download's own
 // checks can explain what's missing
@@ -48,10 +60,15 @@ const nextFrame = (): Promise<undefined> => {
   return promise;
 };
 
+// Loads, then paints: everything the document draws loads (each preparer
+// within its own wait), React gets a frame to commit what loaded, and the
+// paints that started wait at most PREPARE_TIMEOUT_MS more
 export const prepareForRender = async (
   document: DesignDocument
 ): Promise<void> => {
   await Promise.all(preparers.map((prepare) => prepare(document)));
-  // Let Konva redraw with anything that just finished loading
+  // Let React commit, and Konva redraw, anything that just finished loading
+  await nextFrame();
+  await settleWithin(Promise.all(paintWaiters.map((wait) => wait())));
   await nextFrame();
 };

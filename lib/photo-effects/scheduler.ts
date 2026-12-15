@@ -1,7 +1,4 @@
-import {
-  PREPARE_TIMEOUT_MS,
-  registerRenderPreparer,
-} from "@/lib/export/prepare";
+import { PREPARE_TIMEOUT_MS, registerPaintWaiter } from "@/lib/export/prepare";
 
 // Recomputes photo effects at most once per frame, and keeps track of
 // photos whose effects aren't drawn for their current settings yet, so
@@ -113,4 +110,5 @@ export const photoEffectsScheduler = createEffectsScheduler((run) => {
   requestAnimationFrame(run);
 });
 
-registerRenderPreparer(() => photoEffectsScheduler.settled(PREPARE_TIMEOUT_MS));
+// After the pictures (a late one still needs its effects painted)
+registerPaintWaiter(() => photoEffectsScheduler.settled(PREPARE_TIMEOUT_MS));

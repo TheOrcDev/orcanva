@@ -1,8 +1,9 @@
 "use client";
 
 import { RiCheckLine, RiCloseLine, RiSmartphoneLine } from "@remixicon/react";
-import { useId } from "react";
+import { useEffect, useId } from "react";
 
+import { mockupCropMounted } from "@/components/editor/canvas/mockup-crop-ready";
 import {
   useEditor,
   useEditorStoreApi,
@@ -105,4 +106,8 @@ export const MockupCropToolbar = ({
   element,
 }: {
   element: MockupElement | undefined;
-}) => (element ? <Toolbar element={element} /> : null);
+}) => {
+  // Tells adjusting (mockupCropMounted) the toolbar is there to start
+  useEffect(() => mockupCropMounted.mount("toolbar"), []);
+  return element ? <Toolbar element={element} /> : null;
+};

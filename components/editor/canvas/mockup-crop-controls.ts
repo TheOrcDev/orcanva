@@ -1,5 +1,9 @@
+import { mockupCropMounted } from "@/components/editor/canvas/mockup-crop-ready";
 import type { EditorStoreApi } from "@/lib/editor/store";
 import { preloadOnce, startAdjusting } from "@/lib/mockups/adjust-picture";
+
+// How long adjusting waits for the overlay and toolbar to be on the page
+const MOUNT_TIMEOUT_MS = 5000;
 
 // The overlay and toolbar shown while a mockup's picture is adjusted, in a
 // chunk of their own (WorkspaceStage shows them with next/dynamic, from the
@@ -11,7 +15,28 @@ export const mockupCropControls = preloadOnce(() =>
   ])
 );
 
-// Crop mode on an element; on a mockup, once its controls are there
+// Crop mode on an element; on a mockup, once its controls are mounted.
+// Escape while it waits drops it.
 export const startCropping = (store: EditorStoreApi, id: string) => {
-  startAdjusting(store, id, mockupCropControls).catch(() => null);
+  const escape = new AbortController();
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      escape.abort();
+    }
+  };
+  window.addEventListener("keydown", onKeyDown, { capture: true });
+  startAdjusting(
+    store,
+    id,
+    {
+      code: mockupCropControls,
+      mounted: mockupCropMounted,
+      timeoutMs: MOUNT_TIMEOUT_MS,
+    },
+    escape.signal
+  )
+    .finally(() =>
+      window.removeEventListener("keydown", onKeyDown, { capture: true })
+    )
+    .catch(() => null);
 };

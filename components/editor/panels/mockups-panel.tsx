@@ -14,6 +14,7 @@ import { findElement } from "@/lib/editor/document-ops";
 import { mockupDropsLook, mockupFromImage } from "@/lib/editor/mockups";
 import { selectDocument } from "@/lib/editor/store";
 import type { EditorStore } from "@/lib/editor/store";
+import { changeAfterAdjusting } from "@/lib/mockups/adjust-picture";
 import { DEVICES } from "@/lib/mockups/catalog";
 import type { DeviceKind, DeviceMockup } from "@/lib/mockups/catalog";
 
@@ -100,7 +101,9 @@ export const MockupsPanel = () => {
   const pick = (device: DeviceMockup) => {
     if (image) {
       // The mockup keeps the image's id, so it stays selected
-      store.getState().change((doc) => mockupFromImage(doc, image.id, device));
+      changeAfterAdjusting(store, (doc) =>
+        mockupFromImage(doc, image.id, device)
+      );
       return;
     }
     insert((page) => createMockupElement(page, device));

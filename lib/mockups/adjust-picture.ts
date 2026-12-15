@@ -44,6 +44,63 @@ export const changeAfterAdjusting = (
   state.change(recipe);
 };
 
+// Whether the parts of the controls (`parts`, here the overlay and the
+// toolbar) are mounted on the page, so their keys and pinch are handled.
+// Each part calls `mount` as it mounts and the returned function as it
+// unmounts; `wait` is true once all are, or false after `ms`.
+export interface Readiness {
+  isReady: () => boolean;
+  mount: (part: string) => () => void;
+  wait: (ms: number) => Promise<boolean>;
+}
+
+export const readiness = (parts: readonly string[]): Readiness => {
+  const mounted = new Map<string, number>();
+  // Each waiting `wait`, with its timeout
+  const waiters = new Map<
+    (ready: boolean) => void,
+    ReturnType<typeof setTimeout>
+  >();
+  const isReady = () => parts.every((part) => (mounted.get(part) ?? 0) > 0);
+  const count = (part: string, step: number) => {
+    mounted.set(part, (mounted.get(part) ?? 0) + step);
+  };
+  return {
+    isReady,
+    mount: (part) => {
+      count(part, 1);
+      if (isReady()) {
+        for (const [wake, timer] of waiters) {
+          clearTimeout(timer);
+          wake(true);
+        }
+        waiters.clear();
+      }
+      return () => count(part, -1);
+    },
+    wait: (ms) => {
+      if (isReady()) {
+        return Promise.resolve(true);
+      }
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      const timer = setTimeout(() => {
+        waiters.delete(resolve);
+        resolve(false);
+      }, ms);
+      waiters.set(resolve, timer);
+      return promise;
+    },
+  };
+};
+
+// What a mockup's adjustment waits for: its code, then its overlay and
+// toolbar on the page (not started if they aren't within `timeoutMs`)
+export interface AdjustControls {
+  code: Preload;
+  mounted: Readiness;
+  timeoutMs: number;
+}
+
 // After waiting for the controls: still a filled, unlocked mockup of a
 // known device, with nothing else started meanwhile
 const stillAdjustable = (state: EditorStore, id: string) => {
@@ -63,27 +120,93 @@ const stillAdjustable = (state: EditorStore, id: string) => {
   );
 };
 
-// Starts crop mode on an element. For a mockup it waits for its overlay and
-// toolbar (`controls`, loaded apart from the editor), so Escape, the
-// toolbar and pinching the picture work from the start. True when it
-// started.
-export const startAdjusting = async (
-  store: EditorStoreApi,
-  id: string,
-  controls: Preload
-): Promise<boolean> => {
-  const element = findElement(selectDocument(store.getState()), id);
-  if (element?.type !== "mockup" || controls.done()) {
-    store.getState().startCrop(id);
-    return true;
+const sameIds = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((id, index) => id === b[index]);
+
+// What the person did meanwhile that drops a waiting adjustment: another
+// selection, or a crop, erase, page crop, comment mode or version preview
+// started (or ended)
+const interrupts = (state: EditorStore, before: EditorStore) =>
+  !sameIds(state.selectedIds, before.selectedIds) ||
+  state.cropTargetId !== before.cropTargetId ||
+  state.eraseTargetId !== before.eraseTargetId ||
+  state.pageCrop !== before.pageCrop ||
+  state.commentMode !== before.commentMode ||
+  state.previewVersionId !== before.previewVersionId;
+
+// The adjustment waiting on each store, so a later request drops it
+const waiting = new WeakMap<EditorStoreApi, () => void>();
+
+// One waiting request: `cancelled` settles (false) once it's dropped, by
+// the store changing, `signal` (Escape) or a later request
+const watchRequest = (store: EditorStoreApi, signal?: AbortSignal) => {
+  const { promise, resolve } = Promise.withResolvers<false>();
+  let live = true;
+  const cancel = () => {
+    live = false;
+    resolve(false);
+  };
+  waiting.set(store, cancel);
+  const unsubscribe = store.subscribe((state, before) => {
+    if (interrupts(state, before)) {
+      cancel();
+    }
+  });
+  signal?.addEventListener("abort", cancel);
+  if (signal?.aborted) {
+    cancel();
   }
+  return {
+    cancelled: promise,
+    live: () => live,
+    stop: () => {
+      unsubscribe();
+      signal?.removeEventListener("abort", cancel);
+      if (waiting.get(store) === cancel) {
+        waiting.delete(store);
+      }
+    },
+  };
+};
+
+const controlsReady = async (controls: AdjustControls) => {
   try {
-    await controls.load();
+    await controls.code.load();
   } catch {
     return false;
   }
-  if (!stillAdjustable(store.getState(), id)) {
-    return false;
+  return controls.mounted.wait(controls.timeoutMs);
+};
+
+// Starts crop mode on an element. For a mockup it waits until its overlay
+// and toolbar (`controls`, loaded apart from the editor) are mounted, so
+// Escape, the toolbar and pinching the picture work from the start. A wait
+// is dropped when the selection changes, something else starts, `signal`
+// aborts (Escape) or another start comes; it never selects anything back.
+// True when it started.
+export const startAdjusting = async (
+  store: EditorStoreApi,
+  id: string,
+  controls: AdjustControls,
+  signal?: AbortSignal
+): Promise<boolean> => {
+  waiting.get(store)?.();
+  const element = findElement(selectDocument(store.getState()), id);
+  if (element?.type !== "mockup" || controls.mounted.isReady()) {
+    store.getState().startCrop(id);
+    return true;
+  }
+  const request = watchRequest(store, signal);
+  try {
+    const ready = await Promise.race([
+      request.cancelled,
+      controlsReady(controls),
+    ]);
+    if (!(ready && request.live() && stillAdjustable(store.getState(), id))) {
+      return false;
+    }
+  } finally {
+    request.stop();
   }
   store.getState().startCrop(id);
   return true;

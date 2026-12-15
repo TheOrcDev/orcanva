@@ -182,6 +182,66 @@ describe("image cache", () => {
   });
 });
 
+// What a mounted node (useAssetImage) hears of its picture
+const onScreen = (cache: Cache, url: string) => {
+  const reports: (StandInImage | null)[] = [];
+  const stop = cache.watchImage(url, (image) => {
+    reports.push(image as unknown as StandInImage | null);
+  });
+  return { reports, stop };
+};
+
+// Lets the loads started so far settle
+const settleLoads = async () => {
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  setImmediate(() => resolve(undefined));
+  await promise;
+};
+
+describe("watching a picture", () => {
+  it("shows a picture that failed once another load brings it", async () => {
+    const cache = await freshCache();
+    decodeWith = () => Promise.reject(new Error("offline"));
+    const node = onScreen(cache, "/api/assets/flaky");
+    await settleLoads();
+    expect(node.reports).toEqual([null]);
+
+    decodeWith = () => Promise.resolve();
+    await cache.loadImage("/api/assets/flaky");
+
+    expect(node.reports).toEqual([null, created[1]]);
+    node.stop();
+  });
+
+  it("reports a picture once, however it arrives", async () => {
+    const cache = await freshCache();
+    const node = onScreen(cache, "/api/assets/photo");
+    await settleLoads();
+    await cache.loadImage("/api/assets/photo");
+
+    expect(node.reports).toEqual([created[0]]);
+    node.stop();
+  });
+
+  it("stops hearing a picture once stopped, keeping no listener", async () => {
+    const cache = await freshCache();
+    decodeWith = () => Promise.reject(new Error("offline"));
+    const gone = onScreen(cache, "/api/assets/shared");
+    const stays = onScreen(cache, "/api/assets/shared");
+    await settleLoads();
+    gone.stop();
+    // Stopping twice (a re-run cleanup) changes nothing
+    gone.stop();
+    decodeWith = () => Promise.resolve();
+    await cache.loadImage("/api/assets/shared");
+
+    expect(gone.reports).toEqual([null]);
+    expect(stays.reports).toEqual([null, created[1]]);
+    stays.stop();
+    expect(cache.watchedImageCount()).toBe(0);
+  });
+});
+
 // The export's wait for pictures (lib/export/prepare.ts)
 const IMAGE_PREPARE_TIMEOUT_MS = 60_000;
 
@@ -259,6 +319,24 @@ describe("image preparation for exports", () => {
 
     expect(preparing.settled()).toBe(true);
     await expect(preparing.done).resolves.toBeUndefined();
+  });
+
+  it("tries a picture that failed again, and the node on screen shows it", async () => {
+    const cache = await freshCache();
+    cache.setAssetUrls(design("flaky", 1));
+    decodeWith = () => Promise.reject(new Error("offline"));
+    const node = onScreen(cache, "/api/assets/flaky-0");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(node.reports).toEqual([null]);
+
+    decodeWith = () => Promise.resolve();
+    const preparing = await prepare(["flaky-0"]);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(preparing.settled()).toBe(true);
+    expect(created).toHaveLength(2);
+    expect(node.reports).toEqual([null, created[1]]);
+    node.stop();
   });
 
   it("waits for a lookup and a download that finish, leaving no timer", async () => {

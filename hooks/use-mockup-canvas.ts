@@ -7,10 +7,7 @@ import type { RefObject } from "react";
 import { toast } from "@/components/ui/toast";
 import type { Size } from "@/lib/document/geometry";
 import type { ImageCrop } from "@/lib/document/schema";
-import {
-  PREPARE_TIMEOUT_MS,
-  registerRenderPreparer,
-} from "@/lib/export/prepare";
+import { PREPARE_TIMEOUT_MS, registerPaintWaiter } from "@/lib/export/prepare";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
 import { createCompositeCache } from "@/lib/mockups/composites";
 import { holdMockupComposite, showComposite } from "@/lib/mockups/node-canvas";
@@ -33,7 +30,10 @@ const mockupScheduler = createEffectsScheduler((run) => {
   requestAnimationFrame(run);
 });
 
-registerRenderPreparer(() => mockupScheduler.settled(PREPARE_TIMEOUT_MS));
+// After the pictures: one that decoded late (past this wait, within the
+// pictures' longer one) still gets its composite painted before the export
+// checks it
+registerPaintWaiter(() => mockupScheduler.settled(PREPARE_TIMEOUT_MS));
 
 type DeviceImagesState =
   | { status: "loading" }

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef } from "react";
 import type { RefObject } from "react";
 import { Group, Line, Rect } from "react-konva";
 
+import { mockupCropMounted } from "@/components/editor/canvas/mockup-crop-ready";
 import {
   useEditor,
   useEditorStoreApi,
@@ -319,7 +320,8 @@ const Overlay = ({
 // The overlay while a mockup's picture is being adjusted (`element`), else
 // nothing. Keyed by the mockup, so a drag never carries over to another.
 // `pinchRef` is where the workspace's touch handling asks whether two
-// fingers zoom the picture (useTouchViewport's pinchContent).
+// fingers zoom the picture (useTouchViewport's pinchContent). Mounted, it
+// tells adjusting (mockupCropMounted) that the overlay is there to start.
 export const MockupCropOverlay = ({
   element,
   pinchRef,
@@ -328,8 +330,9 @@ export const MockupCropOverlay = ({
   element: MockupElement | undefined;
   pinchRef?: RefObject<ContentPinch | null>;
   zoom: number;
-}) =>
-  element ? (
+}) => {
+  useEffect(() => mockupCropMounted.mount("overlay"), []);
+  return element ? (
     <Overlay
       key={element.id}
       element={element}
@@ -337,3 +340,4 @@ export const MockupCropOverlay = ({
       zoom={zoom}
     />
   ) : null;
+};
