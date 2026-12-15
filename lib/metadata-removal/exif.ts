@@ -3,6 +3,14 @@
 // taken.
 
 const ORIENTATION_TAG = 0x01_12;
+// Where chroma samples sit against luma. Exif 2.32 (CIPA DC-008-2019),
+// Table 17, marks it Mandatory in a JPEG's 0th IFD; 1 (centred) is the TIFF
+// default a reader "shall assume" without it (4.6.4), so writing it adds
+// nothing about the photo. https://www.cipa.jp/std/documents/e/DC-X008-Translation-2019-E.pdf
+const YCBCR_POSITIONING_TAG = 0x02_13;
+const CENTRED = 1;
+// What `orientationOnlyExif` writes, now and before it wrote YCbCrPositioning
+const WRITTEN_TAGS = new Set([ORIENTATION_TAG, YCBCR_POSITIONING_TAG]);
 const GPS_DIRECTORY_TAG = 0x88_25;
 const GPS_LATITUDE_TAG = 0x00_02;
 const SHORT_TYPE = 3;
@@ -14,7 +22,8 @@ export interface ExifFacts {
   // 1 to 8; 1 is upright
   orientation: number;
   hasLocation: boolean;
-  // Nothing but the orientation, which is what `orientationOnlyExif` writes
+  // Nothing but the orientation (and the chroma position, which isn't about
+  // the photo): what `orientationOnlyExif` writes
   orientationOnly: boolean;
 }
 
@@ -57,28 +66,39 @@ export const readExif = (tiff: Uint8Array): ExifFacts => {
       littleEndian
     );
     facts.orientationOnly =
-      entries.length === 1 && entries[0]?.tag === ORIENTATION_TAG && next === 0;
+      entries.some((entry) => entry.tag === ORIENTATION_TAG) &&
+      entries.every((entry) => WRITTEN_TAGS.has(entry.tag)) &&
+      next === 0;
   } catch {
     // A damaged directory points past its end: what was read so far stands
   }
   return facts;
 };
 
-// A TIFF directory with one entry, the orientation, so a sideways phone photo
-// still shows the right way up once its EXIF is gone
+// A TIFF directory with the orientation, so a sideways phone photo still
+// shows the right way up once its EXIF is gone, and the chroma position
+// Exif requires
 export const orientationOnlyExif = (
   orientation: number
 ): Uint8Array<ArrayBuffer> => {
-  // Header (8), entry count (2), the entry (12), next directory: none (4)
-  const tiff = new Uint8Array(26);
+  // Entries in ascending tag order, as TIFF requires
+  const entries = [
+    [ORIENTATION_TAG, orientation],
+    [YCBCR_POSITIONING_TAG, CENTRED],
+  ] as const;
+  // Header (8), entry count (2), the entries (12 each), next directory: none (4)
+  const tiff = new Uint8Array(8 + 2 + entries.length * ENTRY_SIZE + 4);
   const view = new DataView(tiff.buffer);
   // "MM", 42: big-endian TIFF, its directory right after this header
   view.setUint32(0, 0x4d_4d_00_2a);
   view.setUint32(4, 8);
-  view.setUint16(8, 1);
-  view.setUint16(10, ORIENTATION_TAG);
-  view.setUint16(12, SHORT_TYPE);
-  view.setUint32(14, 1);
-  view.setUint16(18, orientation);
+  view.setUint16(8, entries.length);
+  for (const [index, [tag, value]] of entries.entries()) {
+    const entry = 10 + index * ENTRY_SIZE;
+    view.setUint16(entry, tag);
+    view.setUint16(entry + 2, SHORT_TYPE);
+    view.setUint32(entry + 4, 1);
+    view.setUint16(entry + 8, value);
+  }
   return tiff;
 };

@@ -1,10 +1,12 @@
 # Lint, typecheck and tests on every pull request and on main, coverage
 # floors (scripts/coverage-floors.json), numeric gates on the production
-# build (scripts/build-gates.json), and the PDF and ZIP downloads read back
-# by readers that share no code with Orcanva's writers (scripts/check-formats.ts).
+# build (scripts/build-gates.json), the PDF and ZIP downloads read back by
+# readers that share no code with Orcanva's writers (scripts/check-formats.ts),
+# and metadata removal checked by exiftool (scripts/check-metadata.ts).
 # The same commands run locally: pnpm lint, pnpm typecheck,
 # pnpm test:coverage && pnpm coverage:check, pnpm build && pnpm build:check,
-# pnpm formats:check (needs qpdf, poppler, unzip, python3 and bsdtar).
+# pnpm formats:check (needs qpdf, poppler, unzip, python3 and bsdtar),
+# pnpm metadata:check (needs exiftool).
 name: CI
 
 on:
@@ -76,10 +78,13 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      # The readers: qpdf, poppler (pdfinfo, pdfimages, pdftoppm) and
-      # libarchive's bsdtar; unzip and python3 come with the runner
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qpdf poppler-utils libarchive-tools
+      # The readers: qpdf, poppler (pdfinfo, pdfimages, pdftoppm),
+      # libarchive's bsdtar and exiftool; unzip and python3 come with the runner
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qpdf poppler-utils libarchive-tools libimage-exiftool-perl
       - run: pnpm install --frozen-lockfile
       # Writes real PDFs and a ZIP with lib/export, reads them back, and puts
       # the scorecard in the job summary
       - run: pnpm formats:check
+      # Writes every metadata carrier with exiftool, cleans the files with
+      # lib/metadata-removal, and reads them again with exiftool
+      - run: pnpm metadata:check
