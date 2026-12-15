@@ -1,8 +1,10 @@
 # Lint, typecheck and tests on every pull request and on main, coverage
-# floors (scripts/coverage-floors.json), and numeric gates on the
-# production build (scripts/build-gates.json).
+# floors (scripts/coverage-floors.json), numeric gates on the production
+# build (scripts/build-gates.json), and the PDF and ZIP downloads read back
+# by readers that share no code with Orcanva's writers (scripts/check-formats.ts).
 # The same commands run locally: pnpm lint, pnpm typecheck,
-# pnpm test:coverage && pnpm coverage:check, pnpm build && pnpm build:check.
+# pnpm test:coverage && pnpm coverage:check, pnpm build && pnpm build:check,
+# pnpm formats:check (needs qpdf, poppler, unzip, python3 and bsdtar).
 name: CI
 
 on:
@@ -60,3 +62,24 @@ jobs:
       # Sizes, sitemap pages and their metadata, against measured limits;
       # the scorecard also goes to the job summary
       - run: pnpm build:check
+
+  formats:
+    name: Format conformance
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          version: 11.28.9
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+      # The readers: qpdf, poppler (pdfinfo, pdfimages, pdftoppm) and
+      # libarchive's bsdtar; unzip and python3 come with the runner
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qpdf poppler-utils libarchive-tools
+      - run: pnpm install --frozen-lockfile
+      # Writes real PDFs and a ZIP with lib/export, reads them back, and puts
+      # the scorecard in the job summary
+      - run: pnpm formats:check

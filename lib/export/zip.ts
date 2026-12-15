@@ -8,6 +8,13 @@
 // at its local header; then the end-of-central-directory record pointing at
 // the directory. All numbers are little-endian. This writes ZIP32, so the
 // archive stays under 4 GiB and 65,535 files.
+//
+// Source: PKWARE APPNOTE.TXT 6.3.10, sections 4.3.6 (layout), 4.4.4 (bit 11,
+// UTF-8 names), 4.4.6 (MS-DOS date and time), 4.4.17.1 (relative names with
+// forward slashes, which the editor's slugs are),
+// https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT.
+// scripts/check-formats.ts reads the output back with Info-ZIP unzip,
+// Python's zipfile and bsdtar.
 
 export interface ZipFile {
   name: string;
