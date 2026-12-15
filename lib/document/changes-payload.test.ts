@@ -75,6 +75,46 @@ describe("changesPayload", () => {
     }
   });
 
+  // Plan 07: JS and Postgres sort these two ids in opposite orders, so a
+  // new page may not have one; a page already stored under one still works
+  it("refuses a new page whose id JS and SQL sort differently, not an existing one", () => {
+    const base = { clientId: CLIENT, deletes: [], elements: [] };
+    for (const id of ["\u{10000}", "\uE000", "page one", "é"]) {
+      expect(
+        changesPayload.safeParse({
+          ...base,
+          pages: [{ background: blue, id, mode: "create", position: "a1" }],
+        }).success,
+        id
+      ).toBe(false);
+      expect(
+        changesPayload.safeParse({
+          ...base,
+          pages: [{ background: blue, id, mode: "update", position: "a1" }],
+        }).success,
+        id
+      ).toBe(true);
+      expect(
+        changesPayload.safeParse({
+          ...base,
+          elements: [
+            { data: rect, mode: "update", pageId: id, position: "a1" },
+          ],
+          pageDeletes: [id],
+        }).success,
+        id
+      ).toBe(true);
+    }
+    expect(
+      changesPayload.safeParse({
+        ...base,
+        pages: [
+          { background: blue, id: CLIENT, mode: "create", position: "a1" },
+        ],
+      }).success
+    ).toBe(true);
+  });
+
   it("refuses the same page twice, bad page ids and too many pages", () => {
     const base = { clientId: CLIENT, deletes: [], elements: [] };
     const page = { background: blue, id: "p", mode: "update", position: "a0" };

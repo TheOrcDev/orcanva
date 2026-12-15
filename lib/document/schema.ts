@@ -14,6 +14,14 @@ export const MAX_PAGES = 30;
 // every page added after
 export const pageIdSchema = z.string().min(1).max(64);
 
+// The id of a page being made. The app only makes UUIDs, and the design's
+// own id is one too, so new pages keep to letters, digits, "_" and "-":
+// characters JS and Postgres (COLLATE "C") sort the same way, so both agree
+// which page is first. Pages already stored keep whatever id they have, so
+// pageIdSchema still takes any id where a request names an existing page.
+export const NEW_PAGE_ID = /^[\w-]{1,64}$/u;
+export const newPageIdSchema = z.string().regex(NEW_PAGE_ID);
+
 const color = z.string().min(1).max(64);
 const canvasSize = z.number().int().min(MIN_CANVAS_SIZE).max(MAX_CANVAS_SIZE);
 const length = z.number().positive().max(100_000);

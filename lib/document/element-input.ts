@@ -10,7 +10,7 @@ import {
   backgroundSchema,
   elementSchema,
   keepUnknownFields,
-  pageIdSchema,
+  newPageIdSchema,
 } from "@/lib/document/schema";
 
 // What a client may write as a design's elements, wherever it writes them
@@ -63,7 +63,8 @@ const copyPage = z.object({
   elements: z
     .array(z.object({ data: elementData, position: positionKey }))
     .max(MAX_ELEMENTS),
-  id: pageIdSchema,
+  // The copy is a new design, so its pages are new pages
+  id: newPageIdSchema,
   position: positionKey,
 });
 
