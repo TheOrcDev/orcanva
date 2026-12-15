@@ -59,13 +59,20 @@ const rowData = (random: Random, id: string, kind: RowKind): unknown => {
 
 const version = (random: Random) => {
   const pool = keyPool(random);
-  const pages: VersionPage[] | null = random.chance(0.2)
-    ? null
-    : Array.from({ length: random.int(1, 5) }, (_, index) => ({
-        background: { color: "#123456", type: "solid" },
-        id: `page-${index}`,
-        position: random.pick(pool),
-      }));
+  // null: a version from before pages; []: one saved with an empty page
+  // list, which falls back to the one page as well
+  const shape = random.int(0, 9);
+  const pages: VersionPage[] | null =
+    shape === 0
+      ? null
+      : Array.from(
+          { length: shape === 1 ? 0 : random.int(1, 5) },
+          (_, index) => ({
+            background: { color: "#123456", type: "solid" },
+            id: `page-${index}`,
+            position: random.pick(pool),
+          })
+        );
   const pageIds = (pages ?? []).map(({ id }) => id);
   const kinds = new Map<string, RowKind>();
   const elements: VersionElement[] = Array.from(
@@ -98,16 +105,29 @@ const version = (random: Random) => {
 
 describe("versionDocument", () => {
   it("shows each readable row once, on its page or else the first, and lists the rest", () => {
-    const seen = { firstPage: 0, ownPage: 0, skipped: 0 };
+    const seen = {
+      emptyPages: 0,
+      firstPage: 0,
+      noPages: 0,
+      ownPage: 0,
+      skipped: 0,
+    };
     forEachSeed(RUNS, (random) => {
       const { content, kinds } = version(random);
       const built = versionDocument(content);
 
-      // Pages: the version's, in byte order, or one page for an old version
-      const pages = content.pages ? content.pages.toSorted(byteOrder) : null;
+      // Pages: the version's, in byte order, or one page when it lists none
+      const pages = content.pages ?? [];
       expect(built.pages.map(({ id }) => id)).toEqual(
-        pages ? pages.map(({ id }) => id) : [null]
+        pages.length > 0
+          ? pages.toSorted(byteOrder).map(({ id }) => id)
+          : [null]
       );
+      if (content.pages === null) {
+        seen.noPages += 1;
+      } else if (content.pages.length === 0) {
+        seen.emptyPages += 1;
+      }
       const firstId = built.pages[0]?.id ?? null;
       const listed = new Set(built.pages.map(({ id }) => id));
 
@@ -136,6 +156,14 @@ describe("versionDocument", () => {
         }
       }
 
+      // Skipped is exactly the unreadable rows, each once
+      expect(built.skipped.toSorted()).toEqual(
+        content.elements
+          .filter(({ id }) => kinds.get(id) !== "valid")
+          .map(({ id }) => id)
+          .toSorted()
+      );
+
       // Each page draws its rows in z-order, and keys only for those rows
       for (const page of built.pages) {
         const rows = page.document.elements.map(({ id }) => ({
@@ -152,5 +180,7 @@ describe("versionDocument", () => {
     expect(seen.ownPage).toBeGreaterThan(RUNS);
     expect(seen.firstPage).toBeGreaterThan(RUNS / 2);
     expect(seen.skipped).toBeGreaterThan(RUNS / 2);
+    expect(seen.noPages).toBeGreaterThan(RUNS / 20);
+    expect(seen.emptyPages).toBeGreaterThan(RUNS / 20);
   });
 });

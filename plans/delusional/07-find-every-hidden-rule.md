@@ -1,6 +1,6 @@
 # 07. find every hidden rule in this project. prove each one, or show me where it breaks
 
-Status: in progress (slice 1: z-order keys, PR #15; slice 2: pages and page ids)
+Status: done (PR #15: z-order keys; PR #16: pages and page ids). Rule 8 stays open pending the owner (Q20); the unknowns need a live Postgres
 
 Fit: good (high-invariant editor/collab/schema codebase with 0 oracle/property tests on `main`, and prior work in a sibling worktree already proved one oracle found 4 real bugs in tested table code)
 
@@ -139,7 +139,7 @@ Checks: `lib/editor/page-actions.oracle.test.ts`, `lib/versions/content.oracle.t
 | # | Rule | State | Check or smallest counterexample |
 | --: | --- | --- | --- |
 | 14 | Adding a page puts it right after the page asked, with a valid key, and rewrites no other page's key (when keys are distinct) | Proven | 300 seeds |
-| 15 | Moving a page leaves the pages in the order asked and rewrites exactly one key; the action is null only when there's nothing to move | Proven | 300 seeds, more than half of them real moves. A rule I assumed and the code doesn't keep: the key rewritten isn't always the moved page's. One step forward, the page it passes gets the new key (28 of the 168 moves on 2 to 8 pages). It's still one key, the fewest possible, so this isn't a bug |
+| 15 | Moving a page leaves the pages in the order asked and rewrites exactly one key (when keys are distinct); the action is null only when there's nothing to move | Proven | 300 seeds, more than half of them real moves. A rule I assumed and the code doesn't keep: the key rewritten isn't always the moved page's. One step forward, the page it passes gets the new key (28 of the 168 moves on 2 to 8 pages). It's still one key, the fewest possible, so this isn't a bug |
 | 16 | Deleting a page never deletes the last one, removes exactly that page, and writes out every element on it with its page and key, so undo brings all of them back | Proven | 300 seeds |
 | 17 | Duplicating a page puts the copy right after it, with every element, a fresh id each, the same keys and data, and the same grouping in new groups the source doesn't use | Proven | 300 seeds; groups checked as "which pairs share a group" |
 | 18 | The page shown after a delete is the next page, else the one before, and there is none only for a single page | Proven | 300 seeds, every page |
@@ -150,14 +150,31 @@ Checks: `lib/editor/page-actions.oracle.test.ts`, `lib/versions/content.oracle.t
 
 Page id fix, and who it could affect: only a request that makes a page is checked. Updates, deletes, element writes, presence and comments still take any id, so a design that already has such a page keeps loading and saving. Making that page again under its old id (undo of a delete) or copying that design with Magic Resize would now be refused, and only a hand-made request could have given a page such an id.
 
+After Neon's review of PR #16, the version suite also generates versions with an empty page list (`pages: []`, which falls back to one page like a version from before pages), and checks that `skipped` is exactly the unreadable rows, each once. Two seeded breaks passed the first version of the test and fail the new one: an empty page list giving no page at all, and `skipped` listing each unreadable row twice.
+
 Seeded breaks for slice 2, each caught by the new checks: a new page placed before the one asked; a move one slot off; deleting the last page; a delete that loses the first element for undo; copies keeping the source's groups; copies losing their keys; `neighbourOf` preferring the page before; version rows on unlisted pages dropped; version rows or pages left unsorted; new page ids allowed any characters again (4 tests fail).
 
 Not yet covered: undo/redo history (`lib/editor/history.ts`), schema vs store vs MCP/WebMCP, crop and magic resize, the access matrix, export and metadata removal. `lib/table/` stays out of this effort.
 
 ## Result (fill in after the run)
 
-- After value:
-- Real gain vs target:
-- Why the gap:
-- Review findings closed:
+```
+Prompt: find every hidden rule in this project. prove each one, or show me where it breaks
+Baseline: 0 rules stated with a check; 0 property/oracle suites (main e6efeba: 117 test files, 1,083 tests)
+After: 22 rules stated: 16 proven, 4 broken (3 fixed, 1 open), 2 unknown; 4 property suites (main after PR #16: 122 test files)
+Target: every hidden rule. Real gain: 22 rules in 2 areas (z-order keys, pages), not every rule; 4 real breaks found, 3 fixed
+Why the gap: two slices covered z-order keys and pages; undo history, sync, schema vs MCP, crop, magic resize, access and export are not covered yet
+Reviewed by: Gemini 4 Neon, findings closed: 8 (PR #15: 1 major, 4 minor, 1 cosmetic; PR #16: 2 minor)
+Tests added: lib/collab/positions.oracle.test.ts, lib/db/position-order.test.ts, lib/editor/page-actions.oracle.test.ts, lib/versions/content.oracle.test.ts, lib/testing/random.test.ts, plus cases in changes-payload and element-input tests; fail on old code: yes
+```
+
+- After value: **22** rules stated as falsifiable sentences, each with a check that ran (from 0). **16** proven: each test fails on a seeded break of its rule. **4** broken: rule 7 (`positionKey` stored keys like `"b0"` that crash the next reorder, fixed), rule 13 (`isOrderKey` passed `"a~"`, fixed), rule 10 (JS and Postgres sort `"\u{10000}"` and `"\uE000"` differently, fixed for new pages), and rule 8 (keys pass the 200-character limit after 1,189 swaps of two layers, open). **2** unknown, both needing a live Postgres: rule 12 (the database's sorts under concurrent writes) and rule 22 (no stored page id outside the new-page alphabet). Property/oracle suites: **0 → 4**. Test files on `main`: 117 → 122.
+- Real gain vs target: the target was every hidden rule (the plan estimated 40–60 rules across 6 areas, 5–6 suites and 5–15 bugs). Real: 22 rules in 2 areas, not every rule; 4 suites; 4 real breaks, 3 fixed. That is below the plan's own bug estimate (4, not 5–15).
+- Why the gap: each slice went deep on one area, with seeded breaks for every proven rule, so the rules in it are known to be really checked. The other areas (undo/redo history, sync state and outbox, schema vs store vs MCP/WebMCP, crop and magic resize, the access matrix, export and metadata removal) weren't reached. Rules that need the live database stay unknown because there are no credentials on this machine.
+- Review findings closed: PR #15, round 1: Neon NOT PASS, 1 major (the generator's unmixed seed made rule 5 run no assertions and rule 7 see only 2-character keys) and 4 minor, all fixed, with seeded breaks that the old tests missed. Round 2: PASS with 1 cosmetic note (PR body numbers), fixed. PR #16: PASS with 2 minor (the rule 15 qualifier; empty page lists and an exact skipped set in the version suite), fixed in this PR with seeded breaks that the old test missed.
+- Tests added: `lib/collab/positions.oracle.test.ts`, `lib/db/position-order.test.ts`, `lib/editor/page-actions.oracle.test.ts`, `lib/versions/content.oracle.test.ts`, `lib/testing/random.test.ts`, and new cases in `lib/document/changes-payload.test.ts` and `lib/document/element-input.test.ts`.
 - Follow-ups:
+  - Rule 8 waits on the owner (Q20): raise the 200-character limit, or rebalance keys when one gets long. It stays an `it.fails` test until then.
+  - Rules 12 and 22 need a live Postgres. Rule 22's check is one query (see the slice 2 ledger).
+  - The areas not yet covered could each be a later slice, in this order of risk: undo/redo history, sync state and outbox, schema vs MCP/WebMCP, crop and magic resize, the access matrix, export and metadata removal.
+  - `fast-check` or `@tanstack/oracles` would give shrinking for free; adding either needs the owner's OK. `lib/table/` waits on the sibling worktree.
