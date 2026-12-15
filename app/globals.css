@@ -1,4 +1,8 @@
 @import "tailwindcss";
+/* Tailwind scans every file in the repo, markdown included: a class name
+   quoted in a plan or doc would otherwise ship in the stylesheet */
+@source not "../plans";
+@source not "../docs";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 

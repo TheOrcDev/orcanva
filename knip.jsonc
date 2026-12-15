@@ -3,6 +3,8 @@
   "$schema": "https://unpkg.com/knip@5.88.1/schema.json",
   "entry": [
     "drizzle.config.ts",
+    // drizzle-kit reads every table and enum here to generate migrations
+    "lib/db/schema.ts",
     // The Dockerfile bundles it with esbuild for the migration step
     "scripts/migrate.ts",
     // Measurement tools the plans run by hand with node --import tsx
@@ -11,7 +13,7 @@
     "scripts/sweep-*.ts",
   ],
   // Knip's drizzle plugin runs drizzle.config.ts, which throws without
-  // DATABASE_URL, so the file is read as a plain entry instead
+  // DATABASE_URL, so it and the schema it names are plain entries instead
   "drizzle": false,
   // Agent skills are vendored from upstream and managed by skills-lock.json
   "ignore": ["**/.agents/skills/**", "**/.claude/skills/**"],

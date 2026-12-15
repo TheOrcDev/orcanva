@@ -87,7 +87,7 @@ The codebase has grown since `4861ae4` (plans 03 to 01 added tests, gates and sc
 - **Unused files (16):** `components/ui/kbd.tsx`; 7 scripts (`scripts/migrate.ts` and 6 bench, soak and sweep scripts); 8 files of the vendored shadcn skill (4 each in `.agents/skills/` and `.claude/skills/`).
 - **Unused dependencies:** `@dnd-kit/utilities`; dev `@shadcn/lint` and `@tabler/icons`.
 - **Unlisted:** `postcss` (from `postcss.config.mjs`).
-- **Unused exports:** 167, and 116 exported types (batch 2, next slice).
+- **Unused exports:** 167, and 116 exported types (batch 2, next slice). These are the counts with `lib/db/schema.ts` as an entry, as drizzle-kit uses it. With knip's drizzle plugin off and no such entry they are 174 and 122: 7 live tables and enums (`designPresence`, `designVersionKind`, `designComments`, `commentMentions`, `assetStatus`, `assetOrigin`, `brandKitItemKind`) and 6 `*Row` types are reported only because nothing imports them but drizzle-kit (found in Neon's review of PR #28).
 
 ### Slice 1: unused files and packages
 
@@ -104,32 +104,43 @@ Each item knip listed, checked by hand:
 | `@tabler/icons` | Used | `scripts/build-graphics.ts` reads its SVGs from `node_modules/@tabler/icons`. Ignored by knip. |
 | `postcss` | Not needed | `postcss.config.mjs` names only `@tailwindcss/postcss`; Next.js resolves its own `postcss` 8.5.23 to run it. Ignored by knip. |
 
-Knip's drizzle plugin runs `drizzle.config.ts`, which throws without `DATABASE_URL`, so the plugin is off and the file is a plain entry: `drizzle-kit` stays used through the `db:*` scripts.
+Knip's drizzle plugin runs `drizzle.config.ts`, which throws without `DATABASE_URL`. So the plugin is off, and the config and the schema it names (`lib/db/schema.ts`) are plain entries. `drizzle-kit` stays used through the `db:*` scripts.
 
-**Same output, checked.** `pnpm build` on `f266245` and on this branch, then every file in `.next/server/app` compared:
+**Tailwind was reading the plans.** Tailwind v4 scans every file git doesn't ignore, markdown included. This ledger first quoted the 6 classes `kbd.tsx` used, and that alone brought 3 of them back into the shipped stylesheet (found in Neon's review of PR #28). `app/globals.css` now leaves `plans/` and `docs/` out (`@source not`). `tailwind-sources.test.ts` asks Tailwind's own compiler and scanner, the ones `next build` runs, which files they read. On this branch none is in `plans/` or `docs/`; with the old `globals.css` the test fails and lists 19.
 
-- 594 files on each side, the same names.
-- 450 byte-identical. Of the other 144, 122 differ only in the build ID, which Next.js draws at random each build, and in the name of one CSS file.
-- The last 22 are `page.js.nft.json` traces. Their file lists are identical; each holds the hash of a `page_client-reference-manifest.js` that differs only in that CSS file name.
-- All 100 JavaScript chunks in `.next/static` (everything but the CSS and the build-ID manifests) have the same names and SHA-256 with and without `kbd.tsx`.
-- The CSS file shrinks by 1,012 bytes: Tailwind no longer sees `kbd.tsx`, so 6 classes only it used are gone (`h-5.5`, `min-w-5.5`, `in-data-[slot=input-group]:bg-input`, and 3 `in-data-[slot=tooltip-content]` colours). No class is added. Building with `kbd.tsx` put back gives `main`'s CSS file name again (`0b0k4bwr7l6kx.css`), so that difference is all from the deletion.
+**Same output, checked.** `pnpm build` on `main` (`11a6b0c`) and on this branch, then every output compared:
 
-So the pages are identical once the random build ID and the CSS name are set aside, not byte for byte: the plan's byte-identical guardrail can't hold for any deletion that drops a Tailwind class, because the stylesheet's name is a hash of its content.
+- `.next/server/app`: 594 files on each side, with the same names. 450 are byte-identical.
+- 122 differ only in the build ID, which Next.js draws at random each build, and in the name of one CSS file.
+- The last 22 are `page.js.nft.json` traces. Their file lists are identical, and each holds the hash of a `page_client-reference-manifest.js` that differs only in that CSS file name.
+- `.next/static`: all 56 JavaScript chunks and the 44 other assets (fonts, images, WebAssembly, a source map) have the same names and SHA-256. The 3 build-ID manifests are identical apart from their folder name, and 2 of the 3 CSS files are identical.
+- The main CSS file shrinks by 1,438 bytes and 7 classes. No class is added.
+  - 1,012 bytes are the 6 classes only `kbd.tsx` used: a height and a min-width of 5.5, its input-group background, and 3 tooltip-content colours. Building with `kbd.tsx` put back gave `main`'s CSS file name again (`0b0k4bwr7l6kx.css`), so those 6 came from the deletion alone.
+  - 426 bytes are `drop-shadow`, which only `docs/decisions/0001/brief.md` mentioned. The only `drop-shadow` in code is the SVG filter function that `lib/export/server-png.ts` writes, which isn't a class.
+
+So the pages are identical once the random build ID and the CSS name are set aside, but not byte for byte. The plan's byte-identical guardrail can't hold for any deletion that drops a Tailwind class, because the stylesheet's name is a hash of its content.
 
 **Counts after** (same walk):
 
-|                      | `f266245` | this branch |                     change |
-| -------------------- | --------: | ----------: | -------------------------: |
-| Hand-written files   |       689 |         688 |                         −1 |
-| Lines                |    93,561 |      93,535 |                        −26 |
-| Runtime dependencies |        34 |          33 |                         −1 |
-| devDependencies      |        20 |          21 | +1 (`knip`, for the check) |
+|  | `main` | this branch | change |
+| --- | --: | --: | --: |
+| Hand-written files | 689 | 689 | 0 (−1 `kbd.tsx`, +1 test) |
+| Lines | 93,561 | 93,617 | +56 |
+| Of which non-test | 75,344 | 75,322 | −22 (−26 `kbd.tsx`, +4 in `globals.css`) |
+| Of which tests | 18,217 | 18,295 | +78 (`tailwind-sources.test.ts`) |
+| Runtime dependencies | 34 | 33 | −1 |
+| devDependencies | 20 | 21 | +1 (`knip`, for the check) |
 
-**Test that fails on the old code.** `pnpm knip` (a new step in CI's "Lint, typecheck, test" job, set up in `knip.jsonc`) reports unused files, dependencies, unlisted packages, binaries and unresolved imports. With `kbd.tsx` and `@dnd-kit/utilities` put back it lists both and exits 1; on this branch it exits 0. `knip` is pinned to 5.88.1 as a devDependency, so CI runs it from the lockfile rather than downloading it.
+**Tests that fail on the old code.** `tailwind-sources.test.ts` (above), and `pnpm knip` (a new step in CI's "Lint, typecheck, test" job, set up in `knip.jsonc`) reports unused files, dependencies, unlisted packages, binaries and unresolved imports. With `kbd.tsx` and `@dnd-kit/utilities` put back it lists both and exits 1; on this branch it exits 0. `knip` is pinned to 5.88.1 as a devDependency, so CI runs it from the lockfile rather than downloading it.
 
-`pnpm lint`, `pnpm typecheck`, `pnpm test:coverage` (133 files, 1,214 passed and 1 expected fail), `pnpm coverage:check`, `pnpm build` (every stage, 46/46 pages) and `pnpm build:check` pass.
+`pnpm lint`, `pnpm typecheck`, `pnpm test:coverage` (134 files, 1,215 passed and 1 expected fail), `pnpm coverage:check`, `pnpm build` (every stage, 46/46 pages) and `pnpm build:check` pass.
 
-**Not in this slice.** Exports (batch 2) and duplicated code (batch 3). The README row is updated when the plan closes, so this PR doesn't touch the line next to plan 01's row in PR #27.
+**Not in this slice.** Exports (batch 2) and duplicated code (batch 3). The README row is updated when the plan closes.
+
+After Neon's review of PR #28 (PASS, 2 minor), both were fixed in the same PR:
+
+- **F1:** `lib/db/schema.ts` is a knip entry, so batch 2 starts from 167 unused exports and 116 types, not 174 and 122.
+- **F2:** Tailwind no longer scans `plans/` or `docs/`, with a test that fails on the old `globals.css`. The CSS numbers above are measured again against `main`: 1,438 bytes and 7 classes, of which 1,012 bytes and 6 classes are `kbd.tsx`'s. The first version said 1,012 bytes, but the ledger it shipped with brought 3 of those classes back (818 bytes really dropped, per Neon), and it called the 100 unchanged static files "JavaScript chunks" when 56 are.
 
 ## Result (fill in after the run)
 
