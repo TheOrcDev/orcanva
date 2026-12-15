@@ -27,7 +27,9 @@
     "review:check": "node scripts/check-review-meta.ts",
     "review:audit": "node scripts/check-review-meta.ts --audit",
     "build:check": "node scripts/check-build.ts",
+    "coverage:check": "node scripts/check-coverage.ts",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:watch": "vitest"
   },
   "dependencies": {
@@ -74,6 +76,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/ws": "^8.18.2",
+    "@vitest/coverage-v8": "5.0.5",
     "dotenv": "^18.0.9",
     "drizzle-kit": "^0.31.11",
     "husky": "^9.1.7",

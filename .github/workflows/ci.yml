@@ -1,7 +1,8 @@
-# Lint, typecheck and tests on every pull request and on main, and numeric
-# gates on the production build (scripts/build-gates.json).
-# The same commands run locally: pnpm lint, pnpm typecheck, pnpm test,
-# pnpm build && pnpm build:check.
+# Lint, typecheck and tests on every pull request and on main, coverage
+# floors (scripts/coverage-floors.json), and numeric gates on the
+# production build (scripts/build-gates.json).
+# The same commands run locally: pnpm lint, pnpm typecheck,
+# pnpm test:coverage && pnpm coverage:check, pnpm build && pnpm build:check.
 name: CI
 
 on:
@@ -36,7 +37,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
+      # The tests, with coverage; then lib/ and each of its directories
+      # against their floors (scripts/coverage-floors.json)
+      - run: pnpm test:coverage
+      - run: pnpm coverage:check
 
   build-gates:
     name: Build gates
