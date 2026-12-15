@@ -29,7 +29,7 @@ import { eyeDropperSupported, pickScreenColor } from "@/lib/editor/eye-dropper";
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/iu;
 const FALLBACK_SOLID = "#ff3b30";
 
-export const DEFAULT_SWATCHES = [
+const DEFAULT_SWATCHES = [
   "#ffffff",
   "#111111",
   "#ff3b30",
@@ -57,7 +57,7 @@ export const DEFAULT_SWATCH_ROW: SwatchRow = {
   label: "Default",
 };
 
-export interface ColorPopoverProps {
+interface ColorPopoverProps {
   // What the colour is for, e.g. "Text color"; names the trigger and fields
   label: string;
   // null = no paint (a hole), when onNone is set

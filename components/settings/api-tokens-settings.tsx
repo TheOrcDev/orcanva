@@ -29,7 +29,7 @@ import {
 import { MAX_API_TOKEN_NAME } from "@/lib/auth/api-token";
 import { formatRelativeTime } from "@/lib/format";
 
-export interface ApiTokenListItem {
+interface ApiTokenListItem {
   id: string;
   name: string;
   prefix: string;

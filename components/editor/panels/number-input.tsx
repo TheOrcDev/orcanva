@@ -10,7 +10,7 @@ import {
   InputGroupText,
 } from "@/components/ui/input-group";
 
-export interface NumberInputProps {
+interface NumberInputProps {
   label: string;
   value: number;
   onCommit: (value: number) => void;

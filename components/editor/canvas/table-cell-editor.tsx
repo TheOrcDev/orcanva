@@ -63,7 +63,7 @@ const finishEditing = (store: EditorStoreApi, id: string) => {
   }
 };
 
-export interface TableCellEditorProps {
+interface TableCellEditorProps {
   table: TableElement;
   target: TableCellTarget;
   origin: Point;

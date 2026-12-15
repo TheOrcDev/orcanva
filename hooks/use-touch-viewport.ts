@@ -9,7 +9,7 @@ import { distance, midpoint, pagePointAt } from "@/lib/editor/viewport";
 // How far a finger may wander and still count as a tap (CSS px)
 const TAP_SLOP = 8;
 
-export interface TouchViewportHandlers {
+interface TouchViewportHandlers {
   // Where the page's top-left corner is drawn (workspace px), and its zoom
   view: () => { origin: Point; zoom: number };
   // Put a page point under a workspace point at a zoom (the caller clamps it)

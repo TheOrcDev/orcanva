@@ -19,7 +19,7 @@ const withPhoto = (
     ? element
     : undefined;
 
-export interface SelectionView {
+interface SelectionView {
   // A lone line or arrow gets endpoint handles
   line: LinearElement | undefined;
   // What the selection handles attach to

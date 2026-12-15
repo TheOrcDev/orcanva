@@ -30,7 +30,7 @@ export const TABLE_BODY_NAME = "table-body";
 
 // What the table shape draws from. It lives on the node, so a side handle
 // can resize the table live by changing only the node's size.
-export interface TableShapeInput {
+interface TableShapeInput {
   table: TableElement;
   // The cell being typed in: its text editor draws it instead
   hiddenCell: CellRef | null;
@@ -44,7 +44,7 @@ const layouts = new WeakMap<
 >();
 
 // The table as drawn at the node's (possibly live) size
-export const tableLayoutOf = (node: Konva.Node): TableLayout => {
+const tableLayoutOf = (node: Konva.Node): TableLayout => {
   const input = node.getAttr("tableInput") as TableShapeInput;
   const width = node.width();
   const height = node.height();

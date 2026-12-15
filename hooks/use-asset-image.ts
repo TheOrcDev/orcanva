@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import { getLoadedImage, loadImage } from "@/lib/editor/image-cache";
 
-export type AssetImageState =
+type AssetImageState =
   | { status: "loading"; image: undefined }
   | { status: "ready"; image: HTMLImageElement }
   | { status: "error"; image: undefined };

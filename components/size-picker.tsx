@@ -35,9 +35,9 @@ export const parseCanvasDimension = (value: string): number | null => {
   return isValid ? parsed : null;
 };
 
-export const SIZE_ERROR = `Width and height must be whole numbers from ${MIN_CANVAS_SIZE} to ${MAX_CANVAS_SIZE}.`;
+const SIZE_ERROR = `Width and height must be whole numbers from ${MIN_CANVAS_SIZE} to ${MAX_CANVAS_SIZE}.`;
 
-export interface SizePickerProps {
+interface SizePickerProps {
   idPrefix: string;
   width: string;
   height: string;
@@ -166,7 +166,7 @@ export const presetChoices: readonly SizeChoice[] = SIZE_PRESETS.map(
 );
 
 // A custom size, unless a preset has it already
-export const customChoice = (size: Size): SizeChoice => {
+const customChoice = (size: Size): SizeChoice => {
   const preset = presetChoices.find(
     (choice) => choice.width === size.width && choice.height === size.height
   );
@@ -181,7 +181,7 @@ export const customChoice = (size: Size): SizeChoice => {
   );
 };
 
-export interface SizeChecklistProps {
+interface SizeChecklistProps {
   idPrefix: string;
   // The page's own size, marked in the list
   current: Size;
