@@ -10,6 +10,7 @@ import type {
 } from "@/lib/document/schema";
 import { resizeDocument } from "@/lib/editor/document-ops";
 import { selectionUnits } from "@/lib/editor/groups";
+import { linkedSets } from "@/lib/editor/linked-sets";
 import { unionRect } from "@/lib/editor/snapping";
 import { scalePhotoEffects } from "@/lib/photo-effects/geometry";
 import { scaleTableStyle } from "@/lib/table/ops";
@@ -566,39 +567,6 @@ const movesWith = (item: Placed, host: Placed, page: Size): boolean => {
     gapBetween(item.bounds, host.bounds) <=
       MAGIC_RESIZE_RULES.gap * Math.min(page.width, page.height)
   );
-};
-
-// Joins items into sets wherever `linked` says two belong together,
-// keeping their order
-const linkedSets = <T>(
-  items: readonly T[],
-  linked: (item: T, other: T) => boolean
-): T[][] => {
-  const parents = items.map((_, index) => index);
-  const find = (index: number): number => {
-    let root = index;
-    while (parents[root] !== root) {
-      root = parents[root] ?? root;
-    }
-    return root;
-  };
-  for (const [index, item] of items.entries()) {
-    for (const [other, candidate] of items.entries()) {
-      if (
-        other !== index &&
-        find(index) !== find(other) &&
-        linked(item, candidate)
-      ) {
-        parents[find(index)] = find(other);
-      }
-    }
-  }
-  const sets = new Map<number, T[]>();
-  for (const [index, item] of items.entries()) {
-    const root = find(index);
-    sets.set(root, [...(sets.get(root) ?? []), item]);
-  }
-  return [...sets.values()];
 };
 
 // Two boxes side by side: they overlap by half the smaller one's height
