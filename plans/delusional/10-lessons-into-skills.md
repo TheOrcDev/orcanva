@@ -1,6 +1,6 @@
 # 10. turn everything we learned into skills and push it to main
 
-Status: in progress (slice 1 merged in PR #32; slice 2: the remaining skills)
+Status: done (slice 1: the checker and the first skill, PR #32; slice 2: the remaining skills, PR #33; Result, this PR)
 
 Fit: good (0 project-specific skills exist today in `.agents/skills/` while hard-won architecture and bug lessons live in a 48 KB prose `DEVELOPMENT.md` and 34 `fix(...)` commits; **push to `main` is strictly gated on explicit owner OK**)
 
@@ -172,10 +172,30 @@ Neon found the leak scan clean, checked more than 15 rules against their citatio
 
 `pnpm skills:check` on this branch reports 4 skills, 5 files, 58 rules, 41/41 relative links resolving, 1 cited commit in `origin/main`'s history and 19 files in `plans/` and `docs/` scanned for leaks.
 
-## Result (fill in after the run)
+## Result
+
+```
+Prompt: turn everything we learned into skills and push it to main
+Baseline: 0 Orcanva skills (2 vendored: shadcn, ultracite), 0 skill checks, a 48 KB prose DEVELOPMENT.md; plans/ and docs/ on main named a sibling worktree's path, the worker machine, the agent tool and the kernel release, with nothing to catch it
+After: 4 skills (5 files, 167 lines), 58 rules each citing the PR, commit or test that taught it, 8 open questions for the owner, 41/41 relative links resolving; pnpm skills:check in CI (59 tests; lib/skills 99.2% lines, 89.04% branches); plans/ and docs/ leak-scanned, 55 problems on main reworded to 0; merged in 2 PRs through review, never pushed directly
+Target: every lesson in link-checked skills, pushed to main. Real gain: the lessons from the 9 runs (PRs #10 to #30) are in 4 skills; the history before the runs, DEVELOPMENT.md and the table oracle are not
+Why the gap: a rule needs a verified failure to cite, and the runs produced those; the older history is covered only where plan 09 turned a fix into a test, DEVELOPMENT.md wasn't distilled, and the owner kept the table oracle out
+Reviewed by: Gemini 4 Neon, findings closed: 9 (PR #32: 6 minor; PR #33: 1 blocker and 2 minor, then PASS with none)
+Tests added: lib/skills/check.test.ts (46) and scripts/check-skills.test.ts (13); fail on old code: yes (the checker did not exist; the review fixes fail 15 tests on cceb1e8 and 3 on fd1fd84)
+```
 
 - After value:
-- Real gain vs target:
-- Why the gap:
+  - Skills: `orcanva-review-and-gates` (20 rules, 1 open question), `orcanva-editor-invariants` (13, 2), `orcanva-exports-and-media` (15, 3) and `orcanva-memory-and-caches` (10, 2). Each lives in `.agents/skills/` and is linked from `.claude/skills/` with a symlink git stores as one. They stay out of `skills-lock.json`.
+  - Citations: 56 of the 58 rules cite a PR, 31 link to a file in the repo (most often the test that guards the rule), and 1 cites a commit (`5e8cd88`, on `main`). Some cite more than one. 19 PRs are cited, from #10 to #30.
+  - The checker: `pnpm skills:check` runs in CI with full history. It checks frontmatter, length, relative links, a citation on every rule, that each cited commit is in `origin/main`'s history, the symlinks, and leaks in every skill file and every file in `plans/` and `docs/`. The leak patterns cover local paths, emails, UUIDs, agent session addresses, private-network IPs, ports other than 3000, kernel release strings, hostnames, phone numbers, keys and tokens, private keys, JWTs, URLs with passwords and secret assignments. A list of private machine, tool and worktree names is kept as unsalted hashes, which only hides those words from a grep.
+  - Leaks: the skills had none at any review. `plans/` and `docs/` on `main` had 55 problems on 34 lines in 12 files (19 local paths, 26 private names, 10 kernel strings), reworded in PR #32. PR #33 also removed the coordinator's own question numbers (2 skills, plan 07) and our agent setup's name (6 lines in 3 plans). Git history still holds the old text; rewriting it is the owner's call.
+- Real gain vs target: the target was everything we learned. Real: the lessons the 9 runs verified, in 4 skills with 58 cited rules, from 0. "Push it to main" happened through 2 reviewed, squash-merged PRs, as the owner approved, never a direct push.
+- Why the gap: a rule needs a failure it can cite. The runs left those: PRs, reviews, tests that fail on the old code. The 35 fixes from before the runs are in the skills only where plan 09 proved one with a test (`5e8cd88`, and PRs #12 to #14). `DEVELOPMENT.md` (48 KB) is not distilled, and the plan's "collab and versions" skill wasn't written: the runs covered versions only as part of plan 07's rules, which are in the editor skill. The table oracle stays out, as the owner decided.
 - Review findings closed:
+  - PR #32 PASS with 6 minor: emails that were pinned versions; the hash list's limits documented; ports on `0.0.0.0` and `[::1]`; fenced hashes and web links as citations; Windows link targets; an open question that wasn't a question. Plus the coordinator's report of private details on `main`, fixed in the same PR.
+  - PR #33 NOT PASS with 1 blocker and 2 minor: a cited commit only a PR branch had, which passed locally because this worktree shares its `.git` store (the check now asks whether the commit is in main's history); internal question numbers; a raw U+E000 character. The re-review passed with none.
+- Bugs the checker's own tests caught while it was written: 3. `.env.local` read as a hostname, a paragraph after the rules counted as the last rule's citation, and a spec clause number (7.3.8.1) read as an IP address.
 - Follow-ups:
+  - The 8 open questions are the owner's: whether `main` requires the Review block check; plan 07's key length; rules 12 and 22 against a live Postgres; PNG orientation; decision 0001; the YouTube and text layouts with no reference; the live browser heap; the idle AI model.
+  - Distill `DEVELOPMENT.md`, and the fixes plan 09 skipped, once each has a failure to cite.
+  - A cited-commit error points at line 1 of its file, not the citation's line.
