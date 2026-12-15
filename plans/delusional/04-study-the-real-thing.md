@@ -95,7 +95,7 @@ What was studied, and the rules taken from it (each one cited in a code comment 
 
 - 6 PDFs, titled `Résumé — 日本語 🎨`, from JPEGs made by libjpeg (through sharp), 301×157: baseline, a 4,000-character EXIF segment, greyscale (1 component), progressive, a JPEG with a standalone TEM marker, and a 5-page file with all of these plus CMYK on 16 px and 4,096 px pages. Read by `qpdf --check` (no warnings allowed), `pdfinfo` (title, page count, every page size), `pdfimages -list` (size, components, encoding of each image), and `pdftoppm`, whose rendered centre pixel must match sharp's decode of the same JPEG within 2 steps.
 - 1 ZIP of 123 entries named as the editor names them (`design-1080x1080-NN.jpg`), plus an empty file, a UTF-8 name, and dates at both MS-DOS limits (1980-01-01 00:00:00, 2107-12-31 23:59:58) and on an odd second. Read by Info-ZIP `unzip -t`, Python's `zipfile` (`testzip()`, names, sizes, dates, flag bits) and libarchive's `bsdtar -t`.
-- Run on Arch (qpdf 12.4.2, poppler 26.11.0, libarchive 3.8.11, Python 3.14) and on Ubuntu 24.04, CI's OS (qpdf 11.9.0, poppler 24.02.0, libarchive 3.7.2): all 7 files pass on both.
+- Run on three toolsets, and all 7 files pass on each: Arch (qpdf 12.4.2, poppler 26.11.0, libarchive 3.8.11, Python 3.14); CI's `ubuntu-latest`, which is Ubuntu 26.04 (qpdf 12.3.2, poppler 26.01.0, libarchive 3.8.5); and an Ubuntu 24.04 container, for older readers (qpdf 11.9.0, poppler 24.02.0, libarchive 3.7.2).
 
 **What it found on `main`.** Two divergences, both fixed, each with a test that fails on `271f28f`:
 
@@ -109,7 +109,7 @@ Also seen, not changed:
 - The MS-DOS date clamp keeps month and day (1975-06-01 is stored as 1980-06-01). No real file date falls before 1980.
 - A bare Ubuntu container has no locale, and bsdtar 3.7.2 then skips the UTF-8 name and exits 1. The readers run with `LC_ALL=C.UTF-8`.
 
-**Seeded faults.** Each was made in `lib/export/pdf.ts` or `zip.ts`, run through the gate, then reverted. The same 11, with the same result, on Arch and on Ubuntu 24.04:
+**Seeded faults.** Each was made in `lib/export/pdf.ts` or `zip.ts`, run through the gate, then reverted. The same 11, with the same result, on Arch and in the Ubuntu 24.04 container (not run on CI's runner):
 
 | Fault | Caught by | Output |
 | --- | --- | --- |
