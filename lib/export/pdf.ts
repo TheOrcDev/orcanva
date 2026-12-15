@@ -32,13 +32,20 @@ export interface JpegInfo {
 const START_OF_IMAGE = 0xd8;
 const MARKER = 0xff;
 // Markers that stand alone, with no length after them (ITU-T T.81, B.1.1.3
-// and Table B.1): TEM (01) and RST0–RST7 (D0–D7). Any other marker before
-// the frame header is followed by a 2-byte length that counts itself.
+// and Table B.1): TEM (01), RST0–RST7 (D0–D7) and a repeated SOI (D8). Any
+// other marker before the frame header is followed by a 2-byte length that
+// counts itself.
 const TEMPORARY = 0x01;
 const FIRST_RESTART = 0xd0;
 const LAST_RESTART = 0xd7;
 const standsAlone = (marker: number) =>
-  marker === TEMPORARY || (marker >= FIRST_RESTART && marker <= LAST_RESTART);
+  marker === TEMPORARY ||
+  marker === START_OF_IMAGE ||
+  (marker >= FIRST_RESTART && marker <= LAST_RESTART);
+// The frame header comes before the first scan (SOS) and the end of the
+// image (EOI) (T.81, B.2.1, Figure B.2); past either, there is none to find
+const END_OF_IMAGE = 0xd9;
+const START_OF_SCAN = 0xda;
 // Start-of-frame markers carry the size: C0–CF but C4 (Huffman tables), C8
 // (reserved) and CC (arithmetic coding conditioning)
 const isStartOfFrame = (marker: number) =>
@@ -64,6 +71,9 @@ export const jpegInfo = (jpeg: Uint8Array): JpegInfo => {
     if (marker === MARKER) {
       at += 1;
       continue;
+    }
+    if (marker === END_OF_IMAGE || marker === START_OF_SCAN) {
+      break;
     }
     if (standsAlone(marker)) {
       at += 2;

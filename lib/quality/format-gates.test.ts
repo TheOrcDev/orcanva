@@ -259,6 +259,23 @@ describe("zipProblems", () => {
     );
   });
 
+  // A clean-looking report doesn't outvote the exit code: Python can print
+  // its JSON and still fail after it
+  it("fails when Python exits non-zero, whatever it printed", () => {
+    expect(
+      zipProblems(ZIP, {
+        ...zipTools(pythonReport()),
+        python: {
+          code: 1,
+          command: "python3",
+          output: `${pythonReport()}\nTraceback (most recent call last):\nOSError: [Errno 5] Input/output error\n`,
+        },
+      })
+    ).toEqual([
+      "python zipfile exited 1: OSError: [Errno 5] Input/output error",
+    ]);
+  });
+
   it("fails when a reader isn't installed", () => {
     expect(
       zipProblems(ZIP, {

@@ -93,7 +93,7 @@ What was studied, and the rules taken from it (each one cited in a code comment 
 
 **The gate.** `pnpm formats:check` (`scripts/check-formats.ts`, judging in `lib/quality/format-gates.ts`) writes real files with Orcanva's own writers and reads them back with tools that share no code with them, and a new CI job, **Format conformance**, runs it on every pull request and on `main`. A missing tool fails the check; it never skips.
 
-- 6 PDFs, titled `Résumé — 日本語 🎨`, from JPEGs made by libjpeg (through sharp), 301×157: baseline, a 4,000-character EXIF segment, greyscale (1 component), progressive, a JPEG with a standalone TEM marker, and a 5-page file with all of these plus CMYK on 16 px and 4,096 px pages. Read by `qpdf --check` (no warnings allowed), `pdfinfo` (title, page count, every page size), `pdfimages -list` (size, components, encoding of each image), and `pdftoppm`, whose rendered centre pixel must match sharp's decode of the same JPEG within 2 steps.
+- 6 PDFs from JPEGs made by libjpeg (through sharp), 301×157. Five have one page each and the title `Résumé — 日本語 🎨`: baseline, a 4,000-character EXIF segment, greyscale (1 component), progressive, and a JPEG with a standalone TEM marker. The sixth, `multi.pdf`, has no title and 6 pages: those 5 JPEGs plus a CMYK one, on pages of 4,096×16 and 16×4,096 px, alternating. Read by `qpdf --check` (no warnings allowed), `pdfinfo` (title, page count, every page size), `pdfimages -list` (size, components, encoding of each image), and `pdftoppm`, whose rendered centre pixel must match sharp's decode of the same JPEG within 2 steps.
 - 1 ZIP of 123 entries named as the editor names them (`design-1080x1080-NN.jpg`), plus an empty file, a UTF-8 name, and dates at both MS-DOS limits (1980-01-01 00:00:00, 2107-12-31 23:59:58) and on an odd second. Read by Info-ZIP `unzip -t`, Python's `zipfile` (`testzip()`, names, sizes, dates, flag bits) and libarchive's `bsdtar -t`.
 - Run on three toolsets, and all 7 files pass on each: Arch (qpdf 12.4.2, poppler 26.11.0, libarchive 3.8.11, Python 3.14); CI's `ubuntu-latest`, which is Ubuntu 26.04 (qpdf 12.3.2, poppler 26.01.0, libarchive 3.8.5); and an Ubuntu 24.04 container, for older readers (qpdf 11.9.0, poppler 24.02.0, libarchive 3.7.2).
 
@@ -127,9 +127,17 @@ Also seen, not changed:
 
 10 of 11 caught by the gate; the 11th by a unit test.
 
+After Neon's review of PR #20 (PASS, 3 minor findings, and a real-JPEG matrix in which the marker fix broke no valid file), each finding was fixed; the tests named fail on `6bb3c09`:
+
+| Finding | Fix | Test (fails on `6bb3c09`) |
+| --- | --- | --- |
+| F1: `jpegInfo` read a length after EOI (FFD9) and SOS (FFDA), so `FF D8 FF D9 00 02 FF C0 ...` and `FF D8 FF DA 00 04 00 00 FF C0 ...` returned a frame; a repeated SOI (FFD8) was read as a length too | Stops at EOI or SOS (the frame header comes before both, T.81 B.2.1, Figure B.2) and throws `JPEG without a frame header`; steps over a repeated SOI (Table B.1) | `stops at the end of the image or its first scan`; `steps over a repeated start of image` |
+| F2: `zipProblems` judged Python's JSON without its exit code, so a report printed before a failure passed | A non-zero exit is reported first, with the output's last line (a traceback's error) | `fails when Python exits non-zero, whatever it printed` |
+| F3: the ledger said `multi.pdf` has 5 pages | It has 6 (5 JPEGs plus CMYK), and no title; the wording above is corrected | none (wording) |
+
 **Not in this slice.** `lib/metadata-removal/` against C2PA, EXIF, PNG and WebP (step 3), the YouTube layouts (step 4: needs a signed-in browser session; not measurable here), and text layout. The plan asked for every conformance check inside `vitest run`; the file-level checks need qpdf, poppler and the ZIP readers installed, so they run as their own CI job, and the rules that need no reader (stream lengths, binary comment, page limits, standalone markers, safe names) are unit tests in `vitest run`.
 
-Measured after (this branch): **2 / 5** modules checked by independent readers (`pdf.ts`, `zip.ts`), from 0; 2 spec divergences found and fixed; 11 seeded faults, 10 caught by the gate and 1 by a unit test; 125 test files (1,166 tests), all passing; `lib/` lines covered 67.92% (from 67.52%).
+Measured after (this branch): **2 / 5** modules checked by independent readers (`pdf.ts`, `zip.ts`), from 0; 2 spec divergences found and fixed; 11 seeded faults, 10 caught by the gate and 1 by a unit test; 125 test files (1,169 tests), all passing; `lib/` lines covered 67.92% (from 67.52%).
 
 ## Result (fill in after the run)
 

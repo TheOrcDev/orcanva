@@ -76,6 +76,29 @@ describe("jpegInfo", () => {
     });
   });
 
+  // T.81, B.2.1: the frame header comes before the first scan (SOS, FFDA),
+  // and EOI (FFD9) ends the image; neither has a length to skip, so a frame
+  // header after either is not this image's
+  it("stops at the end of the image or its first scan", () => {
+    const frame = [...fakeJpeg(640, 480, 1).subarray(2)];
+    const endOfImage = new Uint8Array([0xff, 0xd8, 0xff, 0xd9, 0, 2, ...frame]);
+    const scan = new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 4, 0, 0, ...frame]);
+    expect(() => jpegInfo(endOfImage)).toThrow("JPEG without a frame header");
+    expect(() => jpegInfo(scan)).toThrow("JPEG without a frame header");
+  });
+
+  // SOI (FFD8) stands alone too (Table B.1); a repeated one is skipped, not
+  // read as a length
+  it("steps over a repeated start of image", () => {
+    const jpeg = fakeJpeg(640, 480, 1);
+    const repeated = new Uint8Array([0xff, 0xd8, ...jpeg]);
+    expect(jpegInfo(repeated)).toEqual({
+      components: 3,
+      height: 480,
+      width: 640,
+    });
+  });
+
   it("refuses what isn't a JPEG", () => {
     expect(() => jpegInfo(new Uint8Array([0x89, 0x50]))).toThrow("Not a JPEG");
   });

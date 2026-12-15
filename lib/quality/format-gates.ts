@@ -261,6 +261,15 @@ export const zipProblems = (
       `bsdtar: ${listed.length} entries (exit ${bsdtar.code}), not ${expected.length}`
     );
   }
+  // Judged on its exit code first: a report printed before a failure is not
+  // a clean read. A traceback's last line names the error.
+  if (python.code !== 0) {
+    const last = python.output.trim().split("\n").at(-1);
+    return [
+      ...problems,
+      `python zipfile exited ${python.code}${last ? `: ${last}` : ""}`,
+    ];
+  }
   let report: PythonZipReport;
   try {
     report = JSON.parse(python.output) as PythonZipReport;
