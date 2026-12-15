@@ -7,7 +7,7 @@ import {
 import { findPreset } from "@/lib/image-filters/presets";
 import type { FilterTone } from "@/lib/image-filters/presets";
 
-export interface ResolvedFilter {
+interface ResolvedFilter {
   adjust: ImageAdjustments;
   tone: FilterTone | null;
 }

@@ -7,7 +7,7 @@ export type LayerItem =
   | { kind: "element"; element: DesignElement }
   | { kind: "group"; groupId: string; members: DesignElement[] };
 
-export const GROUP_KEY_PREFIX = "group:";
+const GROUP_KEY_PREFIX = "group:";
 
 // The id a row sorts by
 export const layerKey = (item: LayerItem): string =>

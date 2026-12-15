@@ -7,7 +7,7 @@ import { freshCopies } from "@/lib/templates/instantiate";
 // step). `template` is a template's document as loaded (migrated).
 
 // A template within 1% of the page's shape scales to fit it exactly
-export const SHAPE_TOLERANCE = 0.01;
+const SHAPE_TOLERANCE = 0.01;
 
 export const sameShape = (a: Size, b: Size): boolean =>
   Math.abs((a.width / a.height) * (b.height / b.width) - 1) <= SHAPE_TOLERANCE;

@@ -43,7 +43,7 @@ export const PLACEMENTS = [
   "bottom-left",
   "bottom-right",
 ] as const;
-export type Placement = (typeof PLACEMENTS)[number];
+type Placement = (typeof PLACEMENTS)[number];
 
 // Keyword placements keep this share of the page's shorter side as margin
 const PLACEMENT_MARGIN = 0.05;
@@ -124,7 +124,7 @@ export const textSpec = z.object({
     .describe("Wrap width in pixels. Omit to hug the text"),
 });
 
-export const boxSpec = z.object({
+const boxSpec = z.object({
   ...placement,
   advanced,
   cornerRadius: z.number().min(0).optional(),
@@ -140,7 +140,7 @@ export const boxSpec = z.object({
   width: z.number().positive().optional(),
 });
 
-export const lineSpec = z.object({
+const lineSpec = z.object({
   advanced,
   color: color.optional(),
   name: z.string().max(120).optional(),
@@ -153,7 +153,7 @@ export const lineSpec = z.object({
   y2: z.number(),
 });
 
-export const graphicSpec = z.object({
+const graphicSpec = z.object({
   ...placement,
   advanced,
   colors: z
@@ -176,7 +176,7 @@ export const graphicSpec = z.object({
   type: z.literal("graphic"),
 });
 
-export const imageSpec = z.object({
+const imageSpec = z.object({
   ...placement,
   advanced,
   cornerRadius: z.number().min(0).optional(),
@@ -268,10 +268,10 @@ export const elementSpec = z.discriminatedUnion("type", [
 ]);
 export type ElementSpec = z.infer<typeof elementSpec>;
 export type TextSpec = z.infer<typeof textSpec>;
-export type BoxSpec = z.infer<typeof boxSpec>;
-export type LineSpec = z.infer<typeof lineSpec>;
-export type GraphicSpec = z.infer<typeof graphicSpec>;
-export type ImageSpec = z.infer<typeof imageSpec>;
+type BoxSpec = z.infer<typeof boxSpec>;
+type LineSpec = z.infer<typeof lineSpec>;
+type GraphicSpec = z.infer<typeof graphicSpec>;
+type ImageSpec = z.infer<typeof imageSpec>;
 export type TableSpec = z.infer<typeof tableSpec>;
 
 export const backgroundSpec = z
@@ -293,7 +293,7 @@ export const backgroundSpec = z
   .refine((spec) => Boolean(spec.color) !== Boolean(spec.gradient), {
     message: "Give either color or gradient",
   });
-export type BackgroundSpec = z.infer<typeof backgroundSpec>;
+type BackgroundSpec = z.infer<typeof backgroundSpec>;
 
 export const toBackground = (spec: BackgroundSpec): Background => {
   if (spec.gradient) {
@@ -349,7 +349,7 @@ const position = (
 };
 
 // Rough rendered height of a text box: lines at its wrap width
-export const estimateTextHeight = (
+const estimateTextHeight = (
   text: Pick<
     TextElement,
     | "autoWidth"
@@ -381,7 +381,7 @@ const FIXED_FIELDS = new Set(["id", "type"]);
 // version of the schema doesn't know (like the route does). Fields the
 // agent supplied itself must be known ones, so a typo is an error rather
 // than a change that silently does nothing.
-export const finishElement = (
+const finishElement = (
   raw: Record<string, unknown>,
   supplied: Record<string, unknown> = {}
 ): DesignElement => {

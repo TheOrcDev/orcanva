@@ -29,7 +29,7 @@ export const mentionIds = (body: string): string[] => [
   ),
 ];
 
-export type BodyCheck =
+type BodyCheck =
   | { ok: true; body: string; mentions: string[] }
   | { ok: false; error: string };
 
@@ -55,7 +55,7 @@ export const checkBody = (raw: string): BodyCheck => {
   return { body, mentions, ok: true };
 };
 
-export type BodyPart =
+type BodyPart =
   | { kind: "text"; text: string }
   | { kind: "mention"; id: string; name: string };
 

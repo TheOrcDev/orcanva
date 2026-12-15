@@ -15,7 +15,7 @@ import { cellStyleOf } from "@/lib/table/layout";
 import { effectControls } from "@/lib/text/effects";
 
 // The colour picker's "In this design" row
-export const MAX_DESIGN_COLORS = 12;
+const MAX_DESIGN_COLORS = 12;
 
 // Colours as stored; null or undefined where a field is off
 type Colors = readonly (string | null | undefined)[];

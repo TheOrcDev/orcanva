@@ -6,13 +6,13 @@ import type { TemplateAsset } from "@/lib/templates/schema";
 // Template files are served from public/template-files, outside the proxy,
 // with immutable caching (next.config.ts): their names come from their
 // content, so a changed file is a new URL
-export const TEMPLATE_FILES_PATH = "/template-files";
+const TEMPLATE_FILES_PATH = "/template-files";
 export const TEMPLATE_IMAGES_PREFIX = "template-files/images/";
 
 export const templatePreviewUrl = (file: string): string =>
   `${TEMPLATE_FILES_PATH}/previews/${file}`;
 
-export const templateImageKey = (file: string): string =>
+const templateImageKey = (file: string): string =>
   `${TEMPLATE_IMAGES_PREFIX}${file}`;
 
 // Where an asset row's file is served: an upload through the storage

@@ -84,7 +84,7 @@ export const isEmptyChangeSet = (changes: ChangeSet): boolean =>
 const isEmptyWrites = (writes: Writes): boolean =>
   writes.elements.size === 0 && writes.pages.size === 0 && writes.size === null;
 
-export const sizeOf = (document: Size): Size => ({
+const sizeOf = (document: Size): Size => ({
   height: document.height,
   width: document.width,
 });

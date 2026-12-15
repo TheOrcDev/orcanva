@@ -300,7 +300,7 @@ const setUniforms = (
 };
 
 // A blurred copy at a reduced size, and that size
-export interface Blurred {
+interface Blurred {
   texture: WebGLTexture;
   size: Size;
 }

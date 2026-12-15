@@ -27,7 +27,7 @@ const canvasSize = z.number().int().min(MIN_CANVAS_SIZE).max(MAX_CANVAS_SIZE);
 const length = z.number().positive().max(100_000);
 const em = z.number().min(-10).max(10);
 
-export const solidBackgroundSchema = z.object({
+const solidBackgroundSchema = z.object({
   color,
   type: z.literal("solid"),
 });
@@ -37,7 +37,7 @@ export const gradientStopSchema = z.object({
   offset: z.number().min(0).max(1),
 });
 
-export const linearBackgroundSchema = z.object({
+const linearBackgroundSchema = z.object({
   angle: z.number().min(0).max(360),
   stops: z.array(gradientStopSchema).min(2).max(8),
   type: z.literal("linear"),
@@ -298,7 +298,7 @@ export const lineElementSchema = z.object({
   type: z.literal("line"),
 });
 
-export const arrowElementSchema = z.object({
+const arrowElementSchema = z.object({
   ...lineFields,
   type: z.literal("arrow"),
 });
@@ -465,9 +465,6 @@ export type ImageCrop = z.infer<typeof imageCropSchema>;
 export type FrameElement = z.infer<typeof frameElementSchema>;
 // Elements that show a photo
 export type PhotoElement = ImageElement | FrameElement;
-export type PhotoOutline = z.infer<typeof photoOutlineSchema>;
-export type PhotoGlow = z.infer<typeof photoGlowSchema>;
-export type PhotoShadow = z.infer<typeof photoShadowSchema>;
 export type PhotoEffects = Pick<PhotoElement, "glow" | "outline" | "shadow">;
 export type TextElement = z.infer<typeof textElementSchema>;
 export type TextAlign = z.infer<typeof textAlignSchema>;

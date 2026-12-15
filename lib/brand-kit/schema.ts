@@ -20,7 +20,7 @@ const FONT_IDS: ReadonlySet<string> = new Set(
 );
 
 // Stored lowercase, one spelling per colour
-export const brandColor = z.string().transform((color, context) => {
+const brandColor = z.string().transform((color, context) => {
   const normal = normalizeHex(color);
   if (!normal) {
     context.addIssue({ code: "custom", message: "Not a hex color" });
@@ -31,12 +31,12 @@ export const brandColor = z.string().transform((color, context) => {
 
 // A catalog font. getFont falls back to the default for anything else, so
 // it can't tell.
-export const brandFont = z
+const brandFont = z
   .string()
   .refine((id) => FONT_IDS.has(id), { message: "Not a catalog font" });
 
 // The upload a logo shows
-export const brandLogo = z.uuid();
+const brandLogo = z.uuid();
 
 export const brandKitItem = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("color"), value: brandColor }),

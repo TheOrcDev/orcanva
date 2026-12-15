@@ -4,7 +4,7 @@ import type { PreviewTheme } from "@/lib/youtube-preview/details";
 // variables on its frame (`--yt-bg`, …) and draws with `bg-(--yt-bg)`.
 // They're generic on purpose: the mock borrows a video site's proportions,
 // not its brand.
-export interface PreviewThemeTokens {
+interface PreviewThemeTokens {
   // The picked topic chip and its text
   active: string;
   activeText: string;

@@ -8,16 +8,16 @@ import type { PresetId } from "@/lib/document/presets";
 // in public/template-files, named by their content so they cache for good.
 
 // In URLs (/new/<preset>?template=<id>): never rename one
-export const TEMPLATE_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
-export const MIN_TEMPLATE_ID_LENGTH = 3;
-export const MAX_TEMPLATE_ID_LENGTH = 48;
+const TEMPLATE_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
+const MIN_TEMPLATE_ID_LENGTH = 3;
+const MAX_TEMPLATE_ID_LENGTH = 48;
 
 // The first 16 hex digits of the file's SHA-256
-export const TEMPLATE_IMAGE_FILE = /^[0-9a-f]{16}\.(?:webp|jpg|png)$/u;
+const TEMPLATE_IMAGE_FILE = /^[0-9a-f]{16}\.(?:webp|jpg|png)$/u;
 // <template id>.<8 hex digits of its SHA-256>.webp
-export const TEMPLATE_PREVIEW_FILE = /^[a-z0-9-]+\.[0-9a-f]{8}\.webp$/u;
+const TEMPLATE_PREVIEW_FILE = /^[a-z0-9-]+\.[0-9a-f]{8}\.webp$/u;
 
-export const MAX_TEMPLATE_ASSETS = 20;
+const MAX_TEMPLATE_ASSETS = 20;
 
 export const TEMPLATE_MIME_TYPES = [
   "image/webp",

@@ -18,7 +18,7 @@ import {
 // anything another wouldn't.
 
 // Fractional-index keys are base-62 digits
-export const POSITION_KEY = /^[0-9A-Za-z]{2,200}$/u;
+const POSITION_KEY = /^[0-9A-Za-z]{2,200}$/u;
 
 export const canvasSize = z
   .number()

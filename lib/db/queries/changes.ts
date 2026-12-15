@@ -13,7 +13,7 @@ import type { ChangesWrites } from "@/lib/document/changes-payload";
 import { PAGES_VERSION } from "@/lib/document/pages";
 import { MAX_ELEMENTS, MAX_PAGES } from "@/lib/document/schema";
 
-export interface ChangesInput extends ChangesWrites {
+interface ChangesInput extends ChangesWrites {
   designId: string;
   // The signed-in person, or null for a guest
   viewer: { id: string; name: string } | null;

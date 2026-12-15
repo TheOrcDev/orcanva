@@ -41,8 +41,8 @@ export const createId = (): string =>
   typeof crypto.randomUUID === "function" ? crypto.randomUUID() : randomUuid();
 
 export const DEFAULT_BACKGROUND_COLOR = "#ffffff";
-export const DEFAULT_BOX_FILL = "#ff3b30";
-export const DEFAULT_SHAPE_STROKE = "#111111";
+const DEFAULT_BOX_FILL = "#ff3b30";
+const DEFAULT_SHAPE_STROKE = "#111111";
 
 export const createDocument = (size: Size): DesignDocument => ({
   background: { color: DEFAULT_BACKGROUND_COLOR, type: "solid" },
@@ -357,7 +357,7 @@ const TABLE_FONT_RATIO = 0.03;
 const TABLE_MIN_FONT_SIZE = 8;
 const TABLE_LINE_HEIGHT = 1.3;
 const TABLE_PADDING_EM = 0.6;
-export const DEFAULT_TABLE_SIZE = { columns: 3, rows: 3 } as const;
+const DEFAULT_TABLE_SIZE = { columns: 3, rows: 3 } as const;
 
 export const createTableElement = (
   page: Size,

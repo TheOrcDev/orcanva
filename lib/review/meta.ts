@@ -5,7 +5,7 @@
 //
 // Imports nothing, so CI can run it with plain Node (no pnpm install).
 
-export type ModelFamily = "claude" | "gemini" | "openai" | "human";
+type ModelFamily = "claude" | "gemini" | "openai" | "human";
 
 export type ReviewStatus =
   | "reviewed"
@@ -14,7 +14,7 @@ export type ReviewStatus =
   | "not-pass"
   | "invalid";
 
-export interface ReviewCheck {
+interface ReviewCheck {
   status: ReviewStatus;
   /** True when the PR may merge as far as review is concerned. */
   ok: boolean;

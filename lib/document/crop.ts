@@ -1,10 +1,10 @@
 import type { Rect, Size } from "@/lib/document/geometry";
 import type { ImageCrop } from "@/lib/document/schema";
 
-export const FULL_CROP: ImageCrop = { height: 1, width: 1, x: 0, y: 0 };
+const FULL_CROP: ImageCrop = { height: 1, width: 1, x: 0, y: 0 };
 
 // The smallest part of a photo a crop may keep, as a fraction of it
-export const MIN_CROP_FRACTION = 0.01;
+const MIN_CROP_FRACTION = 0.01;
 
 export const cropOrFull = (crop: ImageCrop | null): ImageCrop =>
   crop ?? FULL_CROP;

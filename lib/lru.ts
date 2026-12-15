@@ -2,7 +2,7 @@
 // caches whose keys come from free-form input (font sizes, CSS colours) and
 // would otherwise grow for as long as the tab is open (plan 06). A Map keeps
 // insertion order, so the first key is the one used longest ago.
-export interface Lru<K, V> {
+interface Lru<K, V> {
   get: (key: K) => V | undefined;
   set: (key: K, value: V) => void;
   readonly size: number;

@@ -44,7 +44,7 @@ export interface EraseModeState {
   progress: AiProgress | null;
 }
 
-export interface EraseModeActions {
+interface EraseModeActions {
   setBrush: (size: number) => void;
   addStroke: (stroke: Stroke) => void;
   // Fills the strokes painted since the last erase; throws if the model fails

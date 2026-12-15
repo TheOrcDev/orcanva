@@ -18,7 +18,7 @@ const ENTRY_SIZE = 12;
 const UPRIGHT = 1;
 const MAX_ORIENTATION = 8;
 
-export interface ExifFacts {
+interface ExifFacts {
   // 1 to 8; 1 is upright
   orientation: number;
   hasLocation: boolean;

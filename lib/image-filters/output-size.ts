@@ -2,7 +2,7 @@ import type { Size } from "@/lib/document/geometry";
 
 // Filtered pixels for twice the element's page size cover retina screens
 // and the 2x export; more would only cost memory
-export const FILTER_SUPERSAMPLE = 2;
+const FILTER_SUPERSAMPLE = 2;
 export const MAX_FILTER_SIDE = 4096;
 
 export const filterOutputSize = (

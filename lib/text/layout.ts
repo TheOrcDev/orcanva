@@ -30,9 +30,9 @@ export interface Measurer {
   fontBox: (style: TextStyle) => FontBox;
 }
 
-export type TextAlign = "left" | "center" | "right";
+type TextAlign = "left" | "center" | "right";
 
-export interface LayoutOptions {
+interface LayoutOptions {
   // Wrap width; null lays every paragraph out on one line
   width: number | null;
   align: TextAlign;
@@ -44,7 +44,7 @@ export interface LayoutOptions {
 }
 
 // A stretch of one line in one style
-export interface LaidOutPiece<S extends TextStyle = TextStyle> {
+interface LaidOutPiece<S extends TextStyle = TextStyle> {
   text: string;
   style: S;
   // From the line's start, and its advance including letter spacing

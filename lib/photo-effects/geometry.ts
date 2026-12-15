@@ -42,7 +42,7 @@ export const scalePhotoEffects = (
 export const EFFECTS_SUPERSAMPLE = 2;
 // A glow's or a shadow's Gaussian sigma per px of its size or blur. Canvas
 // shadows (so Konva's, and text shadows) use blur / 2 too.
-export const SIGMA_PER_PX = 0.5;
+const SIGMA_PER_PX = 0.5;
 // How far out a Gaussian still shows, in sigmas
 const BLUR_REACH = 3;
 // Bitmap px kept clear around what's drawn, for its anti-aliased edge
@@ -53,7 +53,7 @@ export const PAD_STEP = 16;
 
 // How far (page px) each bitmap reaches beyond the box: the outline and
 // glow in one, the shadow in the other, and null when it isn't drawn
-export interface EffectsReach {
+interface EffectsReach {
   halo: number | null;
   shadow: number | null;
 }

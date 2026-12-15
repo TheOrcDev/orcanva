@@ -7,7 +7,7 @@ import { GRAPHIC_KINDS, graphicArtSchema } from "@/lib/graphics/entry";
 // split into shards that are fetched only for the results on screen.
 
 export const CATALOG_FORMAT = 1;
-export const CATALOG_ROOT = "/graphics";
+const CATALOG_ROOT = "/graphics";
 export const INDEX_FILE = "index.json";
 export const NOTICES_FILE = "NOTICES.txt";
 export const shardFile = (shard: number) => `shards/${shard}.json`;

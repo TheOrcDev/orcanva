@@ -341,9 +341,6 @@ export const nearestWeight = (font: FontDefinition, weight: number): number => {
 
 export const cssFamily = (font: FontDefinition): string => `"${font.family}"`;
 
-export const konvaFontStyle = (weight: number, italic: boolean): string =>
-  italic ? `italic ${weight}` : `${weight}`;
-
 const GOOGLE_FONTS_CSS = "https://fonts.googleapis.com/css2";
 
 const axisSpec = (font: FontDefinition): string => {

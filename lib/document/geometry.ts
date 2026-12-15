@@ -91,7 +91,7 @@ export const rotatedBounds = (
 };
 
 // Safari refuses to allocate canvases above ~16.7 megapixels
-export const MAX_EXPORT_PIXELS = 16_777_216;
+const MAX_EXPORT_PIXELS = 16_777_216;
 
 export const clampCanvasSize = (value: number): number => {
   if (!Number.isFinite(value)) {

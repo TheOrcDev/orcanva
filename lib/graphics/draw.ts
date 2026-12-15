@@ -14,7 +14,7 @@ export type GraphicPaint = Pick<
   | "viewBox"
 >;
 
-export type Matrix = [number, number, number, number, number, number];
+type Matrix = [number, number, number, number, number, number];
 
 // Maps the art's viewBox onto the element's box, mirrored inside it the way
 // photos are, so x, y and size mean the same whichever way it faces
