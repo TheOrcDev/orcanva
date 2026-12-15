@@ -30,6 +30,8 @@ export interface Budget {
 export interface GateConfig {
   // The commit the budgets were measured on, and how they were set
   baseline: string;
+  // The production origin: sitemap URLs and og:image URLs must be on it
+  origin: string;
   rule: string;
   budgets: {
     clientJsGzipBytes: Budget;
@@ -44,8 +46,9 @@ export interface BuildFacts {
   sitemapUrls: string[];
   // By path ("/", "/magic-eraser"); missing when the build has no page
   pages: ReadonlyMap<string, PageFacts>;
-  // Whether a prerendered route exists for a path (og:image targets)
-  routeExists: (path: string) => boolean;
+  // Whether the build made an image at a path (a prerendered route that
+  // serves image/*), for og:image targets; an HTML page isn't one
+  isImageRoute: (path: string) => boolean;
   // Gzipped size of every client chunk, by chunk path
   chunkGzipBytes: ReadonlyMap<string, number>;
   // What a page without its own title or description shows: the site's
@@ -160,9 +163,21 @@ const pagesOf = (facts: BuildFacts) =>
     url,
   }));
 
-/** Every sitemap URL is a prerendered page whose canonical is that URL. */
-const sitemapGate = (facts: BuildFacts): Gate => {
+const originOf = (url: string): string => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return "";
+  }
+};
+
+/** Every sitemap URL is on the production origin and a prerendered page
+ * whose canonical is that URL. */
+const sitemapGate = (facts: BuildFacts, config: GateConfig): Gate => {
   const failing = pagesOf(facts).flatMap(({ page, path, url }) => {
+    if (originOf(url) !== config.origin) {
+      return [`${url}: not on ${config.origin}`];
+    }
     if (!page) {
       return [`${path}: no prerendered page`];
     }
@@ -173,19 +188,44 @@ const sitemapGate = (facts: BuildFacts): Gate => {
   return {
     failing,
     measured: `${facts.sitemapUrls.length - failing.length} / ${facts.sitemapUrls.length} pages`,
-    name: "Sitemap pages prerendered, canonical = their URL",
+    name: "Sitemap pages on the production origin, prerendered, canonical = their URL",
     threshold: "0 failing, at least 1 page",
   };
 };
 
+/** Why a page's og:image isn't one the build made on the production
+ * origin, or null when it is. */
+const ogImageProblem = (
+  page: PageFacts,
+  facts: BuildFacts,
+  config: GateConfig
+): string | null => {
+  if (!page.ogImage) {
+    return "no og:image";
+  }
+  if (originOf(page.ogImage) !== config.origin) {
+    return `og:image ${page.ogImage} is not on ${config.origin}`;
+  }
+  return facts.isImageRoute(pathOf(page.ogImage))
+    ? null
+    : `og:image ${page.ogImage} is not an image the build made`;
+};
+
 /** Every sitemap page has a title and a description of its own (not the
  * site's defaults, which a page that sets none inherits) and an og:image
- * that the build made, and no two pages share a title or a description. */
-const metadataGate = (facts: BuildFacts): Gate => {
+ * the build made on the production origin; no two pages share a title or
+ * a description. Pages may share an og:image (the site's default one). */
+const metadataGate = (facts: BuildFacts, config: GateConfig): Gate => {
   const pages = pagesOf(facts).flatMap(({ page, path }) =>
     page ? [{ page, path }] : []
   );
   const failing: string[] = [];
+  // Without the defaults, "of its own" would check nothing
+  if (!facts.defaults.title || !facts.defaults.description) {
+    failing.push(
+      "the site's default title and description couldn't be read (is _not-found.html in the build?)"
+    );
+  }
   for (const { page, path } of pages) {
     if (!page.title || page.title === facts.defaults.title) {
       failing.push(`${path}: no title of its own`);
@@ -193,10 +233,9 @@ const metadataGate = (facts: BuildFacts): Gate => {
     if (!page.description || page.description === facts.defaults.description) {
       failing.push(`${path}: no description of its own`);
     }
-    if (!page.ogImage) {
-      failing.push(`${path}: no og:image`);
-    } else if (!facts.routeExists(pathOf(page.ogImage))) {
-      failing.push(`${path}: og:image ${page.ogImage} isn't in the build`);
+    const ogImage = ogImageProblem(page, facts, config);
+    if (ogImage) {
+      failing.push(`${path}: ${ogImage}`);
     }
   }
   for (const title of new Set(
@@ -212,7 +251,7 @@ const metadataGate = (facts: BuildFacts): Gate => {
   return {
     failing,
     measured: `${failing.length} problems on ${pages.length} pages`,
-    name: "Title, description and og:image on every sitemap page, all unique",
+    name: "Own title and description on every sitemap page, each unique; og:image a build-made image on the production origin",
     threshold: "0 failing",
   };
 };
@@ -270,6 +309,22 @@ const firstLoad = (facts: BuildFacts, page: PageFacts): number => {
   return total;
 };
 
+/** Pages whose up-front JS can't be measured: they load no chunk the
+ * checker can see (say, an asset prefix it doesn't read), or a chunk the
+ * build doesn't have. Either would count as 0 bytes and pass. */
+const unmeasuredPages = (facts: BuildFacts): string[] =>
+  pagesOf(facts).flatMap(({ page, path }) => {
+    if (!page) {
+      return [];
+    }
+    if (page.scripts.length === 0) {
+      return [`${path}: loads no client chunk the checker can see`];
+    }
+    return page.scripts
+      .filter((chunk) => !facts.chunkGzipBytes.has(chunk))
+      .map((chunk) => `${path}: loads ${chunk}, which isn't in the build`);
+  });
+
 /** Client JS, gzipped: all of it, the largest chunk, and the most any
  * sitemap page loads up front. */
 const jsGates = (facts: BuildFacts, config: GateConfig): Gate[] => {
@@ -299,7 +354,7 @@ const jsGates = (facts: BuildFacts, config: GateConfig): Gate[] => {
   if (facts.chunkGzipBytes.size === 0) {
     all.failing.push("no client chunks found: is this a build?");
   }
-  return [
+  const gates = [
     all,
     budgetGate(
       "Largest client chunk, gzipped",
@@ -308,25 +363,27 @@ const jsGates = (facts: BuildFacts, config: GateConfig): Gate[] => {
       largest.name,
       baseline
     ),
-    budgetGate(
-      "Most JS a sitemap page loads up front, gzipped",
-      heaviest.bytes,
-      budgets.pageFirstLoadGzipBytes,
-      heaviest.name,
-      baseline
-    ),
   ];
+  const perPage = budgetGate(
+    "Most JS a sitemap page loads up front, gzipped",
+    heaviest.bytes,
+    budgets.pageFirstLoadGzipBytes,
+    heaviest.name,
+    baseline
+  );
+  perPage.failing.push(...unmeasuredPages(facts));
+  return [...gates, perPage];
 };
 
 /** Every gate over one build. */
 export const runGates = (facts: BuildFacts, config: GateConfig): Gate[] => {
-  const sitemap = sitemapGate(facts);
+  const sitemap = sitemapGate(facts, config);
   if (facts.sitemapUrls.length === 0) {
     sitemap.failing.push("the sitemap lists no pages");
   }
   return [
     sitemap,
-    metadataGate(facts),
+    metadataGate(facts, config),
     jsonLdGate(facts, config),
     ...jsGates(facts, config),
   ];

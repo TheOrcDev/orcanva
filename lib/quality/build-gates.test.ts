@@ -27,6 +27,7 @@ const config: GateConfig = {
     pageFirstLoadGzipBytes: { limit: 80 * KB, measured: 70 * KB },
   },
   jsonLdNotRequired: ["/sponsors"],
+  origin: SITE,
   rule: "test",
 };
 
@@ -65,17 +66,17 @@ const facts = (
       )
     ),
     defaults: { description: "A free design editor", title: "Orcanva" },
-    pages: new Map(
-      Object.entries(pages).flatMap(([key, value]) =>
-        value ? [[key, value] as const] : []
-      )
-    ),
-    routeExists: (route) =>
+    isImageRoute: (route) =>
       [
         "/opengraph-image-x",
         "/magic-eraser/opengraph-image-abc",
         "/sponsors/opengraph-image-abc",
       ].includes(route),
+    pages: new Map(
+      Object.entries(pages).flatMap(([key, value]) =>
+        value ? [[key, value] as const] : []
+      )
+    ),
     sitemapUrls: overrides.sitemap ?? [
       `${SITE}/`,
       `${SITE}/magic-eraser`,
@@ -194,7 +195,84 @@ describe("runGates", () => {
           },
         })
       )
-    ).toEqual([`/magic-eraser: og:image ${SITE}/gone.png isn't in the build`]);
+    ).toEqual([
+      `/magic-eraser: og:image ${SITE}/gone.png is not an image the build made`,
+    ]);
+  });
+
+  // PR #17 review: the origin was dropped and any route counted, so a page
+  // or a localhost URL passed as the share image
+  it("fails an og:image off the production origin, or that is a page, not an image", () => {
+    expect(
+      failures(
+        facts({
+          pages: {
+            "/magic-eraser": page("magic-eraser", {
+              ogImage: "http://localhost:3000/magic-eraser/opengraph-image-abc",
+            }),
+          },
+        })
+      )
+    ).toEqual([
+      "/magic-eraser: og:image http://localhost:3000/magic-eraser/opengraph-image-abc is not on https://www.orcanva.app",
+    ]);
+    expect(
+      failures(
+        facts({
+          pages: {
+            "/magic-eraser": page("magic-eraser", {
+              ogImage: `${SITE}/magic-eraser`,
+            }),
+          },
+        })
+      )
+    ).toEqual([
+      `/magic-eraser: og:image ${SITE}/magic-eraser is not an image the build made`,
+    ]);
+  });
+
+  it("fails a sitemap URL off the production origin", () => {
+    expect(
+      failures(
+        facts({ sitemap: [`${SITE}/`, "http://localhost:3000/magic-eraser"] })
+      )
+    ).toEqual([
+      "http://localhost:3000/magic-eraser: not on https://www.orcanva.app",
+    ]);
+  });
+
+  // PR #17 review: with no not-found page the defaults were empty, and
+  // "of its own" checked nothing
+  it("fails when the site's defaults can't be read", () => {
+    const build = facts();
+    expect(
+      failures({ ...build, defaults: { description: "", title: "" } })
+    ).toEqual([
+      "the site's default title and description couldn't be read (is _not-found.html in the build?)",
+    ]);
+  });
+
+  // PR #17 review: a page whose chunks the checker can't see counted as
+  // 0 bytes and passed
+  it("fails a page whose up-front JS can't be measured", () => {
+    expect(
+      failures(
+        facts({
+          pages: { "/magic-eraser": page("magic-eraser", { scripts: [] }) },
+        })
+      )
+    ).toEqual(["/magic-eraser: loads no client chunk the checker can see"]);
+    expect(
+      failures(
+        facts({
+          pages: {
+            "/magic-eraser": page("magic-eraser", {
+              scripts: ["a.js", "gone.js"],
+            }),
+          },
+        })
+      )
+    ).toEqual(["/magic-eraser: loads gone.js, which isn't in the build"]);
   });
 
   // A page that sets no description inherits the site's, which passed a
@@ -287,9 +365,9 @@ describe("runGates", () => {
   });
 
   it("fails a build with no client chunks", () => {
-    expect(failures(facts({ chunks: {} }))).toEqual([
-      "no client chunks found: is this a build?",
-    ]);
+    expect(failures(facts({ chunks: {} }))).toContain(
+      "no client chunks found: is this a build?"
+    );
   });
 });
 

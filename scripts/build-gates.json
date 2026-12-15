@@ -1,5 +1,6 @@
 {
   "baseline": "7c93105",
+  "origin": "https://www.orcanva.app",
   "rule": "Each limit is the value measured at the baseline plus 5%, rounded up to the next 1,024 bytes. Raise a limit only in a reviewed PR that says what grew and why.",
   "budgets": {
     "clientJsGzipBytes": {

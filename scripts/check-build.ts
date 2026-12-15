@@ -35,6 +35,23 @@ const log = (message: string) => {
 const htmlFileOf = (pagePath: string): string =>
   path.join(APP, pagePath === "/" ? "index.html" : `${pagePath}.html`);
 
+// A prerendered route the build made that serves an image: its body, and
+// headers in .meta saying image/* (an HTML page has neither)
+const isImageRoute = (route: string): boolean => {
+  const meta = path.join(APP, `${route}.meta`);
+  if (!existsSync(path.join(APP, `${route}.body`)) || !existsSync(meta)) {
+    return false;
+  }
+  try {
+    const { headers } = JSON.parse(readFileSync(meta, "utf-8")) as {
+      headers?: Record<string, string>;
+    };
+    return headers?.["content-type"]?.startsWith("image/") ?? false;
+  } catch {
+    return false;
+  }
+};
+
 const chunkSizes = (): Map<string, number> => {
   const sizes = new Map<string, number>();
   if (!existsSync(CHUNKS)) {
@@ -74,10 +91,8 @@ const main = () => {
     {
       chunkGzipBytes: chunkSizes(),
       defaults,
+      isImageRoute,
       pages,
-      routeExists: (route) =>
-        existsSync(path.join(APP, `${route}.body`)) ||
-        existsSync(htmlFileOf(route)),
       sitemapUrls,
     },
     config

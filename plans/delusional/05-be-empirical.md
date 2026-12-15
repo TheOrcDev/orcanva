@@ -92,8 +92,8 @@ Scorecard on `main` at `7c93105` (the same build twice gave the same sizes):
 
 | Gate | Measured | Threshold | Cases failing |
 | --- | --- | --- | --- |
-| Sitemap pages prerendered, canonical = their URL | 18 / 18 pages | 0 failing | 0 of 18 |
-| Title and description of its own (not the site default), og:image the build made, all unique | 18 pages | 0 failing | 0 of 18 |
+| Sitemap pages on the production origin, prerendered, canonical = their URL | 18 / 18 pages | 0 failing | 0 of 18 |
+| Title and description of its own (not the site default), each unique; og:image an image the build made, on the production origin (pages may share one: `/`, `/sponsors` and `/contributors` use the site's) | 18 pages | 0 failing | 0 of 18 |
 | JSON-LD on every sitemap page, all parsing | 16 / 18 pages | 0 failing; 2 listed exceptions (`/contributors`, `/sponsors`) | 0 of 18 |
 | Client JS, gzipped, all chunks | 1,188,904 bytes (56 chunks) | ≤ 1,249,280 | 0 |
 | Largest client chunk, gzipped | 186,816 bytes | ≤ 196,608 | 0 |
@@ -113,6 +113,17 @@ Seeded faults, each made in the source, built with `next build` and checked (the
 | 100 KB of incompressible text in `nav-account.tsx` (every page) | Client JS total, page first load | `56 chunks: 1233.5 KB, over the 1220.0 KB limit`; `/youtube-thumbnail-preview: 451.6 KB, over the 397.0 KB limit` |
 
 The description fault first **passed**: a page that sets no description inherits the site's default, so "has a description" was true. The gate now rejects the site's default title or description (read from the build's own not-found page) on any sitemap page, and the fault fails it. This is why every gate gets a seeded fault.
+
+After Neon's review of PR #17 (PASS, 3 minor), each gate that could pass without checking was tightened, with a seeded fault built for real that the old gate (`143447e`) passed and the new one fails:
+
+| Finding | Fault | Old gate | New gate |
+| --- | --- | --- | --- |
+| F1: og:image origin dropped, any route counted | `/magic-eraser` og:image `http://localhost:3000/magic-eraser` | pass | `og:image http://localhost:3000/magic-eraser is not on https://www.orcanva.app` |
+| F1 | `/magic-eraser` og:image `https://www.orcanva.app/magic-eraser` (the page, not an image) | pass | `is not an image the build made` (an image is a prerendered route whose headers say `image/*`) |
+| F3: empty defaults weakened "of its own" | `_not-found.html` removed from the build | pass | `the site's default title and description couldn't be read` |
+| F3: unseen chunks counted as 0 bytes | `assetPrefix: "https://cdn.example.com"` in `next.config.ts` | pass | all 18 pages: `loads no client chunk the checker can see` |
+
+F2 was wording: gate 2 said og:image was unique, which it isn't checked for (and `/`, `/sponsors` and `/contributors` share the site's image on purpose). The gate's name and the row above now say what it checks. Sitemap URLs must also be on the production origin (`origin` in `build-gates.json`).
 
 Not yet covered: coverage (needs `@vitest/coverage-v8`, an owner-approved dependency, or Node's built-in `NODE_V8_COVERAGE` with a small reporter), export validity (PDF/ZIP), and runtime numbers that need `.env.local` (canvas FPS, sync latency).
 
