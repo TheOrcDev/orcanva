@@ -5,36 +5,69 @@ import { registerRenderPreparer } from "@/lib/export/prepare";
 // Shared HTMLImageElement per URL. Images come from our same-origin storage
 // proxy, so the canvas is never tainted and exports always work.
 const cache = new Map<string, Promise<HTMLImageElement>>();
+// Decoded images, the one used longest ago first
 const loaded = new Map<string, HTMLImageElement>();
 
-export const loadImage = (url: string): Promise<HTMLImageElement> => {
-  let pending = cache.get(url);
-  if (!pending) {
-    const image = new Image();
-    image.decoding = "async";
-    image.src = url;
-    pending = image.decode().then(() => {
-      loaded.set(url, image);
-      return image;
-    });
-    // Let a failed URL be retried later
-    pending.catch(() => cache.delete(url));
-    cache.set(url, pending);
-  }
-  return pending;
-};
-
-export const getLoadedImage = (url: string): HTMLImageElement | undefined =>
-  loaded.get(url);
+// Every image of the open design stays decoded. Of the rest (designs this tab
+// had open before), keep the ones used most recently, so going back to the
+// last design is quick but a long session doesn't hold every photo it saw.
+const CLOSED_DESIGN_IMAGES = 16;
 
 // assetId → URL for the open editor; exports wait on these images
 const assetUrls = new Map<string, string>();
+const openUrls = new Set<string>();
+
+const forgetClosedDesignImages = () => {
+  const closed = [...loaded.keys()].filter((url) => !openUrls.has(url));
+  // Only decoded images are in `loaded`, so a load in flight is never dropped
+  const excess = Math.max(0, closed.length - CLOSED_DESIGN_IMAGES);
+  for (const url of closed.slice(0, excess)) {
+    loaded.delete(url);
+    cache.delete(url);
+  }
+};
+
+const markUsed = (url: string, image: HTMLImageElement) => {
+  loaded.delete(url);
+  loaded.set(url, image);
+};
+
+export const getLoadedImage = (url: string): HTMLImageElement | undefined => {
+  const image = loaded.get(url);
+  if (image) {
+    markUsed(url, image);
+  }
+  return image;
+};
+
+export const loadImage = (url: string): Promise<HTMLImageElement> => {
+  let pending = cache.get(url);
+  if (pending) {
+    getLoadedImage(url);
+    return pending;
+  }
+  const image = new Image();
+  image.decoding = "async";
+  image.src = url;
+  pending = image.decode().then(() => {
+    markUsed(url, image);
+    forgetClosedDesignImages();
+    return image;
+  });
+  // Let a failed URL be retried later
+  pending.catch(() => cache.delete(url));
+  cache.set(url, pending);
+  return pending;
+};
 
 export const setAssetUrls = (assets: readonly EditorAsset[]) => {
   assetUrls.clear();
+  openUrls.clear();
   for (const asset of assets) {
     assetUrls.set(asset.id, asset.url);
+    openUrls.add(asset.url);
   }
+  forgetClosedDesignImages();
 };
 
 // Looks up assets the editor hasn't seen yet (set by useAssetResolver)

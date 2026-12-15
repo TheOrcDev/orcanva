@@ -1,6 +1,6 @@
 # 06. find every memory leak
 
-Status: in progress (slice 1: the font-box and colour caches, PR #22)
+Status: in progress (slice 1: the font-box and colour caches, PR #22, merged; slice 2: the decoded-image cache)
 
 Fit: partial (static leak audit and Node heap soak tests for pure modules & MCP work locally; live-editor browser heap soaks require `.env.local` + Postgres/R2 + Playwright)
 
@@ -133,6 +133,38 @@ After Neon's review of PR #22 (PASS, 2 minor), both findings were fixed in the s
 - Runtime heap in the live editor stays **not measurable** here: there's no `.env.local`, database or storage.
 
 Measured after (this branch): 2 of 7 listed caches fixed, 3 shown bounded, 2 left for later; 129 test files (1,194 tests), all passing; `lib/` lines covered 68.65%.
+
+### Slice 2: the decoded-image cache
+
+Measured at `728e2e2` (latest `main`). `lib/editor/image-cache.ts` keeps one decoded `HTMLImageElement` per image URL, in `cache` (the load's promise) and `loaded` (the image), and never removes one unless its load fails. Every caller (photo node, crop overlay, image filters, photo effects, magic eraser, the export preloader) takes its URL from the editor's `assets`, which `useAssetUrlSync` copies into `assetUrls`. So "the open design's images" is exactly the URLs in `assetUrls`, and everything else in the cache belongs to a design the tab had open before.
+
+**Soak.** `node --expose-gc --import tsx scripts/soak-images.ts` runs the real module with a stand-in `Image` holding 256 KB, about what a 256×256 decoded bitmap takes (Node has no `Image`). Each of 10 rounds opens a design of 20 photos the tab hasn't seen: `setAssetUrls`, then `loadImage` on each. Memory is the JS heap plus array buffers, read after a full GC, compared from round 2 to round 10. Each side was run twice with the same numbers.
+
+|  | heap + array buffers, round 2 | round 10 | growth, round 2 → 10 |
+| --- | --- | --- | --- |
+| `main` at `728e2e2` | 16.97 MB | 57.04 MB | **40.07 MB** (160 new photos, all kept) |
+| this branch | 15.98 MB | 15.99 MB | **0.01 MB** |
+
+A first version of the soak read `heapUsed` alone and showed 0.07 MB on `main`: a typed array's bytes live outside the JS heap, as a decoded bitmap does, so the soak now counts `arrayBuffers` too.
+
+**Fix.** Every image of the open design stays decoded, however many there are. Of the rest, the 16 used most recently stay, so going back to the last design is quick; older ones are dropped from both maps. The trim runs when a decode finishes and when the open design changes. Reading an image (`getLoadedImage`, or `loadImage` on a cached URL) marks it as used. Only decoded images are ever dropped, never a load in flight. Dropping the cache's reference never blanks a picture on screen: a mounted node holds its own element, and a remount decodes again from the browser's HTTP cache.
+
+**Tests that fail on `728e2e2`** (`lib/editor/image-cache.test.ts`, 2 failed | 3 passed):
+
+- `forgets decoded images of designs no longer open past the limit`: main kept 40, not 16.
+- `keeps the closed-design images used most recently`: main kept all 20.
+
+Guard tests, passing on both: every image of the open design is kept (60 of them); a closed design that fits under the limit is kept whole; a load in flight is never dropped; a failed load can be tried again.
+
+Seeded breaks of the fix, each caught: no pinning (3 tests fail), dropping in-flight loads (2), keeping the promise when dropping the image (1), no refresh on read (1), no trim when the design changes (1). The guard "a closed design that fits under the limit" was added after a first cut of the fix sliced with a negative count and dropped images under the limit; it fails on that cut.
+
+**Not in this slice.**
+
+- The editor doesn't clear `assetUrls` when it unmounts, so the last design's images stay pinned until the next one opens. That is one design's worth, not growth, and clearing it could race an export still in flight. Left as it is.
+- How much memory a browser really spends on a decoded image (it can discard decoded data itself) stays **not measurable** here: there's no `.env.local`, database or storage for the live editor.
+- The AI model's idle disposal (step 2); listener, animation-frame, object-URL and WebGL lifecycles (step 3); the store, collab and export soaks (step 1); the browser soak script (step 5).
+
+Measured after (this branch): 3 of 7 listed caches fixed, 3 shown bounded, 1 left (the resident AI model); 130 test files (1,200 tests and 1 expected fail), all passing; `lib/` lines covered 68.97%.
 
 ## Result (fill in after the run)
 
