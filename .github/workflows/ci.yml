@@ -3,7 +3,7 @@
 # build (scripts/build-gates.json), the PDF and ZIP downloads read back by
 # readers that share no code with Orcanva's writers (scripts/check-formats.ts),
 # and metadata removal checked by exiftool (scripts/check-metadata.ts).
-# The same commands run locally: pnpm lint, pnpm typecheck,
+# The same commands run locally: pnpm lint, pnpm knip, pnpm typecheck,
 # pnpm test:coverage && pnpm coverage:check, pnpm build && pnpm build:check,
 # pnpm formats:check (needs qpdf, poppler, unzip, python3 and bsdtar),
 # pnpm metadata:check (needs exiftool).
@@ -40,6 +40,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      # Unused files and dependencies (knip.jsonc)
+      - run: pnpm knip
       - run: pnpm typecheck
       # The tests, with coverage; then lib/ and each of its directories
       # against their floors (scripts/coverage-floors.json)
