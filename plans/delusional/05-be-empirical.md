@@ -1,6 +1,6 @@
 # 05. be empirical. prove it with numbers
 
-Status: in progress (slice 1: numeric gates on the production build)
+Status: in progress (slice 1: numeric gates on the production build, PR #17; slice 2: coverage floors)
 
 Fit: good (Orcanva has 975 unit tests, yet 0 CI test/lint/typecheck gates, 0 coverage reporting, 0 bundle/perf budgets, and 0 seeded-fault gate verifications)
 
@@ -125,7 +125,32 @@ After Neon's review of PR #17 (PASS, 3 minor), each gate that could pass without
 
 F2 was wording: gate 2 said og:image was unique, which it isn't checked for (and `/`, `/sponsors` and `/contributors` share the site's image on purpose). The gate's name and the row above now say what it checks. Sitemap URLs must also be on the production origin (`origin` in `build-gates.json`).
 
-Not yet covered: coverage (needs `@vitest/coverage-v8`, an owner-approved dependency, or Node's built-in `NODE_V8_COVERAGE` with a small reporter), export validity (PDF/ZIP), and runtime numbers that need `.env.local` (canvas FPS, sync latency).
+### Slice 2: coverage floors for `lib/`
+
+The owner approved `@vitest/coverage-v8` as a dev dependency. It is pinned to `5.0.5`, the exact Vitest version, and installed with the same pnpm as CI (11.28.9). For this one install, a 14-day minimum release age was used, so the two transitive packages that were newer than two weeks resolved to older versions that still satisfy the ranges (`ast-v8-to-istanbul@1.0.8`, `tinyrainbow@3.2.0`). The lockfile adds 7 packages and changes no existing version.
+
+`pnpm test:coverage && pnpm coverage:check` (`scripts/check-coverage.ts`, evaluator in `lib/quality/coverage-gates.ts`, floors in `scripts/coverage-floors.json`) replaces `pnpm test` in CI's first job and writes the per-directory table to the job summary. Coverage covers `lib/**/*.{ts,tsx}` (not `lib/testing/`, the test helpers).
+
+Each floor is the measured percent rounded down to a whole percent, for lines and branches, for `lib/` overall and for each of its 37 directories. A unit test fails if a floor doesn't follow that rule from its measured value. A directory with no floor fails the gate, and so does a floor whose directory is gone, so no directory is silently ungated.
+
+Measured (on this branch, `2132d0d` plus slice 2): `lib/` **67.5% lines (6,497 / 9,625), 64.05% branches (3,366 / 5,255)**; 222 files, **69 of them run by no test**. Lowest directories: `lib/actions` 0% (8 server-action files), `lib/realtime` 0%, `lib/ai` 4.66%, `lib/db` 5.74%, `lib/upload` 14.29%, `lib/image-filters` 23.39%, `lib/photo-effects` 33.45%. Highest: `lib/document` 97.71%, `lib/review` 98.47%, `lib/assets`, `lib/sharing`, `lib/upscale` 100%. Most of the 0% files need a database, a browser or a model download, which the Node test runner doesn't have. The full table is in the CI job summary.
+
+Every directory meets its floor, which was set from this same run. The gate's job is to stop it falling.
+
+Seeded faults, each run with `vitest run --coverage` and `pnpm coverage:check`:
+
+| Fault | Overall floor | Directory floor |
+| --- | --- | --- |
+| `lib/sharing/invite.test.ts` deleted (a small directory) | pass (67.37%) | **fail**: `lib/sharing: lines 0%, under the 100% floor` |
+| `lib/review/meta.test.ts` deleted | fail (65.5%) | fail: `lib/review: lines 0%, under the 98% floor` |
+| An untested module in `lib/editor` (40 small functions) | fail (66.4%) | fail: `lib/editor: lines 75.94%, under the 81% floor` |
+| A new directory `lib/seeded/` with no test | pass | **fail**: `lib/seeded: no floor yet` |
+| No coverage report | fail: `No coverage report ... run pnpm test:coverage first` |  |
+| `lib/collab/positions.oracle.test.ts` deleted | pass (67.49%) | **pass** |
+
+The last row is a limit, not a bug in the gate. Other tests also run the lines that plan 07's oracle checks, so line coverage hardly moves when the oracle goes. Coverage measures which lines run, not how hard they are checked. Plan 07's seeded breaks are what show that.
+
+Not yet covered: export validity (PDF/ZIP), and runtime numbers that need `.env.local` (canvas FPS, sync latency).
 
 ## Result (fill in after the run)
 
