@@ -88,7 +88,7 @@ Add a stdio server with this config:
 | `get_design` | Size, link, pages and every element's fields (bottom to top) |
 | `add_elements` | Add text, `rect`, `ellipse`, `line`, `arrow`, `graphic` (icon/emoji/sticker by id or keywords) and `image` (local path or URL). Place them with `x`/`y`, or with `place: "top-left"`, `"center"` and so on. |
 | `add_image_from_url` | Fetch a public https image (PNG/JPEG/WebP/GIF/SVG) server-side, store it like an editor upload, and add it. Private IPs are refused. SVGs are stored as PNG. |
-| `update_elements` | Change any fields (`text`, `fill`, `fontSize`, `x`, …) and/or bring to front or send to back. Text shadows accept `blur`/`offsetX`/`offsetY` or `blurEm`/`offsetXEm`/`offsetYEm` (em, or px converted as em = px / fontSize). |
+| `update_elements` | Change any fields (`text`, `fill`, `fontSize`, `x`, …) and/or bring to front or send to back. Text shadows accept `blur`/`offsetX`/`offsetY` or `blurEm`/`offsetXEm`/`offsetYEm` (em while blur ≤ 1 and offsets ≤ ±0.5; if any is larger, all three are px, converted as em = px / fontSize). |
 | `delete_elements` | Remove elements |
 | `set_background` | Solid colour or gradient for a page |
 | `add_page` | Another page, for carousels |

@@ -4,7 +4,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 
-import { buildText } from "@/lib/agent/specs";
+import { buildTable, buildText } from "@/lib/agent/specs";
 import {
   createBoxElement,
   createDocument,
@@ -227,6 +227,98 @@ describe("export_png text", () => {
     document.elements = [outlined];
     const effectInk = await inkPixels(await renderPagePng(document));
     expect(effectInk).toBeGreaterThan(plainInk);
+  });
+});
+
+// The height of the band of rows that have ink, in px
+const inkHeight = async (png: Uint8Array): Promise<number> => {
+  const { data, info } = await sharp(png)
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  let top = -1;
+  let bottom = -1;
+  for (let i = 0; i < data.length; i += info.channels) {
+    if ((data[i] ?? 0) + (data[i + 1] ?? 0) + (data[i + 2] ?? 0) < 250 * 3) {
+      const row = Math.floor(i / info.channels / info.width);
+      top = top === -1 ? row : top;
+      bottom = row;
+    }
+  }
+  return top === -1 ? 0 : bottom - top + 1;
+};
+
+// Every face in public/catalog-fonts, by catalog id and weight
+const BUNDLED_FACES = [
+  ["anton", 400],
+  ["bebas-neue", 400],
+  ["inter", 400],
+  ["inter", 700],
+  ["jetbrains-mono", 400],
+  ["oswald", 400],
+  ["roboto", 400],
+  ["roboto", 700],
+] as const;
+
+describe("export_png with every bundled face", () => {
+  // opentype.js 2.0 throws while shaping Inter, Oswald and Roboto (an
+  // unsupported ccmp lookup), which took the whole export down (PR #8
+  // review, F1). They're laid out glyph by glyph instead.
+  it.each(BUNDLED_FACES)(
+    "draws multi-letter text in %s %i",
+    async (fontId, weight) => {
+      const document = createDocument({ height: 200, width: 900 });
+      document.background = { color: "#ffffff", type: "solid" };
+      document.elements = [
+        { ...heading(fontId), text: "Hello Alice, ffi 42", weight },
+      ];
+      const ink = await inkPixels(await renderPagePng(document));
+      expect(ink).toBeGreaterThan(400);
+    }
+  );
+
+  it("draws a default table, whose font is Inter", async () => {
+    const table = buildTable(
+      {
+        rows: [
+          ["Name", "Score"],
+          ["Alice", "42"],
+        ],
+        type: "table",
+      },
+      PAGE
+    );
+    const document = createDocument(PAGE);
+    document.background = { color: "#ffffff", type: "solid" };
+    document.elements = [table];
+    const ink = await inkPixels(await renderPagePng(document));
+    expect(ink).toBeGreaterThan(200);
+  });
+});
+
+describe("export_png auto-width text", () => {
+  // Without a width, text is auto-width and its width is an estimate at
+  // 0.5 em a letter. JetBrains Mono is 0.6 em, so the estimate is short,
+  // and the export wrapped "HELLO WORLD" onto two lines (PR #8 review, F4).
+  it("keeps auto-width text on one line, as the editor does", async () => {
+    const element = buildText(
+      {
+        color: "#111111",
+        font: "jetbrains-mono",
+        fontSize: 100,
+        text: "HELLO WORLD",
+        type: "text",
+        x: 20,
+        y: 20,
+      },
+      PAGE
+    );
+    expect(element).toMatchObject({ autoWidth: true });
+    const document = createDocument(PAGE);
+    document.background = { color: "#ffffff", type: "solid" };
+    document.elements = [element];
+    const height = await inkHeight(await renderPagePng(document));
+    expect(height).toBeGreaterThan(40);
+    expect(height).toBeLessThan(100);
   });
 });
 

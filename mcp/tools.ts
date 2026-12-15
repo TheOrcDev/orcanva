@@ -375,7 +375,7 @@ export const createServer = (): McpServer => {
                 .record(z.string(), z.unknown())
                 .default({})
                 .describe(
-                  'Fields to replace, e.g. {"text": "NEW", "fill": "#ff0000"}. Text shadows accept blur/offsetX/offsetY or blurEm/offsetXEm/offsetYEm (em, or px converted as em = px / fontSize).'
+                  'Fields to replace, e.g. {"text": "NEW", "fill": "#ff0000"}. Text shadows accept blur/offsetX/offsetY or blurEm/offsetXEm/offsetYEm (em while blur ≤ 1 and offsets ≤ ±0.5; if any is larger, all three are px, converted as em = px / fontSize).'
                 ),
             })
           )

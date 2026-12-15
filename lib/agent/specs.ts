@@ -124,7 +124,7 @@ export const textSpec = z.object({
     })
     .optional()
     .describe(
-      "Drop shadow. blurEm/offsetXEm/offsetYEm are em (fraction of fontSize). blur/offsetX/offsetY are the same in em, or px when larger than the em range (converted as em = px / fontSize, like the editor)"
+      "Drop shadow. blurEm/offsetXEm/offsetYEm are em (fraction of fontSize). blur/offsetX/offsetY are em while all of them fit the editor's ranges (blur 0–1, offsets ±0.5); if any is larger, all three are px, converted as em = px / fontSize like the editor"
     ),
   text: z.string().min(1).max(5000),
   type: z.literal("text"),
@@ -458,14 +458,50 @@ const emFrom = (
   return value;
 };
 
+// The editor's shadow sliders, in em (effects-properties.tsx)
+const SHADOW_BLUR_MAX_EM = 1;
+const SHADOW_OFFSET_MAX_EM = 0.5;
+
+// Whether a shadow's plain blur/offsetX/offsetY are page pixels. One answer
+// for the whole shadow: deciding per field read { blur: 10, offsetY: 6 } as
+// a 10 px blur with a 6 em (600 px at 100 px) drop. Any plain value past
+// the editor's range means px.
+const shadowInPx = (record: Record<string, unknown>): boolean => {
+  const blur = finiteNumber(record.blur);
+  const offsets = [finiteNumber(record.offsetX), finiteNumber(record.offsetY)];
+  return (
+    (blur !== undefined && Math.abs(blur) > SHADOW_BLUR_MAX_EM) ||
+    offsets.some(
+      (offset) =>
+        offset !== undefined && Math.abs(offset) > SHADOW_OFFSET_MAX_EM
+    )
+  );
+};
+
+// A plain shadow value in em: as given, or px / fontSize
+const shadowEm = (
+  canonical: unknown,
+  plain: unknown,
+  scale: number
+): number | undefined => {
+  const named = finiteNumber(canonical);
+  if (named !== undefined) {
+    return named;
+  }
+  const value = finiteNumber(plain);
+  return value === undefined ? undefined : value / scale;
+};
+
 const canonicalizeShadow = (shadow: unknown, fontSize?: number): unknown => {
   const record = asRecord(shadow);
   if (!record) {
     return shadow;
   }
-  const blurEm = emFrom(record.blurEm, record.blur, fontSize, 2);
-  const offsetXEm = emFrom(record.offsetXEm, record.offsetX, fontSize, 10);
-  const offsetYEm = emFrom(record.offsetYEm, record.offsetY, fontSize, 10);
+  const scale =
+    fontSize !== undefined && fontSize > 0 && shadowInPx(record) ? fontSize : 1;
+  const blurEm = shadowEm(record.blurEm, record.blur, scale);
+  const offsetXEm = shadowEm(record.offsetXEm, record.offsetX, scale);
+  const offsetYEm = shadowEm(record.offsetYEm, record.offsetY, scale);
   const next: Record<string, unknown> = { ...record };
   delete next.blur;
   delete next.offsetX;

@@ -26,6 +26,9 @@ const ASSET = {
 const text = (spec: Omit<TextSpec, "type">) =>
   buildText(elementSpec.parse({ ...spec, type: "text" }) as TextSpec, PAGE);
 
+const shadowOf = (shadow: TextSpec["shadow"]) =>
+  text({ fontSize: 100, shadow, text: "HI" });
+
 describe("buildText", () => {
   it("applies the friendly style fields", () => {
     const element = text({
@@ -87,6 +90,33 @@ describe("buildText", () => {
     expect(fromAdvanced).toMatchObject({
       fontSize: 100,
       shadow: { blurEm: 0.1, offsetXEm: 0.2, offsetYEm: 0.15 },
+    });
+  });
+
+  it("reads a whole shadow in one unit, so small px offsets stay px", () => {
+    // One field past the editor's range makes all three px (PR #8 review,
+    // F2: these were a 10 px blur with a 4 em, 400 px offset)
+    expect(
+      shadowOf({ blur: 10, color: "#000000", offsetX: 4, offsetY: 6 })
+    ).toMatchObject({
+      shadow: { blurEm: 0.1, offsetXEm: 0.04, offsetYEm: 0.06 },
+    });
+    expect(
+      shadowOf({ blur: 0, color: "#000000", offsetX: 4, offsetY: 4 })
+    ).toMatchObject({
+      shadow: { blurEm: 0, offsetXEm: 0.04, offsetYEm: 0.04 },
+    });
+    // At the editor's limits it is still em
+    expect(
+      shadowOf({ blur: 1, color: "#000000", offsetX: -0.5, offsetY: 0.5 })
+    ).toMatchObject({
+      shadow: { blurEm: 1, offsetXEm: -0.5, offsetYEm: 0.5 },
+    });
+    // Named em fields are never converted, even beside px ones
+    expect(
+      shadowOf({ blur: 10, color: "#000000", offsetYEm: 0.2 })
+    ).toMatchObject({
+      shadow: { blurEm: 0.1, offsetYEm: 0.2 },
     });
   });
 
@@ -298,6 +328,17 @@ describe("patchElement", () => {
         stroke: { color: "#000000", width: 8, widthEm: 0.02 },
       })
     ).toMatchObject({ stroke: { widthEm: 0.02 } });
+  });
+
+  it("reads a patched shadow in one unit", () => {
+    const element = text({ fontSize: 100, text: "HI" });
+    expect(
+      patchElement(element, {
+        shadow: { blur: 8, color: "#000000", offsetX: 0, offsetY: 4 },
+      })
+    ).toMatchObject({
+      shadow: { blurEm: 0.08, offsetXEm: 0, offsetYEm: 0.04 },
+    });
   });
 
   it("converts px by the font size the same patch sets", () => {

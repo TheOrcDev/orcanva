@@ -12,7 +12,12 @@ import type {
   TableElement,
   TextElement,
 } from "@/lib/document/schema";
-import { fontFaceKey, loadDocumentFonts } from "@/lib/export/server-fonts";
+import {
+  fontFaceKey,
+  linePathData,
+  lineWidth,
+  loadDocumentFonts,
+} from "@/lib/export/server-fonts";
 import type { LoadedFont } from "@/lib/export/server-fonts";
 import {
   FALLBACK_FAMILIES,
@@ -150,8 +155,11 @@ const wrapLines = (
   const maxWidth = Math.max(glyph, element.width);
   const lines: string[] = [];
   for (const paragraph of display.split("\n")) {
-    if (paragraph === "") {
-      lines.push("");
+    // Auto-width text grows to fit its lines and never wraps a word, as in
+    // the editor. Its stored width is only an estimate until an editor
+    // measures it (PR #8 review, F4).
+    if (element.autoWidth || paragraph === "") {
+      lines.push(paragraph);
       continue;
     }
     const words = paragraph.split(/\s+/u);
@@ -172,29 +180,6 @@ const wrapLines = (
   return lines.length > 0 ? lines : [""];
 };
 
-const measureWithFont = (font: LoadedFont, element: TextElement) => {
-  const options = {
-    kerning: true,
-    letterSpacing: element.letterSpacingEm,
-  };
-  return (text: string) =>
-    font.getAdvanceWidth(text, element.fontSize, options);
-};
-
-const linePath = (
-  font: LoadedFont,
-  text: string,
-  x: number,
-  y: number,
-  element: TextElement
-): string => {
-  const path = font.getPath(text, x, y, element.fontSize, {
-    kerning: true,
-    letterSpacing: element.letterSpacingEm,
-  });
-  return path.toPathData(2);
-};
-
 const textStroke = (element: TextElement): string =>
   element.stroke
     ? ` stroke="${svgAttr(element.stroke.color)}" stroke-width="${element.stroke.widthEm * element.fontSize}" paint-order="stroke fill"`
@@ -205,38 +190,53 @@ const textShadow = (element: TextElement): string =>
     ? ` filter="drop-shadow(${element.shadow.offsetXEm * element.fontSize}px ${element.shadow.offsetYEm * element.fontSize}px ${element.shadow.blurEm * element.fontSize}px ${svgAttr(element.shadow.color)})"`
     : "";
 
-const highlightRect = (element: TextElement, lineCount: number): string => {
+const highlightRect = (
+  element: TextElement,
+  lineCount: number,
+  width = element.width
+): string => {
   if (!element.highlight) {
     return "";
   }
   const lineHeight = element.fontSize * element.lineHeight;
   const pad = element.highlight.paddingEm * element.fontSize;
-  return `<rect x="${-pad}" y="${-pad}" width="${element.width + pad * 2}" height="${lineCount * lineHeight + pad * 2}" rx="${element.highlight.radiusEm * element.fontSize}" fill="${svgAttr(element.highlight.color)}"/>`;
+  return `<rect x="${-pad}" y="${-pad}" width="${width + pad * 2}" height="${lineCount * lineHeight + pad * 2}" rx="${element.highlight.radiusEm * element.fontSize}" fill="${svgAttr(element.highlight.color)}"/>`;
 };
 
 const textAsPaths = (element: TextElement, face: LoadedFont): string => {
-  const measure = measureWithFont(face, element);
+  const measure = (text: string) =>
+    lineWidth(face, text, element.fontSize, element.letterSpacingEm);
   const lines = wrapLines(element, measure);
+  const widths = lines.map(measure);
+  // Auto-width text is as wide as its longest line
+  const boxWidth = element.autoWidth ? Math.max(0, ...widths) : element.width;
   const lineHeight = element.fontSize * element.lineHeight;
   const paint = `fill="${svgAttr(element.fill)}"${textStroke(element)}`;
   const paths = lines
     .map((line, index) => {
-      const width = measure(line);
+      const width = widths[index] ?? 0;
       let x = 0;
       if (element.align === "center") {
-        x = (element.width - width) / 2;
+        x = (boxWidth - width) / 2;
       } else if (element.align === "right") {
-        x = element.width - width;
+        x = boxWidth - width;
       }
       const y = element.fontSize + index * lineHeight;
-      const d = linePath(face, line, x, y, element);
+      const d = linePathData(
+        face,
+        line,
+        x,
+        y,
+        element.fontSize,
+        element.letterSpacingEm
+      );
       return d ? `<path d="${svgAttr(d)}" ${paint}/>` : "";
     })
     .join("");
   const glyphs = textShadow(element)
     ? `<g${textShadow(element)}>${paths}</g>`
     : paths;
-  return `${highlightRect(element, lines.length)}${glyphs}`;
+  return `${highlightRect(element, lines.length, boxWidth)}${glyphs}`;
 };
 
 const textAsSvgText = (element: TextElement): string => {
@@ -257,7 +257,15 @@ const textAsSvgText = (element: TextElement): string => {
 
 const textSvg = (element: TextElement, fonts: FontMap): string => {
   const face = faceOf(element.fontId, element.weight, element.italic, fonts);
-  return face ? textAsPaths(element, face) : textAsSvgText(element);
+  if (!face) {
+    return textAsSvgText(element);
+  }
+  // A face that breaks even glyph by glyph costs its look, not the export
+  try {
+    return textAsPaths(element, face);
+  } catch {
+    return textAsSvgText(element);
+  }
 };
 
 const imageSvg = (
@@ -370,21 +378,20 @@ const tableCellTextSvg = (
   const ty = box.y + element.padding + element.fontSize;
   const face = faceOf(element.fontId, weight, italic, fonts);
   if (face) {
-    let tx = box.x + element.padding;
-    if (align === "center") {
-      tx =
-        box.x +
-        box.width / 2 -
-        face.getAdvanceWidth(text, element.fontSize) / 2;
-    } else if (align === "right") {
-      tx =
-        box.x +
-        box.width -
-        element.padding -
-        face.getAdvanceWidth(text, element.fontSize);
+    // A face that breaks even glyph by glyph falls back to <text> below
+    try {
+      const width = lineWidth(face, text, element.fontSize);
+      let tx = box.x + element.padding;
+      if (align === "center") {
+        tx = box.x + box.width / 2 - width / 2;
+      } else if (align === "right") {
+        tx = box.x + box.width - element.padding - width;
+      }
+      const d = linePathData(face, text, tx, ty, element.fontSize);
+      return d ? `<path d="${svgAttr(d)}" fill="${svgAttr(color)}"/>` : "";
+    } catch {
+      // Drawn as <text> below
     }
-    const d = face.getPath(text, tx, ty, element.fontSize).toPathData(2);
-    return d ? `<path d="${svgAttr(d)}" fill="${svgAttr(color)}"/>` : "";
   }
   const style = `font-family: ${family}; font-size: ${element.fontSize}px; font-weight: ${weight}; font-style: ${italic ? "italic" : "normal"};`;
   return `<text x="${box.x + placed.x}" y="${ty}" text-anchor="${placed.anchor}" fill="${svgAttr(color)}" style="${svgAttr(style)}">${escapeXml(text)}</text>`;
