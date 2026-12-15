@@ -1,6 +1,6 @@
 # 02. delete half the codebase without breaking anything
 
-Status: in progress
+Status: done (slice 1: unused files and packages, PR #28; slice 2: unused exports and types, PR #29; slice 3: what Tailwind reads, PR #30; closing audit and Result, this PR)
 
 Fit: partial (real dead-code/unused-export/duplication trim exists, but Orcanva is a clean 6-week-old codebase where cutting 50% without dropping features is not realistic)
 
@@ -226,10 +226,43 @@ Slice 1 kept `plans/` and `docs/` out of Tailwind's scan. It still read 57 other
 
 **Not done.** Exports only tests use (68 and 9 types) stay. Each needs its test looked at, so it isn't cheap, and removing them changes no shipped byte.
 
-## Result (fill in after the run)
+### Closing audit: is there another slice?
+
+Batch 3 (deduplication) was the plan's biggest hope, most of its 2,500–6,500 line estimate. Measured with `jscpd` 4.0.5 (read-only, `pnpm dlx`) over `app`, `components`, `lib`, `hooks` and `mcp`, leaving out tests and `components/ui`:
+
+| Threshold            | Clones | Duplicated lines | Share |
+| -------------------- | -----: | ---------------: | ----: |
+| 10 lines / 70 tokens |     16 |    281 of 76,675 | 0.37% |
+| 5 lines / 40 tokens  |    105 |  1,186 of 76,718 | 1.55% |
+
+- Merging a clone removes one side at best, so batch 3 can't remove more than about 600 lines (0.6%), and less once each shared helper is written.
+- The largest pairs are marketing pages (`background-remover` and `magic-eraser` share 41 lines), the comments and versions request helpers (28), and the graphic and image property panels (21).
+- `mcp/tools.ts` (673 lines) and `lib/webmcp/tools.ts` (733 lines) share only 50 lines of clones. They describe the same tools to two different hosts, with different dependencies, rather than repeating code.
+- Every one of those merges touches a working feature for a few dozen lines, and its output would have to be proven unchanged page by page. That isn't worth a slice here, so plan 02 closes without batch 3.
+- Exports only tests use (68 exports and 9 types, `knip --production`) stay, as slice 2 says: each needs its test judged, and no shipped byte changes.
+
+## Result
+
+```
+Prompt: delete half the codebase without breaking anything
+Baseline: 689 hand-written files, 93,561 lines (75,344 non-test), 54 packages (34 + 20 dev) at f266245; knip: 1 unused file, 1 unused dependency, 167 unused exports, 116 unused types; main CSS file 181,502 bytes (plan's own count at 4861ae4: 625 files, 83,672 lines, 53 packages)
+After: 689 files, 93,614 lines (75,314 non-test, -30; tests +83), 54 packages (33 + 21 dev) at 95acd3a; 44 lines of dead code deleted (kbd.tsx and 7 symbols), 3 unused re-exports gone, 199 symbols no longer exported, @dnd-kit/utilities removed; knip: 0 unused outside 4 folders left alone on purpose (72 exports there); main CSS 167,891 bytes (-13,611, -7.5%; gzip 27,706 -> 25,599); client JavaScript byte-identical throughout
+Target: delete 50% of the code (about 46,800 lines of 93,561) with identical behaviour. Real gain: under 0.05% of the lines deleted (44 of 93,561), 0.04% fewer non-test lines net, 1 runtime package fewer, 7.5% less CSS shipped, and CI now fails on any new unused file, dependency or export
+Why the gap: the codebase is young and clean; knip found 1 dead file and 8 dead symbols in 93,561 lines, duplication is 0.37-1.55%, and the rest is working features, which the plan forbids deleting; the shipped CSS was the one place with real waste, from docs Tailwind read
+Reviewed by: Gemini 4 Neon, findings closed: 3 (PR #28: 2 minor; PR #29: 1 minor; PR #30: none)
+Tests added: 2 fail on the old code (pnpm knip in CI, set up in knip.jsonc: fails on f266245 with the dead file and dependency, then on 9f97c31 with 102 exports and 109 types; tailwind-sources.test.ts: fails on main's globals.css with 19, then 57 files Tailwind shouldn't read)
+```
 
 - After value:
-- Real gain vs target:
-- Why the gap:
-- Review findings closed:
+  - Deleted: `components/ui/kbd.tsx` (26 lines); 7 symbols nothing used (`displayText` in `text-node.tsx`, `downloadSize`, `isInTransaction`, `konvaFontStyle`, `PhotoOutline`, `PhotoGlow`, `PhotoShadow`, 18 lines with their blank lines); 3 re-exports nothing imported; the `@dnd-kit/utilities` dependency.
+  - Un-exported: 199 symbols that only their own file uses.
+  - Shipped CSS: the main stylesheet lost 54 classes no page uses (kbd.tsx's 6, `drop-shadow` and the skills' 47), their keyframes and 23 theme variables.
+  - Same output, checked after every slice: client JavaScript byte-identical; prerendered pages identical apart from the random build ID and the CSS file name; server code identical apart from module IDs.
+- Real gain vs target: the target was half the code, about 46,800 lines. Real: 44 lines deleted and 30 fewer non-test lines net, which is under 0.05% and 0.04%. Counting the new tests, the repo has 53 more lines than before. The gains that matter are elsewhere: 7.5% less CSS in every page load, an accurate export surface (283 unused exports and types down to 72, all in folders kept on purpose), and a CI check that stops dead code coming back.
+- Why the gap: there was very little to delete. Knip, the compiler and the build agree on 1 dead file, 1 dead dependency and 8 dead symbols. Duplication is 0.37–1.55% (closing audit). Everything else is a working feature, and the plan rules out deleting those. The plan's own estimate (3–8%) was already about 6 to 17 times short of the prompt, and it relied mostly on deduplication that turned out not to exist.
+- Not done, stated plainly: batch 3 (deduplication, about 600 lines at most) and exports only tests use (77).
+- Review findings closed: PR #28 PASS with 2 minor (the Drizzle schema as a knip entry; markdown in Tailwind's scan, and the CSS numbers re-measured). PR #29 PASS with 1 minor (the `lib/auth` and `lib/email` ignores marked temporary). PR #30 PASS with none.
 - Follow-ups:
+  - Once auth and email are in scope, un-export their 7 local-only symbols and drop the 2 temporary knip ignores.
+  - The owner's call: delete `isAssetReferenced` (unused, but the documented check before any asset delete) or wire it into a cleanup.
+  - Unused shadcn parts in `components/ui` (58 exports) stay, so `shadcn add` stays drop-in.
