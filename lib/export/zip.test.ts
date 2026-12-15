@@ -1,3 +1,5 @@
+import { crc32 as zlibCrc32 } from "node:zlib";
+
 import { describe, expect, it } from "vitest";
 
 import { slugify } from "@/lib/document/geometry";
@@ -18,10 +20,35 @@ const join = (parts: readonly Uint8Array[]): Uint8Array => {
 
 const MODIFIED = new Date(2026, 10, 4, 13, 37, 42);
 
+// Bytes that look random, the same every run
+const noise = (length: number): Uint8Array => {
+  const out = new Uint8Array(length);
+  let state = 12_345;
+  for (let at = 0; at < length; at += 1) {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+    out[at] = Math.floor(state / 8_388_608);
+  }
+  return out;
+};
+
 describe("crc32", () => {
   it("matches the standard check value", () => {
     expect(crc32(bytes("123456789")).toString(16)).toBe("cbf43926");
     expect(crc32(new Uint8Array())).toBe(0);
+  });
+
+  it("agrees with zlib at every length up to 64, from any offset", () => {
+    const data = noise(80);
+    for (let offset = 0; offset < 8; offset += 1) {
+      for (let length = 0; length <= 64; length += 1) {
+        const part = data.subarray(offset, offset + length);
+        expect(crc32(part), `${length} bytes from ${offset}`).toBe(
+          zlibCrc32(part)
+        );
+      }
+    }
+    const large = noise(1024 * 1024 + 5);
+    expect(crc32(large)).toBe(zlibCrc32(large));
   });
 });
 

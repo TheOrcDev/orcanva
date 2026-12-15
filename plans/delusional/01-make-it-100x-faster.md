@@ -1,6 +1,6 @@
 # 01. make this 100x faster
 
-Status: in progress (slice 1: magic resize's grouping, cubic to quadratic)
+Status: in progress (slice 1: magic resize's grouping, PR #25, merged; slice 2: CRC-32 for ZIP export)
 
 Fit: partial (build, tests, bundle size, and pure-JS hot paths are measurable locally; runtime canvas FPS, WebGL, AI inference, and DB latency need `.env.local` + live services)
 
@@ -142,7 +142,39 @@ After Neon's review of PR #25 (PASS, 2 minor), both were fixed in the same PR:
 - **F1:** the timing test ran each shape twice back to back, at 1,500 items, and took 1.36 s under coverage, the slowest test file. It now takes turns, at 1,000 items, in about 0.6 s, and still fails on `main` (34.8, limit 6). Its comment states the measured ratios.
 - **F2:** this section now says who gains (dense designs of about 100 to 500 elements, not the 3 to 15 of a template) and why one layout shows 169 to 259 ms on `main`.
 
-**Not in this slice.** CRC-32 for ZIP export (123–155 ms per 20 MB), the test suite, typecheck, build and the client bundle (steps 2 and 4). Runtime canvas FPS, WebGL, AI and database latency stay **not measurable** here: there's no `.env.local`.
+**Not in this slice.** The test suite, typecheck, build and the client bundle (steps 2 and 4). Runtime canvas FPS, WebGL, AI and database latency stay **not measurable** here: there's no `.env.local`.
+
+### Slice 2: CRC-32 for ZIP export
+
+Re-measured at `3a3607b` (latest `main`). Downloading every page at once builds a ZIP on the main thread (`lib/export/zip.ts`, loaded by the export popover). Its files are stored, not compressed, so assembling it is little but a CRC-32 of every byte: on a 30-page export the checksum alone takes 234.0 ms and the whole archive 233.6 ms.
+
+**Why it was slow.** `crc32` walked the data a byte at a time with `for...of`, about 130 to 380 MB/s depending on the run. In a side-by-side prototype on 20 MB (`node:zlib` as the check): the same loop indexed was 4.2 times quicker, slicing by 4 8.8 times, by 8 11 times, by 16 11.7 times (with a table twice as big).
+
+**Fix.** Slicing by 8 (Kounavis and Berry, Intel, 2005): table 0 is the usual byte table, and table k holds what a byte does to the CRC when k more zero bytes follow. Each step reads 8 bytes as two little-endian words through a `DataView` and makes 8 lookups; leftover bytes go a byte at a time. The tables take 8 KB. The checksum is the same function of the bytes, so ZIP output is byte-identical; `pnpm formats:check` reads `pages.zip` back with Info-ZIP, Python's zipfile (which checks every CRC) and bsdtar, and passes.
+
+**Before / after: cold and warmed are different stories.** V8's optimizing compiler takes over `main`'s byte-at-a-time loop at a point that varies from run to run. Before that it runs at about 6.0 ms per MB, after it at 2.6 (`scripts/bench-crc-warmup.ts curve-3mb`: after 66 MB in one run, not within 120 MB in another, and not within 12 calls of 20 MB). A tab that exports once runs it cold. The sliced loop runs at 0.47 to 0.69 ms per MB from its second call on.
+
+`node --import tsx scripts/bench-crc-warmup.ts <mode>`, each run a fresh process:
+
+|  | `main` | this branch | faster |
+| --- | --- | --- | --- |
+| **Cold:** first CRC-32 of 20 MB (3 runs) | 124.1 / 125.2 / 125.7 ms | 13.1 / 13.3 / 17.5 ms | **about 7–10×** |
+| **Cold:** first ZIP of 30 pages of 3 MB, 90 MB (3 runs) | 308.9 / 387.3 / 510.4 ms | 60.4 / 60.5 / 70.5 ms | **about 5–8×** |
+| **Warmed:** CRC-32 of 20 MB, once `main` is optimized | 51.8 ms | 9.5–13.8 ms | **about 4–5×** |
+| **Warmed:** ZIP of 90 MB (median of 10, 3 runs) | 233.6 / 233.7 / 234.6 ms | 61.8 / 61.9 / 62.2 ms | **about 3.8×** |
+
+On a one-off export the gain is about 5 to 10 times; once V8 has optimized the old loop, about 4 to 5. The first version of this PR headlined "about 12×": its 20 MB rows (`scripts/bench-hot-paths.ts`) caught `main` before V8 optimized it (113–117 ms) while its 90 MB row caught it after (232–235 ms, 2.6 ms per MB). That's most of the gap between 12× and 3.8×. A little is cache: the sliced loop takes 0.47 ms per MB on data that fits in this CPU's cache and 0.69 on 90 MB that doesn't (1.45×). Neon's review of this PR found the tier-up and measured the same shape: 20 MB 50.6–51.7 → 9.24–13.6 ms warmed (3.8–5.5×), 90 MB 3.77×.
+
+What an export costs end to end (drawing each page to an image in the browser) is **not measured** here: only the archive is. For a one-off 30-page download of 3 MB images, assembling it goes from about 0.3 to 0.5 s of frozen tab to about 60 to 70 ms.
+
+**Test that fails on `main`.** `lib/export/crc32-speed.test.ts` → `is at least 3 times as quick as a byte at a time`. It times `crc32` against the textbook byte-at-a-time loop (with a `Uint32Array` table, as `main`'s) on the same 4 MB, taking turns for 3 rounds and keeping each one's quickest run. Here crc32 is 11.1 to 12.6 times as quick (11.1 to 11.6 under coverage); `main`'s, the same loop, is 0.99 to 1.03 and the test fails (with and without coverage). It has a file of its own so both start cold: in `zip.test.ts`, the ZIP tests warmed `crc32` up first, and `main`'s then measured 2.0 to 2.2 against its cold twin. A first cut called a small helper for each table lookup: under coverage, which counts every call, it measured 1.19 against `main`'s 1.30 and couldn't tell them apart, so the lookups are written out.
+
+Guards in `lib/export/zip.test.ts`, passing on both: the standard check value (`cbf43926` for "123456789"); `node:zlib` agrees at every length from 0 to 64 bytes, from offsets 0 to 7 (the word reads must work on any alignment), and on 1 MB.
+
+After Neon's review of PR #26 (PASS, 2 minor), both were fixed in the same PR:
+
+- **F1:** the headline "about 12×" became cold against warmed, as above: about 5 to 10 times on a one-off export, about 4 to 5 once V8 optimizes the old loop. The gap is mostly that tier-up, plus a little cache.
+- **F2:** the test's reference table was a plain `Array` of large numbers, slower than `main`'s `Uint32Array`, which flattered the fix. It's a `Uint32Array` now; the limit went from 4 to 3, and the test moved to its own file so the reference and `crc32` both start cold.
 
 ## Result (fill in after the run)
 
