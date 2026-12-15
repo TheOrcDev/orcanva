@@ -1,6 +1,6 @@
 # 06. find every memory leak
 
-Status: in progress (slice 1: the font-box and colour caches, PR #22, merged; slice 2: the decoded-image cache)
+Status: done (slice 1: the font-box and colour caches, PR #22; slice 2: the decoded-image cache, PR #23; closing audit and Result, this PR)
 
 Fit: partial (static leak audit and Node heap soak tests for pure modules & MCP work locally; live-editor browser heap soaks require `.env.local` + Postgres/R2 + Playwright)
 
@@ -202,10 +202,57 @@ Neon's re-review at `c46efe5` (PASS, 1 minor; it re-ran the soak independently: 
 
 Measured after (this branch): 3 of 7 listed caches fixed, 3 shown bounded, 1 left (the resident AI model); 131 test files (1,208 tests and 1 expected fail), all passing; `lib/` lines covered 69.21%.
 
-## Result (fill in after the run)
+### Closing audit: what's left after slice 2
 
-- After value:
-- Real gain vs target:
-- Why the gap:
-- Review findings closed:
-- Follow-ups:
+Re-checked at `fe93207` (latest `main`), to decide whether another slice is worth it. Only a measured leak would be.
+
+**Store soak (step 1).** `node --expose-gc --import tsx scripts/soak-store.ts`: a design of 20 photos in a real editor store. Each of 10 rounds makes 1,000 edits (moving a photo), then undoes 50 and redoes them. No server confirms the writes, so the queue of unsent writes is at its largest.
+
+| Run | `heapUsed` round 2 | round 10 | growth, round 2 → 10 |
+| --- | --- | --- | --- |
+| `main` at `fe93207`, three runs | 13.16 / 13.02 / 13.00 MB | 13.22 / 13.07 / 13.07 MB | **0.06 / 0.05 / 0.07 MB** over 8,000 edits |
+| Same, undo history uncapped (`HISTORY_LIMIT` 1,000,000, not committed) | 14.69 MB | 21.18 MB | **6.49 MB** |
+
+So the soak does see growth when there is some, and as shipped the store is flat. Unsent writes stay at 20, one per photo: they're keyed by element, not by edit.
+
+**The rest of the baseline's list, read one by one:**
+
+| Baseline item | What it is | Verdict |
+| --- | --- | --- |
+| `lib/ai/client.ts`, 2 listeners, 0 removed | on the one worker per tab; a crashed worker is terminated and dropped with them | not a leak |
+| `lib/ai/worker.ts`, 1 listener | the worker's own `message` handler, for its whole life | not a leak |
+| `lib/image-filters/renderer.ts`, 1 listener | `webglcontextlost` on each renderer's own canvas, dropped with it | not a leak |
+| `lib/webmcp/register.ts`, 1 listener | `abort` on the registration's signal, `{ once: true }` | not a leak |
+| `lib/export/prepare.ts`, 1 frame, 0 cancelled | one frame per export, awaited | not a leak |
+| `lib/photo-effects/scheduler.ts`, 1 frame | one frame per flush while work is queued; owners are dropped when done, held, released (on unmount too) or after 120 tries | not a leak |
+| `comment-pins.tsx`, 2 frames, 1 cancelled | one loop that reassigns its request; the cleanup cancels the current one | not a leak |
+| Object URLs, 7 created, 13 revoked | every one is revoked on replace, on unmount or after a timeout | not a leak |
+| `lib/ai/worker.ts` `models` | one heavy model stays loaded once used, by design, so the next run is quick | not growth; idle disposal is a product choice, not a leak fix |
+
+No measured leak is left that's worth a slice, so plan 06 closes here.
+
+## Result
+
+```
+Prompt: find every memory leak
+Baseline: 7 module caches that never evict, 4 files with unmatched listeners, 3 with unmatched animation frames (static scan at 4861ae4); runtime heap not measured
+After: 3 caches grew without bound and are capped (font boxes, CSS colours, decoded images); Node soaks from round 2 to 10 go from 20.52 MB to 0.01 MB (80,000 new keys) and from 40.11 MB to 0.06 MB (160 new photos, signed-in viewer); the other 4 caches, the listeners, frames and object URLs are bounded or released; the editor store is flat (0.05 to 0.07 MB over 8,000 edits)
+Target: zero leaks in every long-running browser and server path. Real gain: every leak a Node soak or a read could find here is fixed or shown bounded; the live browser (Konva, WebGL, Realtime, the AI worker) is not measured
+Why the gap: a live-editor heap soak needs .env.local, a database and storage, which this machine doesn't have, and a stand-in Image is not a browser's decoded bitmap
+Reviewed by: Gemini 4 Neon, findings closed: 5 (PR #22: 2 minor; PR #23: 1 major and 1 minor, then 1 minor on re-review)
+Tests added: 4 fail on main (slice 1: 2; slice 2: 2), 4 more fail on slice 2's first cut, the rest fail on seeded breaks; lib/lru.test.ts, lib/editor/image-cache.test.ts, lib/editor/editor-images.test.ts
+```
+
+- After value: **3 of 7** listed caches grew without bound, and all 3 are capped. The other 4 are bounded by a catalog (graphics in the browser and the MCP server, fonts) or by design (the one resident AI model).
+  - Font boxes (`lib/text/canvas.ts`) and CSS colours (`lib/photo-effects/color.ts`): a 512 and a 256 entry LRU (`lib/lru.ts`). Soak growth **20.52 MB → 0.01 MB** from round 2 to 10, 80,000 new keys.
+  - Decoded images (`lib/editor/image-cache.ts`): the photos the open design's pages use and a version preview's stay; of the rest, the 16 used most recently. Soak growth **40.11 MB → 0.06 MB** over 160 new photos, signed-in viewer with a 200-photo library.
+- Listeners, animation frames, object URLs: all **14** files the baseline flagged (4 listener, 3 animation-frame, 7 object-URL) were read, and each releases with its owner or is one-shot. None was changed, because none grows.
+- Editor store: **0.05 to 0.07 MB** growth over 8,000 edits, with no server confirming writes. The soak grows 6.49 MB with the undo cap lifted, so it can see a leak.
+- Real gain vs target: the target was zero leaks everywhere. Real: every leak this machine can measure is fixed, about 40 MB per 160 photos and 20 MB per 80,000 font sizes or colours in a long session. The live browser is not proven leak-free.
+- Not measured, stated plainly:
+  - Live-editor heap in Chromium (Konva stages, WebGL textures, Realtime sockets, the ONNX worker): needs `.env.local` with a test database and storage, plus a Playwright soak with CDP heap snapshots across 20 rounds (step 5). Not written here, because it couldn't be run.
+  - A browser's real decoded-bitmap memory: the soaks use a 256 KB stand-in per image.
+  - PDF and ZIP exports were not soaked: they build bytes and return them, holding nothing between runs.
+- Why the gap: no `.env.local`, database or storage on this machine (by rule), so nothing runs in a live editor.
+- Review findings closed: PR #22 PASS, 2 minor (soak colour keys wrapped; LRU recency tests), both fixed. PR #23 NOT PASS, 1 major (the first cut pinned the viewer's whole library) and 1 minor (a test count), both fixed; then PASS with 1 minor (no test for two owners pinning one URL), fixed before merging.
+- Follow-ups: the browser soak once a test environment exists; whether to unload the AI model after an idle period (a product call, not a leak).
