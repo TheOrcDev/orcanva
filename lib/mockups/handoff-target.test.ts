@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { createDocument, createMockupElement } from "@/lib/document/factories";
 import type { MockupElement } from "@/lib/document/schema";
 import { insertElement, updateElement } from "@/lib/editor/document-ops";
-import { fillMockup } from "@/lib/editor/mockups";
-import { createEditorStore } from "@/lib/editor/store";
+import { fillMockup, setMockupCrop } from "@/lib/editor/mockups";
+import { createEditorStore, selectDocument } from "@/lib/editor/store";
 import type { EditorStoreApi } from "@/lib/editor/store";
 import { findDevice } from "@/lib/mockups/catalog";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
@@ -200,6 +200,103 @@ describe("putting a handed-over picture in place", () => {
     expect(store.getState().activePageId).toBe("d");
     const id = put(store, target);
     expect(mockupsOn(store, "d")).toMatchObject([{ assetId: PICTURE_ID, id }]);
+  });
+});
+
+// A filled phone on the target's page, being reframed
+const adjustAnother = (store: EditorStoreApi) => {
+  const other = createMockupElement(PAGE, PHONE, OTHER_PICTURE_ID, PHOTO);
+  store.getState().change((doc) => insertElement(doc, other));
+  store.getState().startCrop(other.id);
+  store.getState().change((doc) => setMockupCrop(doc, other.id, CROP));
+  return other;
+};
+
+const mockupOn = (store: EditorStoreApi, pageId: string, id: string) =>
+  mockupsOn(store, pageId).find((mockup) => mockup.id === id);
+
+describe("a handed-over picture landing while something is being adjusted", () => {
+  it("keeps the picture when the adjustment is cancelled", () => {
+    const store = setup();
+    const target = start(store);
+    const other = adjustAnother(store);
+    expect(put(store, target)).toBe(target.mockupId);
+    store.getState().finishCrop(false);
+    expect(mockupOn(store, "d", other.id)).toMatchObject({
+      crop: other.crop,
+    });
+    expect(mockupOn(store, "d", target.mockupId)).toMatchObject({
+      assetId: PICTURE_ID,
+      crop: CROP,
+    });
+    // A step of its own, before the empty phone was added
+    store.getState().undo();
+    expect(mockupOn(store, "d", target.mockupId)).toMatchObject({
+      assetId: null,
+    });
+    store.getState().redo();
+    expect(mockupOn(store, "d", target.mockupId)).toMatchObject({
+      assetId: PICTURE_ID,
+    });
+  });
+
+  it("keeps the picture when an adjustment on the page on screen is cancelled", () => {
+    const store = setup();
+    const target = start(store);
+    store.getState().setActivePage("p2");
+    const other = adjustAnother(store);
+    expect(put(store, target)).toBe(target.mockupId);
+    store.getState().finishCrop(false);
+    expect(mockupOn(store, "p2", other.id)).toMatchObject({
+      crop: other.crop,
+    });
+    expect(mockupOn(store, "d", target.mockupId)).toMatchObject({
+      assetId: PICTURE_ID,
+    });
+  });
+
+  it("is undone after a kept adjustment", () => {
+    const store = setup();
+    const target = start(store);
+    const other = adjustAnother(store);
+    put(store, target);
+    store.getState().finishCrop(true);
+    store.getState().undo();
+    expect(mockupOn(store, "d", other.id)).toMatchObject({
+      crop: other.crop,
+    });
+    expect(mockupOn(store, "d", target.mockupId)).toMatchObject({
+      assetId: PICTURE_ID,
+    });
+    store.getState().undo();
+    expect(mockupOn(store, "d", target.mockupId)).toMatchObject({
+      assetId: null,
+    });
+  });
+
+  it("leaves a target that a change under way has changed", () => {
+    const store = setup();
+    const target = start(store);
+    const [placed] = selectDocument(store.getState()).elements;
+    // A drag of the target, cancelled after the picture lands
+    store.getState().begin();
+    store
+      .getState()
+      .change((doc) =>
+        updateElement(doc, target.mockupId, { x: (placed?.x ?? 0) + 50 })
+      );
+    const id = put(store, target);
+    expect(id).not.toBe(target.mockupId);
+    store.getState().rollback();
+    expect(mockupOn(store, "d", target.mockupId)).toMatchObject({
+      assetId: null,
+    });
+    expect(selectDocument(store.getState()).elements[0]).toMatchObject({
+      x: placed?.x,
+    });
+    expect(mockupOn(store, "d", id ?? "")).toMatchObject({
+      assetId: PICTURE_ID,
+    });
   });
 });
 

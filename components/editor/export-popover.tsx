@@ -43,6 +43,7 @@ import {
 } from "@/lib/export/render-page";
 import type { ExportFormat, RenderOptions } from "@/lib/export/render-page";
 import { formatSize } from "@/lib/format";
+import { UndrawnMockupError } from "@/lib/mockups/undrawn";
 
 type DownloadFormat = ExportFormat | "pdf";
 type PageScope = "this" | "all";
@@ -153,7 +154,12 @@ const downloadPages = async ({
       node,
       render,
       pages,
-      { format: "jpeg", pixelRatio: ratio, quality: quality / 100 },
+      {
+        failOnUndrawnMockups: true,
+        format: "jpeg",
+        pixelRatio: ratio,
+        quality: quality / 100,
+      },
       progress
     );
     const { PT_PER_PX, pdfBlob } = await loadPdf();
@@ -177,6 +183,7 @@ const downloadPages = async ({
     render,
     pages,
     {
+      failOnUndrawnMockups: true,
       format,
       pixelRatio: size,
       quality: format === "png" ? undefined : quality / 100,
@@ -246,8 +253,14 @@ export const ExportPopover = ({ compact = false }: { compact?: boolean }) => {
           store,
           transparent: supportsTransparency && transparent,
         });
-      } catch {
-        toast.add({ title: "Export failed", type: "error" });
+      } catch (error) {
+        toast.add({
+          // Say why when it's a mockup this browser couldn't draw
+          description:
+            error instanceof UndrawnMockupError ? error.message : undefined,
+          title: "Export failed",
+          type: "error",
+        });
       }
       setProgress(null);
     });

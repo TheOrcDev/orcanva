@@ -209,6 +209,17 @@ describe("switchDevice", () => {
     expect(mockupElementSchema.safeParse(phone).success).toBe(true);
   });
 
+  it("changes nothing for the device the mockup already shows", () => {
+    // The picture was panned and zoomed on the phone's screen
+    const mockup: MockupElement = {
+      ...createMockupElement(PAGE, TEST_PHONE, PHOTO.id, PHOTO),
+      crop: { height: 0.25, width: 0.125, x: 0.5, y: 0.25 },
+    };
+    const document = documentWith(mockup);
+    expect(switchDevice(document, mockup.id, TEST_PHONE, PHOTO)).toBe(document);
+    expect(switchDevice(document, mockup.id, TEST_PHONE)).toBe(document);
+  });
+
   it("renames a mockup named after its device, and keeps a typed name", () => {
     const mockup = createMockupElement(PAGE, TEST_PHONE);
     const renamed = { ...mockup, id: "renamed", name: "Hero shot" };

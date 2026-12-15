@@ -15,6 +15,11 @@ import {
 } from "@/lib/document/schema";
 import type { Background, DesignElement } from "@/lib/document/schema";
 
+// The newest DOCUMENT_VERSION a tab's code reads, which it sends with its
+// saves and restores; missing from tabs from before it was sent (see
+// LEGACY_CLIENT_VERSION)
+export const clientDocumentVersion = z.number().int().min(1).max(1000);
+
 // What POST /api/designs/[id]/changes accepts. Editors from before pages
 // are still open after the deploy that adds them and keep sending their
 // shape until they reload: no page on elements, and `page` (the size plus
@@ -22,9 +27,7 @@ import type { Background, DesignElement } from "@/lib/document/schema";
 export const changesPayload = z.object({
   clientId: z.uuid(),
   deletes: z.array(z.string().min(1).max(64)).max(MAX_ELEMENTS),
-  // The newest DOCUMENT_VERSION the tab's code reads; missing from tabs
-  // from before it was sent (see LEGACY_CLIENT_VERSION)
-  documentVersion: z.number().int().min(1).max(1000).optional(),
+  documentVersion: clientDocumentVersion.optional(),
   elements: z
     .array(
       z.object({
@@ -79,9 +82,9 @@ export const changesPayload = z.object({
 
 type ChangesPayload = z.output<typeof changesPayload>;
 
-// What a batch without `documentVersion` is taken to read: tabs from before
-// it was sent read version 2 (pages) or older. Tabs from before pages are
-// stopped by the design's version on the client (G2), as before.
+// What a batch or restore without `documentVersion` is taken to read: tabs
+// from before it was sent read version 2 (pages) or older. Tabs from before
+// pages are stopped by the design's version on the client (G2), as before.
 export const LEGACY_CLIENT_VERSION = 2;
 
 export interface ElementWriteInput {

@@ -294,8 +294,12 @@ type RestoreOutcome =
   | { status: "restored"; txid: string; restoreVersionId: string }
   // No such version, or the viewer may not manage the design's history
   | { status: "not-found" }
-  // The version was written with another document version
-  | { status: "outdated" };
+  // The design is stored with a newer document version than the restoring
+  // tab's code reads (a tab from before mockups on a design that holds one):
+  // that tab must reload before it may replace anything
+  | { status: "outdated" }
+  // The version was written with a document version this code can't read
+  | { status: "unreadable" };
 
 // Puts a design back to one of its versions, in one statement, for the
 // owner and people it's shared with:
@@ -317,14 +321,28 @@ type RestoreOutcome =
 // A version is restored when this code can read its document version and
 // it's no newer than the design's (every upgrade so far keeps elements as
 // they are, so a version from before pages restores into a design with
-// pages).
+// pages), and when the restoring tab's code (`clientVersion`, its
+// DOCUMENT_VERSION) reads the design as stored: a tab that hasn't seen the
+// first mockup arrive would otherwise put back a version from before it and
+// delete the mockup, as the save statement refuses to let it.
+//
+// Both that and access are decided on the design row `locked` locks, as in
+// changesStatement: under READ COMMITTED, SELECT FOR UPDATE that waited for
+// a concurrent write returns the row as that write left it, where a plain
+// read keeps the statement's older snapshot
+// (https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED).
+// So a restore that waited behind the save that wrote the first mockup is
+// refused as outdated, not taken for a design the viewer lost.
 export const restoreVersion = async ({
   clientId,
+  clientVersion,
   designId,
   versionId,
   viewer,
 }: {
   clientId: string;
+  // The newest document version the restoring tab's code reads
+  clientVersion: number;
   designId: string;
   versionId: string;
   viewer: { id: string; name: string };
@@ -332,6 +350,7 @@ export const restoreVersion = async ({
   const result = await getDb().execute<{
     allowed: number;
     found: number;
+    outdated: boolean;
     restore_id: string | null;
     restored: number;
     txid: string;
@@ -353,6 +372,13 @@ export const restoreVersion = async ({
     first_page AS (
       SELECT id, background FROM version_pages ORDER BY ${PAGE_ORDER} LIMIT 1
     ),
+    -- The design row, locked, as it is once every write that got there
+    -- first has committed (see above)
+    locked AS (
+      SELECT id, version FROM designs
+      WHERE designs.id = ${designId}::uuid AND ${managesHistory(viewer.id)}
+      FOR UPDATE
+    ),
     design AS (
       UPDATE designs SET
         width = version.width,
@@ -363,10 +389,10 @@ export const restoreVersion = async ({
         last_writer = ${`u:${viewer.id}`},
         restore_seq = restore_seq + 1,
         restored_by_name = ${viewer.name}
-      FROM version
-      WHERE designs.id = ${designId}::uuid
-        AND ${managesHistory(viewer.id)}
-        AND version.doc_version <= designs.version
+      FROM version, locked
+      WHERE designs.id = locked.id
+        AND locked.version <= ${clientVersion}
+        AND version.doc_version <= locked.version
         AND version.doc_version <= ${DOCUMENT_VERSION}
       RETURNING designs.id
     ),
@@ -427,8 +453,8 @@ export const restoreVersion = async ({
     )
     SELECT pg_current_xact_id()::text AS txid,
       (SELECT count(*) FROM version)::int AS found,
-      (SELECT count(*) FROM designs
-        WHERE designs.id = ${designId}::uuid AND ${managesHistory(viewer.id)})::int AS allowed,
+      (SELECT count(*) FROM locked)::int AS allowed,
+      EXISTS (SELECT 1 FROM locked WHERE locked.version > ${clientVersion}) AS outdated,
       (SELECT count(*) FROM design)::int AS restored,
       (SELECT id FROM saved) AS restore_id
   `);
@@ -436,8 +462,11 @@ export const restoreVersion = async ({
   if (!(row?.found && row.allowed)) {
     return { status: "not-found" };
   }
-  if (!(row.restored && row.restore_id)) {
+  if (row.outdated) {
     return { status: "outdated" };
+  }
+  if (!(row.restored && row.restore_id)) {
+    return { status: "unreadable" };
   }
   return {
     restoreVersionId: row.restore_id,

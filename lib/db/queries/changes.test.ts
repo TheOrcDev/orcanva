@@ -2,6 +2,7 @@
 // a design that holds a mockup refuses batches from code that can't read it
 import type { PGlite } from "@electric-sql/pglite";
 import { sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { changesStatement } from "@/lib/db/queries/changes";
@@ -28,26 +29,29 @@ interface Saved {
 
 let db: PGlite;
 
+const statementOf = (
+  clientVersion: number
+): Parameters<typeof changesStatement>[0] => ({
+  clientId: CLIENT,
+  clientVersion,
+  deletes: [],
+  designId: DESIGN,
+  firstPageBackground: null,
+  name: null,
+  pageDeletes: [],
+  pages: [],
+  size: null,
+  viewer: null,
+  writes: [],
+});
+
 const save = async (
   clientVersion: number,
   changes: Partial<Parameters<typeof changesStatement>[0]>
 ): Promise<Saved> => {
   const [row] = await runSql<Saved>(
     db,
-    changesStatement({
-      clientId: CLIENT,
-      clientVersion,
-      deletes: [],
-      designId: DESIGN,
-      firstPageBackground: null,
-      name: null,
-      pageDeletes: [],
-      pages: [],
-      size: null,
-      viewer: null,
-      writes: [],
-      ...changes,
-    })
+    changesStatement({ ...statementOf(clientVersion), ...changes })
   );
   if (!row) {
     throw new Error("The statement returned no row");
@@ -131,5 +135,37 @@ describe("changesStatement and document versions", () => {
       found: 0,
       outdated: false,
     });
+  });
+});
+
+// PGlite is one connection, so two batches can't race here. What makes the
+// race safe is the statement's shape: under READ COMMITTED a plain read of
+// `designs` keeps the statement's snapshot, while SELECT FOR UPDATE returns
+// the row as a write it waited behind left it. Both the update and the
+// `outdated` flag must come from that locked row, or a batch from older
+// code that waited behind the first mockup's batch reads "gone" (404).
+describe("changesStatement under concurrent writes", () => {
+  const text = new PgDialect().sqlToQuery(
+    changesStatement(statementOf(LEGACY))
+  ).sql;
+  const finalSelect = text.slice(text.lastIndexOf("SELECT pg_current_xact_id"));
+
+  it("locks the design row it checks access on", () => {
+    expect(text).toMatch(
+      /locked AS \(\s*SELECT id, version FROM designs\s+WHERE[^)]*"designs"\."visibility"[\s\S]*?FOR UPDATE\s*\)/u
+    );
+  });
+
+  it("updates the design only through the locked row", () => {
+    expect(text).toMatch(
+      /WHERE id IN \(SELECT id FROM locked WHERE version <= \$\d+\)\s+RETURNING/u
+    );
+  });
+
+  it("says outdated from the locked row, not the statement's snapshot", () => {
+    expect(finalSelect).toMatch(
+      /EXISTS \(SELECT 1 FROM locked WHERE version > \$\d+\) AS outdated/u
+    );
+    expect(finalSelect).not.toMatch(/FROM designs/u);
   });
 });

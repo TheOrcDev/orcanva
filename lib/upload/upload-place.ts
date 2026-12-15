@@ -1,3 +1,4 @@
+import { isDeepEqual } from "@/lib/collab/equal";
 import {
   createImageElement,
   createMockupElement,
@@ -9,7 +10,7 @@ import { findElement, insertElement } from "@/lib/editor/document-ops";
 import { fillFrame } from "@/lib/editor/frames";
 import { fillMockup } from "@/lib/editor/mockups";
 import type { EditorAsset, EditorStoreApi } from "@/lib/editor/store";
-import { selectDocument } from "@/lib/editor/store";
+import { changedInOpenStep, selectDocument } from "@/lib/editor/store";
 import { findDevice } from "@/lib/mockups/catalog";
 
 // Where an upload goes, worked out when it starts: the page on screen then
@@ -30,14 +31,35 @@ interface UploadTarget {
   deviceId: string | null;
   // The picture it showed (null when empty)
   assetId: string | null;
+  // How it showed it: everything filling it sets afresh (fillFrame,
+  // fillMockup) besides the picture, so newer framing isn't lost
+  look: TargetLook;
 }
 
 type FillTarget = Extract<DesignElement, { type: "frame" | "mockup" }>;
+
+type TargetLook =
+  | Pick<FillTarget, "crop">
+  | Pick<
+      Extract<FillTarget, { type: "frame" }>,
+      "crop" | "filter" | "flipX" | "flipY"
+    >;
+
+const lookOf = (element: FillTarget): TargetLook =>
+  element.type === "frame"
+    ? {
+        crop: element.crop,
+        filter: element.filter,
+        flipX: element.flipX,
+        flipY: element.flipY,
+      }
+    : { crop: element.crop };
 
 const targetOf = (element: FillTarget): UploadTarget => ({
   assetId: element.assetId,
   deviceId: element.type === "mockup" ? element.deviceId : null,
   id: element.id,
+  look: lookOf(element),
   type: element.type,
 });
 
@@ -61,8 +83,9 @@ export const recordSpot = (
 };
 
 // The target is still ours to fill: there, unlocked, the same device and
-// showing what it showed when the upload started. Otherwise someone
-// changed it meanwhile and the picture mustn't go over that.
+// showing what it showed, framed as it was, when the upload started.
+// Otherwise someone changed it meanwhile and the picture mustn't go over
+// that.
 const isUnchanged = (
   element: DesignElement | undefined,
   target: UploadTarget
@@ -71,7 +94,8 @@ const isUnchanged = (
   element.type === target.type &&
   !element.locked &&
   element.assetId === target.assetId &&
-  (element.type !== "mockup" || element.deviceId === target.deviceId);
+  (element.type !== "mockup" || element.deviceId === target.deviceId) &&
+  isDeepEqual(lookOf(element), target.look);
 
 const pageSize = (document: DesignDocument): Size => ({
   height: document.height,
@@ -148,8 +172,8 @@ type PlaceResult =
   | { status: "unchanged" };
 
 // Puts the uploaded picture on the page the upload started on (the page on
-// screen when that page is gone), as one undo step, selecting it when that
-// page is on screen
+// screen when that page is gone), as an undo step of its own (never part
+// of a drag or crop under way), selecting it when that page is on screen
 export const placeUpload = (
   store: EditorStoreApi,
   spot: UploadSpot,
@@ -166,9 +190,13 @@ export const placeUpload = (
   }
   const before = page.doc.document;
   // The target and the drop point belong to the recorded page; on the
-  // page on screen instead the picture goes in the middle
+  // page on screen instead the picture goes in the middle. A target that a
+  // change still under way (a drag, a crop) has changed counts as changed:
+  // cancelling that change would take the picture off it too.
   const element =
-    recorded && spot.target ? findElement(before, spot.target.id) : undefined;
+    recorded && spot.target && !changedInOpenStep(state, spot.target.id)
+      ? findElement(before, spot.target.id)
+      : undefined;
   const { added, id, recipe } = placementOn(
     before,
     spot.target,
@@ -180,7 +208,7 @@ export const placeUpload = (
 
   if (page.id === state.activePageId) {
     // `change` refuses past the element limit and says so
-    state.change(recipe);
+    state.change(recipe, { ownStep: true });
   } else {
     // Another page than the one on screen: only that page changes
     const elements = state.pages.reduce(
@@ -190,8 +218,9 @@ export const placeUpload = (
     if (elements + added > MAX_ELEMENTS) {
       return { status: "full" };
     }
-    state.changeAllPages((document) =>
-      document === before ? recipe(document) : document
+    state.changeAllPages(
+      (document) => (document === before ? recipe(document) : document),
+      { ownStep: true }
     );
   }
 

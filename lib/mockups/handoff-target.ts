@@ -9,6 +9,7 @@ import type {
 } from "@/lib/document/schema";
 import { insertElement } from "@/lib/editor/document-ops";
 import { fillMockup, setMockupCrop } from "@/lib/editor/mockups";
+import { changedInOpenStep } from "@/lib/editor/store";
 import type { EditorStoreApi } from "@/lib/editor/store";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
 
@@ -62,11 +63,16 @@ export const openMockupOf = (
 // for, locked, or filled by someone else), so a new mockup with the
 // picture goes on the target's page beside it, never over newer work. When
 // that page is gone too, the page on screen takes it, since the viewer
-// still asked for the picture. `mockupId` null means a new mockup.
+// still asked for the picture. `mockupId` null means a new mockup. A
+// target that `busy` says a change under way (a drag) has changed is left
+// too: cancelling that change would take the picture off it. (The target
+// is empty, so there's no framing on it to lose and its crop isn't
+// checked.)
 export const handoffPlacement = (
   pages: readonly PageView[],
   activePageId: string,
-  target: HandoffTarget
+  target: HandoffTarget,
+  busy: (id: string) => boolean = () => false
 ): { pageId: string; mockupId: string | null } => {
   const page = pages.find((entry) => entry.id === target.pageId);
   if (!page) {
@@ -75,7 +81,7 @@ export const handoffPlacement = (
   const mockup = page.doc.document.elements.find(
     (element) => element.id === target.mockupId
   );
-  return isOpenMockup(mockup, target.deviceId)
+  return isOpenMockup(mockup, target.deviceId) && !busy(mockup.id)
     ? { mockupId: mockup.id, pageId: page.id }
     : { mockupId: null, pageId: page.id };
 };
@@ -90,9 +96,11 @@ const showPicture = (
   return crop ? setMockupCrop(filled, id, crop) : filled;
 };
 
-// Puts the uploaded picture where handoffPlacement says, as one undo step,
-// selecting it when it's on the page on screen. Resolves to the mockup's
-// id, or null when nothing could change (the element limit).
+// Puts the uploaded picture where handoffPlacement says, as an undo step
+// of its own (never part of a drag or crop under way, so cancelling that
+// leaves the picture), selecting it when it's on the page on screen.
+// Resolves to the mockup's id, or null when nothing could change (the
+// element limit).
 export const putHandoffPicture = (
   store: EditorStoreApi,
   target: HandoffTarget,
@@ -103,7 +111,8 @@ export const putHandoffPicture = (
   const { mockupId, pageId } = handoffPlacement(
     state.pages,
     state.activePageId,
-    target
+    target,
+    (id) => changedInOpenStep(state, id)
   );
   const page = state.pages.find((entry) => entry.id === pageId);
   if (!page) {
@@ -121,7 +130,7 @@ export const putHandoffPicture = (
 
   if (pageId === state.activePageId) {
     // `change` refuses past the element limit and says so
-    state.change(recipe);
+    state.change(recipe, { ownStep: true });
   } else {
     // Another page than the one on screen: only that page changes
     const elements = state.pages.reduce(
@@ -131,8 +140,9 @@ export const putHandoffPicture = (
     if (fresh && elements + 1 > MAX_ELEMENTS) {
       return null;
     }
-    state.changeAllPages((document) =>
-      document === before ? recipe(document) : document
+    state.changeAllPages(
+      (document) => (document === before ? recipe(document) : document),
+      { ownStep: true }
     );
   }
 

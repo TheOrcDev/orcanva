@@ -104,7 +104,8 @@ export const clearMockup = (
 // width and takes the new device's aspect, scaled down evenly when that
 // makes it taller than an element may be. The crop goes back to covering
 // the new screen: worked out from `photo` when the caller knows its size,
-// cover fit otherwise.
+// cover fit otherwise. The device it already shows changes nothing, so
+// picking it again keeps the picture's framing.
 export const switchDevice = (
   document: DesignDocument,
   id: string,
@@ -112,7 +113,7 @@ export const switchDevice = (
   photo?: Size
 ): DesignDocument => {
   const mockup = findMockup(document, id);
-  if (!mockup) {
+  if (!mockup || mockup.deviceId === device.id) {
     return document;
   }
   const size = mockupSize(device, mockup.width);

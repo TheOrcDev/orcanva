@@ -24,7 +24,13 @@ import { MockupViewport } from "@/components/landing/mockup-viewport";
 import type { MockupViewportHandle } from "@/components/landing/mockup-viewport";
 import {
   createLatestRequest,
+  nextRestoring,
   restorePicture,
+} from "@/components/landing/picture-requests";
+import type {
+  Chosen,
+  Restoring,
+  RestoringEvent,
 } from "@/components/landing/picture-requests";
 import { UseInDesignDialog } from "@/components/landing/use-in-design-dialog";
 import type { HandoffPicture } from "@/components/landing/use-in-design-dialog";
@@ -229,7 +235,7 @@ export const DeviceMockupTool = () => {
   // leaves focus where it is (a picture restored as the page loads).
   // `isLatest` is a request started earlier (a restoration, registered
   // before its stash was read); otherwise this one starts now. Resolves to
-  // whether the picture shows.
+  // whether the picture shows, won't open, or was overtaken.
   const choose = async (
     file: Blob,
     name: string,
@@ -242,14 +248,14 @@ export const DeviceMockupTool = () => {
       follow?: boolean;
       isLatest?: () => boolean;
     } = {}
-  ): Promise<boolean> => {
+  ): Promise<Chosen> => {
     const isLatest = started ?? opening.start();
     try {
       const size = await readSize(file);
       // A picture chosen since (or the page left) wins: this one makes no
       // URL and changes nothing
       if (!isLatest()) {
-        return false;
+        return "superseded";
       }
       const url = objectUrl(file);
       // A replacement keeps the device that is showing; from the gallery,
@@ -269,10 +275,10 @@ export const DeviceMockupTool = () => {
         notice: null,
         photo: { file, name, size, url },
       });
-      return true;
+      return "shown";
     } catch {
       if (!isLatest()) {
-        return false;
+        return "superseded";
       }
       // A replacement that will not open leaves the mockup as it was, with
       // the message under its controls.
@@ -282,27 +288,34 @@ export const DeviceMockupTool = () => {
           ? { ...current, notice: DECODE_MESSAGE }
           : { ...current, error: DECODE_MESSAGE }
       );
-      return false;
+      return "failed";
     }
   };
-
-  const chooseFile = (file: File) => {
-    choose(file, file.name).catch(() => null);
-  };
-
-  const chooseRef = useRef(choose);
-  useEffect(() => {
-    chooseRef.current = choose;
-  });
 
   // ?use=1 takes back the picture stashed under ?handoff= before signing
   // up, and the dialog waits for it ("waiting") so a choice made meanwhile
   // can't leave with an empty mockup. Without one (another browser, no
   // IndexedDB, a reload after it was taken, a picture that won't open) the
-  // dialog says so ("lost"), and the viewer can choose it again.
-  const [restoring, setRestoring] = useState<"waiting" | "lost" | "done">(
-    "waiting"
-  );
+  // dialog says so ("lost"), and the viewer can choose it again. A picture
+  // the viewer chooses meanwhile overtakes it and ends the wait as it ends
+  // (nextRestoring): it shows, or the dialog says it won't open.
+  const [restoring, setRestoring] = useState<Restoring>("waiting");
+  const settle = (event: RestoringEvent) =>
+    setRestoring((current) => nextRestoring(current, event));
+
+  // A picture the viewer picked, dropped or pasted
+  const chooseFile = (file: File) => {
+    choose(file, file.name)
+      .then((result) => settle({ from: "choice", result }))
+      .catch(() => null);
+  };
+
+  const chooseRef = useRef(choose);
+  const chooseFileRef = useRef(chooseFile);
+  useEffect(() => {
+    chooseRef.current = choose;
+    chooseFileRef.current = chooseFile;
+  });
   // The stash is read once, as reading empties it; Strict Mode runs the
   // effect again, and that run waits on the same read
   const takeBack = useRef<Promise<MockupHandoff | null> | null>(null);
@@ -325,19 +338,25 @@ export const DeviceMockupTool = () => {
       const result = await restorePicture(
         opening,
         () => reading,
-        (handoff, isLatest) =>
-          chooseRef.current(handoff.blob, handoff.name, {
+        async (handoff, isLatest) =>
+          (await chooseRef.current(handoff.blob, handoff.name, {
             crop: handoff.crop,
             follow: false,
             isLatest,
-          })
+          })) === "shown"
       );
       if (result !== "superseded") {
         restored.current = true;
-        setRestoring(result === "shown" ? "done" : "lost");
       }
+      setRestoring((current) =>
+        nextRestoring(current, { from: "restoration", result })
+      );
     };
-    resume().catch(() => setRestoring("lost"));
+    resume().catch(() =>
+      setRestoring((current) =>
+        nextRestoring(current, { from: "restoration", result: "missing" })
+      )
+    );
   }, [opening, resumeDeviceId, resumeToken, takeBack]);
 
   // Outside the prompt, pasting a picture takes it the way the prompt's
@@ -352,7 +371,7 @@ export const DeviceMockupTool = () => {
       const image = acceptedImage(event.clipboardData?.files);
       if (image) {
         event.preventDefault();
-        chooseRef.current(image, image.name).catch(() => null);
+        chooseFileRef.current(image);
       }
     };
     window.addEventListener("paste", onPaste);
@@ -426,12 +445,16 @@ export const DeviceMockupTool = () => {
   };
 
   // What the dialog has to hand on. It opens without a picture only back
-  // from signing up, while the stashed one is taken back or once it's gone.
+  // from signing up: while the stashed one is taken back, once it's gone,
+  // or when one chosen meanwhile won't open.
   const handoffPicture = (): HandoffPicture => {
     if (state.photo) {
       return "ready";
     }
-    return restoring === "waiting" ? "waiting" : "lost";
+    if (restoring === "waiting") {
+      return "waiting";
+    }
+    return restoring === "failed" ? "unreadable" : "lost";
   };
 
   // Opens or closes the dialog on its own state, dropping ?use= (done with

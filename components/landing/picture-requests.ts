@@ -50,6 +50,43 @@ export const restorePicture = async <Picture>(
   return isLatest() ? "missing" : "superseded";
 };
 
+// How a picture the viewer chose (picked, dropped or pasted) ended: it
+// shows, it won't open, or a picture chosen later (or the tool going away)
+// overtook it
+export type Chosen = "shown" | "failed" | "superseded";
+
+// Where "Use in a design" stands with the picture it takes back after
+// signing up: "waiting" for it, "done" (a picture shows: the stashed one,
+// or one chosen meanwhile, which is the one to hand on), "lost" (the
+// stashed one didn't come back) or "failed" (a picture chosen meanwhile
+// overtook it and won't open). Only "waiting" holds the dialog's choices.
+export type Restoring = "waiting" | "done" | "lost" | "failed";
+
+export type RestoringEvent =
+  | { from: "restoration"; result: Restored }
+  | { from: "choice"; result: Chosen };
+
+// The next state on how a restoration or a choice ended. An overtaken
+// restoration leaves the state to what overtook it: a choice, which ends
+// the wait however it ends, or the restoration run again (Strict Mode).
+// Once the wait is over, a choice that won't open still says so, since the
+// stashed picture is gone either way.
+export const nextRestoring = (
+  current: Restoring,
+  event: RestoringEvent
+): Restoring => {
+  if (event.result === "superseded") {
+    return current;
+  }
+  if (event.from === "choice") {
+    return event.result === "shown" ? "done" : "failed";
+  }
+  if (current !== "waiting") {
+    return current;
+  }
+  return event.result === "shown" ? "done" : "lost";
+};
+
 // One blob URL alive at a time: showing the next revokes the last, and
 // closing revokes it too. A picture shown after closing (a decode that
 // finished as the page went) gets a URL that's revoked at once, since

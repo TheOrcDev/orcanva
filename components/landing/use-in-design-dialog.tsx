@@ -15,6 +15,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { listMockupTargets } from "@/lib/actions/mockups";
 import type { MockupTarget } from "@/lib/actions/mockups";
+import { DECODE_MESSAGE } from "@/lib/mockups/messages";
 import { cn } from "@/lib/utils";
 
 type Designs =
@@ -60,8 +61,15 @@ type Destination = string | null;
 
 // The picture the mockup takes: the one showing ("ready"), one still being
 // taken back after signing up ("waiting": nothing can be chosen yet, or the
-// design would get an empty mockup), or one that didn't come back ("lost")
-export type HandoffPicture = "ready" | "waiting" | "lost";
+// design would get an empty mockup), one that didn't come back ("lost"), or
+// one chosen while it was taken back that won't open ("unreadable")
+export type HandoffPicture = "ready" | "waiting" | "lost" | "unreadable";
+
+// Why there's no picture, and what the viewer can do about it
+const MISSING_MESSAGES: Partial<Record<HandoffPicture, string>> = {
+  lost: "Your picture didn't come back from signing up. Choose it again, or go on and add one in the editor.",
+  unreadable: `${DECODE_MESSAGE} Choose another, or go on and add one in the editor.`,
+};
 
 // The tile for a new design, in `leaving`
 const NEW_DESIGN = "new";
@@ -97,6 +105,7 @@ const Choices = ({
 
   const waiting = picture === "waiting";
   const disabled = waiting || leaving !== null;
+  const missing = MISSING_MESSAGES[picture];
 
   const choose = (destination: Destination) => {
     if (disabled) {
@@ -121,15 +130,12 @@ const Choices = ({
           </span>
         ) : null}
       </output>
-      {picture === "lost" ? (
+      {missing ? (
         <div
           role="alert"
           className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between"
         >
-          <p className="text-destructive">
-            Your picture didn&apos;t come back from signing up. Choose it again,
-            or go on and add one in the editor.
-          </p>
+          <p className="text-destructive">{missing}</p>
           <Button
             variant="outline"
             className="shrink-0"
@@ -220,7 +226,7 @@ const Choices = ({
 // the viewer's recent ones (its id). `onChoose` keeps the picture for the
 // editor and goes there, or closes the dialog when the picture can't go; a
 // rejection lets the viewer choose again. `onChoosePicture` closes it to
-// pick the picture again, when it's "lost".
+// pick the picture again, when it's "lost" or "unreadable".
 export const UseInDesignDialog = ({
   open,
   picture,

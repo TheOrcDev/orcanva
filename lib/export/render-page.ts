@@ -5,6 +5,7 @@ import {
   BACKGROUND_NODE_NAME,
   EDITOR_HINT_NAME,
 } from "@/lib/editor/node-names";
+import { UndrawnMockupError, isUndrawnMockup } from "@/lib/mockups/undrawn";
 
 export type ExportFormat = "png" | "jpeg" | "webp";
 
@@ -28,6 +29,9 @@ export interface RenderOptions {
   quality?: number;
   // Leave the page background out (PNG/WebP only)
   transparent?: boolean;
+  // Throw UndrawnMockupError rather than draw a mockup whose picture
+  // couldn't be drawn (downloads; previews and thumbnails draw it empty)
+  failOnUndrawnMockups?: boolean;
 }
 
 // Renders the page from an offscreen clone at scale 1 so output size is
@@ -37,6 +41,15 @@ export const renderPage = async (
   page: Size,
   options: RenderOptions
 ): Promise<Blob> => {
+  // The clone shares the page's images, so the page says
+  if (
+    options.failOnUndrawnMockups &&
+    pageNode
+      .find<Konva.Image>("Image")
+      .some((node) => isUndrawnMockup(node.image()))
+  ) {
+    throw new UndrawnMockupError();
+  }
   const container = document.createElement("div");
   const stage = new Konva.Stage({
     container,

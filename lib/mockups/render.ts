@@ -17,6 +17,7 @@ import {
   MOCKUP_UNITS,
   columnMajor,
 } from "@/lib/mockups/shader";
+import { sourceSize } from "@/lib/mockups/source-size";
 import { MAX_IMAGE_SIDE } from "@/lib/upload/prepare-image";
 
 export interface DeviceImages {
@@ -188,23 +189,6 @@ const deviceTextures = (
   return entry;
 };
 
-const length = (value: number | SVGAnimatedLength) =>
-  typeof value === "number" ? value : value.baseVal.value;
-
-// A picture's own pixel size, whatever kind of source it is
-const sourceSize = (source: CanvasImageSource): Size => {
-  if ("naturalWidth" in source) {
-    return { height: source.naturalHeight, width: source.naturalWidth };
-  }
-  if ("videoWidth" in source) {
-    return { height: source.videoHeight, width: source.videoWidth };
-  }
-  if ("displayWidth" in source) {
-    return { height: source.displayHeight, width: source.displayWidth };
-  }
-  return { height: length(source.height), width: length(source.width) };
-};
-
 // The picture, scaled into a canvas when it's larger than the GPU takes; the
 // crop stays in fractions, so the smaller copy shows the same part
 const uploadable = (
@@ -275,13 +259,16 @@ const bindUnit = (
   gl.uniform1i(uniformLocation(gl, program, name), unit);
 };
 
-// Draws the mockup into `target` at the device art's pixel size, on the
-// editor's shared WebGL2 context. Returns false when this browser can't
-// (no WebGL2, or the shader won't compile); throws DEVICE_MESSAGE when the
-// device's images don't match its size or the GPU's limit.
+// Draws the mockup on the editor's shared WebGL2 context at the device
+// art's pixel size, and copies it into `target` at `targetSize` (the art's
+// size by default, or smaller in its proportions: mockupRasterSize).
+// Returns false when this browser can't (no WebGL2, or the shader won't
+// compile); throws DEVICE_MESSAGE when the device's images don't match its
+// size or the GPU's limit.
 export const renderMockup = (
   sources: MockupSources,
-  target: HTMLCanvasElement
+  target: HTMLCanvasElement,
+  targetSize: Size = sources.device.size
 ): boolean => {
   const shared = sharedGl();
   const context = target.getContext("2d");
@@ -311,10 +298,6 @@ export const renderMockup = (
   if (canvas.width !== size.width || canvas.height !== size.height) {
     canvas.width = size.width;
     canvas.height = size.height;
-  }
-  if (target.width !== size.width || target.height !== size.height) {
-    target.width = size.width;
-    target.height = size.height;
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   // The default vertex array holds the shared full-screen pair
@@ -360,20 +343,31 @@ export const renderMockup = (
   gl.activeTexture(gl.TEXTURE0);
 
   // Copy out while the drawing buffer is still valid (same task)
-  context.clearRect(0, 0, size.width, size.height);
-  context.drawImage(canvas, 0, 0);
+  const { height, width } = targetSize;
+  if (target.width !== width || target.height !== height) {
+    target.width = width;
+    target.height = height;
+  }
+  context.clearRect(0, 0, width, height);
+  if (width === size.width && height === size.height) {
+    context.drawImage(canvas, 0, 0);
+  } else {
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(canvas, 0, 0, width, height);
+  }
   return true;
 };
 
-// Without the GPU: the device with an empty screen, drawn in 2D as the
-// shader composites it (the screen's shape filled grey over the device,
+// The device with an empty screen at `size` (the art's by default), drawn
+// in 2D as the shader composites it (the screen's shape filled grey over the device,
 // then the glass over both)
 export const drawEmptyDevice = (
   canvas: HTMLCanvasElement,
   device: DeviceMockup,
-  { base, mask, overlay }: DeviceImages
+  { base, mask, overlay }: DeviceImages,
+  { height, width }: Size = device.size
 ) => {
-  const { height, width } = device.size;
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");

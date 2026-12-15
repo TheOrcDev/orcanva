@@ -8,7 +8,7 @@ import {
 } from "@/components/editor/editor-store-context";
 import { toast } from "@/components/ui/toast";
 import type { EditorStoreApi } from "@/lib/editor/store";
-import { requestRestore } from "@/lib/versions/api";
+import { isOutdatedRefusal, requestRestore } from "@/lib/versions/api";
 
 // How long a restore waits to see itself on the live queries
 const ECHO_TIMEOUT_MS = 10_000;
@@ -35,8 +35,9 @@ const restoreSeen = (store: EditorStoreApi, seq: number): Promise<void> => {
 // Restores a version from this window: its own edits go out first, then
 // it waits until the live queries show the restored design, closes the
 // preview and offers Undo restore, which restores the version this restore
-// made of the state it replaced. Without Realtime the page reloads.
-const restoreIn = async (
+// made of the state it replaced. Without Realtime the page reloads. A
+// design newer than this tab's code puts the tab in the reload prompt.
+export const restoreIn = async (
   store: EditorStoreApi,
   versionId: string
 ): Promise<void> => {
@@ -85,11 +86,17 @@ const restoreIn = async (
       .flushThumbnail?.()
       .catch(() => null);
   } catch (error) {
-    toast.add({
-      description: error instanceof Error ? error.message : undefined,
-      title: "Couldn't restore this version",
-      type: "error",
-    });
+    if (isOutdatedRefusal(error)) {
+      // The design is newer than this tab's code: the reload prompt, as
+      // when a save is refused for that
+      store.getState().markOutdated();
+    } else {
+      toast.add({
+        description: error instanceof Error ? error.message : undefined,
+        title: "Couldn't restore this version",
+        type: "error",
+      });
+    }
   }
   store.getState().endRestore();
 };

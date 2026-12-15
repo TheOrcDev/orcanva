@@ -10,6 +10,11 @@ import { useDeviceImages, useMockupCanvas } from "@/hooks/use-mockup-canvas";
 import type { MockupElement } from "@/lib/document/schema";
 import { findDevice } from "@/lib/mockups/catalog";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
+import {
+  mockupRasterScale,
+  rasterSizeAt,
+  screenPixelRatio,
+} from "@/lib/mockups/composites";
 
 // While the device art loads
 const LOADING_FILL = "#e4e4e7";
@@ -68,13 +73,25 @@ const DeviceNode = ({
   );
   const picture = useAssetImage(url);
   const images = useDeviceImages(device);
-  const canvas = useMockupCanvas(imageRef, {
+  const { height, width } = element;
+  // Pixels enough for the largest download and for the screen at this zoom,
+  // up to the art's own (a number, so zooming re-renders only when the
+  // composite's size changes)
+  const scale = useEditor((state) =>
+    mockupRasterScale(
+      device.size,
+      { height, width },
+      screenPixelRatio(state.zoom, globalThis.devicePixelRatio)
+    )
+  );
+  useMockupCanvas(imageRef, {
     crop: element.crop,
     device,
     images,
     photo: picture.image ?? null,
     // A picture that failed or is gone shows an empty screen
     photoPending: assetId !== null && !missing && picture.status === "loading",
+    size: rasterSizeAt(device.size, scale),
   });
 
   if (images.status === "error") {
@@ -90,11 +107,12 @@ const DeviceNode = ({
       />
     );
   }
-  // The device art keeps the box's aspect, so it fills it exactly
+  // The device art keeps the box's aspect, so it fills it exactly. The
+  // image is the mockup's composite, which useMockupCanvas sets.
   return (
     <KonvaImage
       ref={imageRef}
-      image={canvas}
+      image={undefined}
       width={element.width}
       height={element.height}
     />
@@ -102,7 +120,8 @@ const DeviceNode = ({
 };
 
 // A device with a picture on its screen. An id this build doesn't know (a
-// newer client's device) draws a grey box with the id. Double-click to
+// newer client's device) draws a grey box with the id. A hidden mockup
+// isn't mounted (ElementNode), so it holds no composite. Double-click to
 // adjust the picture is ElementNode's, as for images.
 export const MockupNode = ({ element }: { element: MockupElement }) => {
   const device = findDevice(element.deviceId);

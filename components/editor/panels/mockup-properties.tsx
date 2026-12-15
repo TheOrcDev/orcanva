@@ -45,9 +45,14 @@ export const MockupProperties = ({ element }: { element: MockupElement }) => {
   );
   const filled = assetId !== null;
 
-  // Same centre and width; the picture covers the new screen
-  const switchTo = (next: DeviceMockup) =>
+  // Same centre and width; the picture covers the new screen. The device
+  // showing stays as it is, framing and all.
+  const switchTo = (next: DeviceMockup) => {
+    if (next.id === element.deviceId) {
+      return;
+    }
     store.getState().change((doc) => switchDevice(doc, element.id, next));
+  };
   const choosePicture = () => requestSidebarTab(UPLOADS_TAB, element.id);
   const remove = () =>
     store.getState().change((doc) => clearMockup(doc, element.id));

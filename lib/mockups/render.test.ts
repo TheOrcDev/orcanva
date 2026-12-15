@@ -154,6 +154,22 @@ describe("renderMockup", () => {
     expect(context.drawImage).toHaveBeenCalledWith(canvas, 0, 0);
   });
 
+  it("copies out at a smaller size when the mockup needs fewer pixels than the art", () => {
+    const { canvas, named } = createGl();
+    const { context, target } = createTarget();
+    expect(
+      renderMockup(sources({ photo: photo(800, 400) }), target, {
+        height: 500,
+        width: 300,
+      })
+    ).toBe(true);
+    // The GPU draws the art's size; the node's canvas holds only what it needs
+    expect(canvas).toEqual({ height: 1000, width: 600 });
+    expect(named("viewport")).toEqual([[0, 0, 600, 1000]]);
+    expect([target.width, target.height]).toEqual([300, 500]);
+    expect(context.drawImage).toHaveBeenCalledWith(canvas, 0, 0, 300, 500);
+  });
+
   it("covers the screen with a photo that has no crop", () => {
     const { named } = createGl();
     const { target } = createTarget();
@@ -252,6 +268,14 @@ describe("drawEmptyDevice", () => {
       overlay: layer("overlay"),
     });
     expect([canvas.width, canvas.height]).toEqual([600, 1000]);
+    drawEmptyDevice(
+      canvas,
+      DEVICE,
+      { base: layer("base"), mask: layer("mask"), overlay: layer("overlay") },
+      { height: 500, width: 300 }
+    );
+    expect([canvas.width, canvas.height]).toEqual([300, 500]);
+    steps.splice(4);
     // The base art is opaque under the screen: drawn over the grey, it
     // would hide it
     expect(steps).toEqual([

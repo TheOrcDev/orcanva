@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   createLatestRequest,
   createObjectUrlKeeper,
+  nextRestoring,
   restorePicture,
 } from "@/components/landing/picture-requests";
+import type { Chosen, Restoring } from "@/components/landing/picture-requests";
 
 describe("latest request", () => {
   it("lands only the newest of overlapping requests", () => {
@@ -106,6 +108,116 @@ describe("restoring a stashed picture", () => {
         () => Promise.resolve(false)
       )
     ).toBe("missing");
+  });
+});
+
+// The mockup tool back from signing up: the stash is read while the viewer
+// may choose a picture of their own, and "Use in a design" waits while
+// `state` is "waiting". Each settles the way the tool does.
+const backFromSigningUp = () => {
+  const requests = createLatestRequest();
+  const read = pendingRead<string>();
+  let state: Restoring = "waiting";
+  const restore = async () => {
+    const result = await restorePicture(
+      requests,
+      () => read.promise,
+      (_picture, isLatest) => Promise.resolve(isLatest())
+    );
+    state = nextRestoring(state, { from: "restoration", result });
+  };
+  const restoration = restore();
+  return {
+    // A picture the viewer chooses, which opens as `opens` says unless a
+    // later one overtook it
+    choose: (opens: boolean) => {
+      const isLatest = requests.start();
+      return () => {
+        let result: Chosen = opens ? "shown" : "failed";
+        if (!isLatest()) {
+          result = "superseded";
+        }
+        state = nextRestoring(state, { from: "choice", result });
+      };
+    },
+    finishRead: async (picture: string | null) => {
+      read.resolve(picture);
+      await restoration;
+    },
+    state: () => state,
+  };
+};
+
+describe("waiting for a stashed picture", () => {
+  it("stops waiting when a picture chosen meanwhile won't open", async () => {
+    const page = backFromSigningUp();
+    // A pasted PNG that won't decode, before IndexedDB answers
+    const settle = page.choose(false);
+    settle();
+    expect(page.state()).toBe("failed");
+    await page.finishRead("stashed");
+    expect(page.state()).toBe("failed");
+  });
+
+  it("stops waiting when a picture chosen meanwhile won't open after the read", async () => {
+    const page = backFromSigningUp();
+    const settle = page.choose(false);
+    await page.finishRead("stashed");
+    // Overtaken, the restoration leaves the wait to the choice
+    expect(page.state()).toBe("waiting");
+    settle();
+    expect(page.state()).toBe("failed");
+  });
+
+  it("hands on a picture chosen meanwhile that shows", async () => {
+    const page = backFromSigningUp();
+    const settle = page.choose(true);
+    await page.finishRead("stashed");
+    settle();
+    expect(page.state()).toBe("done");
+  });
+
+  it("keeps waiting while an overtaken choice settles", async () => {
+    const page = backFromSigningUp();
+    const first = page.choose(false);
+    const second = page.choose(true);
+    first();
+    expect(page.state()).toBe("waiting");
+    second();
+    await page.finishRead("stashed");
+    expect(page.state()).toBe("done");
+  });
+
+  it("shows the stashed picture, or says it's lost, when nothing overtakes it", async () => {
+    const shown = backFromSigningUp();
+    await shown.finishRead("stashed");
+    expect(shown.state()).toBe("done");
+    const lost = backFromSigningUp();
+    await lost.finishRead(null);
+    expect(lost.state()).toBe("lost");
+  });
+
+  it("leaves the wait to a restoration run again", () => {
+    // Strict Mode runs the effect twice: the first run is overtaken by the
+    // second, which decides
+    let state: Restoring = "waiting";
+    state = nextRestoring(state, { from: "restoration", result: "superseded" });
+    expect(state).toBe("waiting");
+    state = nextRestoring(state, { from: "restoration", result: "shown" });
+    expect(state).toBe("done");
+  });
+
+  it("says a picture chosen once the wait is over won't open", () => {
+    expect(nextRestoring("lost", { from: "choice", result: "failed" })).toBe(
+      "failed"
+    );
+    expect(nextRestoring("failed", { from: "choice", result: "shown" })).toBe(
+      "done"
+    );
+    // A restoration can't land once the wait is over
+    expect(
+      nextRestoring("failed", { from: "restoration", result: "shown" })
+    ).toBe("failed");
   });
 });
 

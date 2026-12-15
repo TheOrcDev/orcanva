@@ -89,7 +89,9 @@ const ElementContent = ({ element }: { element: DesignElement }) => {
       return <TableNode element={element} />;
     }
     case "mockup": {
-      return <MockupNode element={element} />;
+      // A hidden mockup draws nothing, so it holds no composite (each is up
+      // to a device art's size)
+      return element.visible ? <MockupNode element={element} /> : null;
     }
     default: {
       return null;

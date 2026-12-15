@@ -18,7 +18,7 @@ import {
   updateElement,
 } from "@/lib/editor/document-ops";
 import { fillFrame } from "@/lib/editor/frames";
-import { fillMockup } from "@/lib/editor/mockups";
+import { fillMockup, setMockupCrop } from "@/lib/editor/mockups";
 import { createEditorStore, selectDocument } from "@/lib/editor/store";
 import type { EditorAsset, EditorStoreApi } from "@/lib/editor/store";
 import { uploadImagesToCanvas } from "@/lib/upload/upload-images";
@@ -325,5 +325,169 @@ describe("uploads finishing after the viewer or the target moved on", () => {
       { type: "frame" },
       { assetId: ASSET.id, deviceId: TEST_PHONE.id, type: "mockup" },
     ]);
+  });
+});
+
+const REFRAMED = { height: 0.5, width: 0.25, x: 0.5, y: 0.25 };
+
+describe("uploads finishing after the target was reframed", () => {
+  it("leave a mockup whose picture was reframed meanwhile, and add a mockup of their own", async () => {
+    const mockup = createMockupElement(
+      PAGE,
+      TEST_PHONE,
+      OTHER_ASSET.id,
+      OTHER_ASSET
+    );
+    const store = twoPagesWith(mockup);
+    await dropWhile(store, mockup.id, () =>
+      store.getState().change((doc) => setMockupCrop(doc, mockup.id, REFRAMED))
+    );
+    expect(elementsOn(store, "d")).toMatchObject([
+      { assetId: OTHER_ASSET.id, crop: REFRAMED, id: mockup.id },
+      { assetId: ASSET.id, deviceId: TEST_PHONE.id, type: "mockup" },
+    ]);
+  });
+
+  it("leave a frame whose picture was reframed meanwhile", async () => {
+    const frame = createFrameElement(PAGE);
+    const store = twoPagesWith(frame);
+    store.getState().change((doc) => fillFrame(doc, frame.id, OTHER_ASSET));
+    await dropWhile(store, frame.id, () =>
+      store
+        .getState()
+        .change((doc) => updateElement(doc, frame.id, { crop: REFRAMED }))
+    );
+    expect(elementsOn(store, "d")).toMatchObject([
+      { assetId: OTHER_ASSET.id, crop: REFRAMED, id: frame.id },
+      { assetId: ASSET.id, type: "image" },
+    ]);
+  });
+
+  it("leave a frame whose picture was mirrored or filtered meanwhile", async () => {
+    const frame = createFrameElement(PAGE);
+    const store = twoPagesWith(frame);
+    store.getState().change((doc) => fillFrame(doc, frame.id, OTHER_ASSET));
+    await dropWhile(store, frame.id, () =>
+      store
+        .getState()
+        .change((doc) => updateElement(doc, frame.id, { flipX: true }))
+    );
+    expect(elementsOn(store, "d")).toMatchObject([
+      { assetId: OTHER_ASSET.id, flipX: true, id: frame.id },
+      { assetId: ASSET.id, type: "image" },
+    ]);
+  });
+});
+
+// A filled phone being reframed and an empty one the file was dropped on
+const twoMockups = () => {
+  const cropped = createMockupElement(
+    PAGE,
+    TEST_PHONE,
+    OTHER_ASSET.id,
+    OTHER_ASSET
+  );
+  const target = createMockupElement(PAGE, TEST_PHONE);
+  const store = twoPagesWith(cropped);
+  store.getState().change((doc) => insertElement(doc, target));
+  return { cropped, store, target };
+};
+
+const adjust = (store: EditorStoreApi, id: string) => {
+  store.getState().startCrop(id);
+  store.getState().change((doc) => setMockupCrop(doc, id, REFRAMED));
+};
+
+const shownOn = (store: EditorStoreApi, pageId: string, id: string) =>
+  elementsOn(store, pageId).find((element) => element.id === id);
+
+describe("uploads finishing while something else is being adjusted", () => {
+  it("keep their picture when the adjustment is cancelled", async () => {
+    const { cropped, store, target } = twoMockups();
+    await dropWhile(store, target.id, () => adjust(store, cropped.id));
+    expect(shownOn(store, "d", target.id)).toMatchObject({
+      assetId: ASSET.id,
+    });
+    store.getState().finishCrop(false);
+    expect(shownOn(store, "d", cropped.id)).toMatchObject({
+      crop: cropped.crop,
+    });
+    expect(shownOn(store, "d", target.id)).toMatchObject({
+      assetId: ASSET.id,
+    });
+    // The picture is a step of its own
+    store.getState().undo();
+    expect(shownOn(store, "d", target.id)).toMatchObject({ assetId: null });
+    store.getState().redo();
+    expect(shownOn(store, "d", target.id)).toMatchObject({
+      assetId: ASSET.id,
+    });
+  });
+
+  it("are undone apart from a kept adjustment", async () => {
+    const { cropped, store, target } = twoMockups();
+    await dropWhile(store, target.id, () => adjust(store, cropped.id));
+    store.getState().finishCrop(true);
+    store.getState().undo();
+    expect(shownOn(store, "d", cropped.id)).toMatchObject({
+      crop: cropped.crop,
+    });
+    expect(shownOn(store, "d", target.id)).toMatchObject({
+      assetId: ASSET.id,
+    });
+    store.getState().undo();
+    expect(shownOn(store, "d", target.id)).toMatchObject({ assetId: null });
+    store.getState().redo();
+    store.getState().redo();
+    expect(shownOn(store, "d", cropped.id)).toMatchObject({ crop: REFRAMED });
+    expect(shownOn(store, "d", target.id)).toMatchObject({
+      assetId: ASSET.id,
+    });
+  });
+
+  it("keep their picture on another page when an adjustment on screen is cancelled", async () => {
+    const target = createMockupElement(PAGE, TEST_PHONE);
+    const cropped = createMockupElement(
+      PAGE,
+      TEST_PHONE,
+      OTHER_ASSET.id,
+      OTHER_ASSET
+    );
+    const store = twoPagesWith(target);
+    await dropWhile(store, target.id, () => {
+      store.getState().setActivePage("p2");
+      store.getState().change((doc) => insertElement(doc, cropped));
+      adjust(store, cropped.id);
+    });
+    store.getState().finishCrop(false);
+    expect(shownOn(store, "p2", cropped.id)).toMatchObject({
+      crop: cropped.crop,
+    });
+    expect(shownOn(store, "d", target.id)).toMatchObject({
+      assetId: ASSET.id,
+    });
+  });
+
+  it("leave a target that's part of a change still under way", async () => {
+    const { store, target } = twoMockups();
+    // A drag of the target, cancelled after the upload lands
+    await dropWhile(store, target.id, () => {
+      store.getState().begin();
+      store
+        .getState()
+        .change((doc) => updateElement(doc, target.id, { x: target.x + 50 }));
+    });
+    store.getState().rollback();
+    const elements = elementsOn(store, "d");
+    expect(shownOn(store, "d", target.id)).toMatchObject({
+      assetId: null,
+      x: target.x,
+    });
+    expect(elements).toHaveLength(3);
+    expect(elements[2]).toMatchObject({
+      assetId: ASSET.id,
+      deviceId: TEST_PHONE.id,
+      type: "mockup",
+    });
   });
 });

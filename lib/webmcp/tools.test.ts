@@ -42,7 +42,9 @@ const setup = () => {
       Promise.resolve({ height: MEASURED_HEIGHT, width: text.width }),
     notify,
     removeBackground: () => Promise.resolve(),
-    render: () => Promise.resolve(new Blob([new Uint8Array([1, 2, 3])])),
+    render: vi.fn<EditorToolDeps["render"]>(() =>
+      Promise.resolve(new Blob([new Uint8Array([1, 2, 3])]))
+    ),
     resolveGraphic: (id) => {
       const entry = findBuiltinGraphic("sticker:arrow-bold");
       if (!entry) {
@@ -74,7 +76,7 @@ const setup = () => {
   };
   const elements = (): DesignElement[] =>
     selectWholeDesign(store.getState()).elements;
-  return { call, download, elements, notify, store, tools };
+  return { call, deps, download, elements, notify, store, tools };
 };
 
 describe("editor WebMCP tools", () => {
@@ -251,7 +253,7 @@ describe("editor WebMCP tools", () => {
   });
 
   it("previews as an image and downloads with a sensible name", async () => {
-    const { call, download, elements, store } = setup();
+    const { call, deps, download, elements, store } = setup();
     await call("add_elements", { elements: [{ text: "Hi", type: "text" }] });
     const [text] = elements();
     store.getState().setEditingText(text?.id ?? null);
@@ -262,6 +264,11 @@ describe("editor WebMCP tools", () => {
     const result = await call("download", { format: "jpeg", scale: 2 });
     expect(result.downloaded).toBe("my-thumbnail-2560x1440.jpg");
     expect(download).toHaveBeenCalledOnce();
+    // A mockup that can't be drawn stops the download instead of a blank
+    // screen
+    expect(deps.render).toHaveBeenLastCalledWith(
+      expect.objectContaining({ failOnUndrawnMockups: true, pixelRatio: 2 })
+    );
   });
 
   it("applies templates and undoes", async () => {

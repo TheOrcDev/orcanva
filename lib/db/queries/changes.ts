@@ -27,8 +27,9 @@ interface ChangesInput extends ChangesWrites {
 // queries. Creates upsert; updates only touch rows that still exist, so an
 // element or page someone deleted stays deleted.
 //
-// Access is checked inside the statement: the design row is only updated
-// (and locked) when the viewer may edit it, and every write joins that row.
+// Access is checked inside the statement: `locked` locks the design row
+// when the viewer may edit it, the row is only updated through it, and every
+// write joins that update.
 // Postgres runs every data-modifying CTE whether or not anything reads it,
 // so a write that didn't join `design` would bypass the check. Only the
 // owner's name changes stick; others' are ignored rather than refused,
@@ -72,6 +73,18 @@ interface ChangesInput extends ChangesWrites {
 // design is stored with a newer document version than the writer reads,
 // say a tab from before mockups writing to a design that holds one; nothing
 // is written) and `snapshot_id` (the auto version it took, if any).
+//
+// `found` and `outdated` are both decided on the locked row. Under READ
+// COMMITTED, a statement's snapshot is taken when it starts, but SELECT FOR
+// UPDATE that finds its row changed by a transaction that committed while it
+// waited for the lock re-checks its WHERE on the newest version of the row
+// and returns that version
+// (https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED).
+// A plain read of `designs` elsewhere in the statement would still see the
+// snapshot: a batch from a tab from before mockups that waited behind the
+// batch that wrote the first mockup would find the row too new to update yet
+// read it as old, and so answer "gone" (404, the tab thinks it lost access)
+// instead of "outdated" (409, the reload prompt).
 export const changesStatement = ({
   clientId,
   deletes,
@@ -159,6 +172,13 @@ export const changesStatement = ({
     first_after AS (
       SELECT id, background FROM after_pages ORDER BY ${PAGE_ORDER} LIMIT 1
     ),
+    -- The design row, locked, as it is once every write that got there
+    -- first has committed (see above)
+    locked AS (
+      SELECT id, version FROM designs
+      WHERE id = ${id} AND ${visibleTo(viewerId)}
+      FOR UPDATE
+    ),
     design AS (
       UPDATE designs SET
         updated_at = now(),
@@ -182,11 +202,9 @@ export const changesStatement = ({
             WHERE element_write->'data'->>'type' = 'mockup'
           ) THEN ${MOCKUPS_VERSION} ELSE 0 END
         )
-      WHERE id = ${id}
-        AND ${visibleTo(viewerId)}
-        -- Checked on the locked row, so a batch queued before another tab
-        -- raised the version is refused too
-        AND version <= ${clientVersion}
+      -- Checked on the locked row, so a batch queued before another tab
+      -- raised the version is refused too
+      WHERE id IN (SELECT id FROM locked WHERE version <= ${clientVersion})
       RETURNING id, COALESCE(last_version_at = now(), false) AS snapshot_due
     ),
     snapshot AS (${insertVersion({
@@ -270,10 +288,7 @@ export const changesStatement = ({
     )
     SELECT pg_current_xact_id()::text AS txid,
       (SELECT count(*) FROM design)::int AS found,
-      EXISTS (
-        SELECT 1 FROM designs
-        WHERE id = ${id} AND ${visibleTo(viewerId)} AND version > ${clientVersion}
-      ) AS outdated,
+      EXISTS (SELECT 1 FROM locked WHERE version > ${clientVersion}) AS outdated,
       (SELECT id FROM snapshot) AS snapshot_id
   `;
 };
