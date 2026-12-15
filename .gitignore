@@ -38,16 +38,13 @@ pnpm-debug.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Mockup working files: the model's full drawings, check images, rejected
-# attempts, and the old Blender and Affinity outputs. Only the layers, the
-# JSON, and the prompts are needed to rebuild public/mockup-files
-# (design/device-mockups/README.md).
-/design/device-mockups/renders/*/source.png
-/design/device-mockups/renders/*/screen-off.png
-/design/device-mockups/renders/*/fit.png
-/design/device-mockups/renders/*/*.next.*
+# Mockup source art: kept outside the repository, put back here to rebuild
+# or re-measure a mockup (design/device-mockups/README.md)
+/design/device-mockups/renders/
 /design/device-mockups/affinity/
-/design/device-mockups/blender/*/*.png
+/design/device-mockups/blender/
+/design/device-mockups/sources/
+/design/device-mockups/illustrations/*/
 # Written by pnpm mockups:build
 /design/device-mockups/renders/*/mockup.png
 /design/device-mockups/preview.png
