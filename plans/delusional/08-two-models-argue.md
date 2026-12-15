@@ -2,14 +2,14 @@
 
 Status: done (slice 1: decision 0001, server PNG rendering, PR #19)
 
-Fit: good (both Claude Opus 5.5 on Claude Hub and Gemini 4 Neon on Antigravity are available for true blind cross-family debate, and Orcanva has concrete expensive-to-reverse architecture forks ahead with 0 ADRs today)
+Fit: good (both Claude Opus 5.5 and Gemini 4 Neon on Antigravity are available for true blind cross-family debate, and Orcanva has concrete expensive-to-reverse architecture forks ahead with 0 ADRs today)
 
 ## Measured baseline
 
 - Metric:
   - Architecture Decision Records (ADRs) in the repo: **0** (no `docs/decisions/` or `plans/` directory exists).
   - Recorded blind two-model independent decisions + round-two arguments: **0**.
-  - Available distinct model families: **2** — **Claude Opus 5.5** (Claude Hub) and **Gemini 4 Neon** (Antigravity).
+  - Available distinct model families: **2** — **Claude Opus 5.5** (Claude) and **Gemini 4 Neon** (Antigravity).
   - Concrete expensive-to-reverse architectural decisions currently open or looming in Orcanva (identified from codebase + open PR #8 + `DEVELOPMENT.md`):
     1. **Server-side / MCP rendering architecture** (immediate — open PR `#8` already hit font/glyph/rotation divergence in `lib/export/server-png.ts` vs client Konva rendering): maintain a custom server-side SVG/Sharp/font renderer vs headless browser/Canvas rendering vs a shared pure layout IR consumed by both Konva and server export.
     2. **Collaboration conflict semantics as rich text & tables scale** (`lib/collab/sync-state.ts` + `outbox.ts`): keep whole-element row-level LWW on Neon Realtime vs introduce field/sub-element merge or CRDTs (Yjs/Automerge) for concurrent text/table edits.
@@ -45,7 +45,7 @@ This is **100% real** for 1–2 concrete, high-stakes decisions right now (start
 
 1. **Frame Decision #1 (and #2) as crisp, constraint-backed briefs.** Write each decision as one question with hard verified constraints from the repo (Vercel + Alpine Docker `output: "standalone"` target, 40 Google Fonts + curved text + WebGL filters/effects + tables, Neon HTTP no interactive transactions, zero-cost open-source hosting). Confirm with the owner which 1–2 decisions to debate first.
 2. **Round 1 — Blind independent positions (fresh sessions, zero shared context).**
-   - Give the exact same brief to **Claude Opus 5.5** (fresh Claude Hub session) and **Gemini 4 Neon** (fresh Antigravity session) independently.
+   - Give the exact same brief to **Claude Opus 5.5** (fresh Claude session) and **Gemini 4 Neon** (fresh Antigravity session) independently.
    - Neither model sees the other's answer. Record both full proposals, trade-offs, and key factual claims verbatim.
 3. **Round 2 — Cross-examination / strongest objections.**
    - Show Claude Opus 5.5's answer to Gemini 4 Neon and ask for its strongest objections and failure modes; show Gemini 4 Neon's answer to Claude Opus 5.5 and ask for the same.

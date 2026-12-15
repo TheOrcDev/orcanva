@@ -142,8 +142,8 @@ Three more skills, each rule citing the PR, commit or test that taught it, and e
 
 The open questions are the ones the owner holds. Each starts with its question, as Neon's review of PR #32 asked (F6):
 
-- Plan 07's key length (rule 8, Q20).
-- PNG orientation (Q22).
+- Plan 07's key length (rule 8).
+- PNG orientation.
 - Decision 0001 (server PNG rendering).
 - The idle AI model.
 - What needs a live Postgres or a signed-in browser.
@@ -156,9 +156,21 @@ Every claim was checked against its ledger before it went in. Three first-draft 
 - How the JFIF thumbnail is now handled (the header stays, with a 0×0 thumbnail).
 - How many seeded faults slipped past the first metadata gate.
 
-The first draft of this slice found that the PDF spec's "7.3.8.1" had the shape of an IP address. Slice 1's review fixes already let a public address without a port pass, so this slice changes no code; the skill says "clause 7.3.8.1".
+The first draft of this slice found that the PDF spec's "7.3.8.1" had the shape of an IP address. Slice 1's review fixes already let a public address without a port pass, so it needed no checker change; the skill says "clause 7.3.8.1".
 
-`pnpm skills:check` on this branch reports 4 skills, 5 files, 58 rules, 40/40 relative links resolving, 2 cited commits that exist and 19 files in `plans/` and `docs/` scanned for leaks.
+### Slice 2 review: Gemini 4 Neon, NOT PASS with 1 blocker and 2 minor findings
+
+Neon found the leak scan clean, checked more than 15 rules against their citations, and found no table-oracle content.
+
+- **Blocker, a cited commit that isn't on `main`:** the exports skill cited `6bb3c09` for the JPEG frame-header fix. That's a commit from PR #20's branch (a docs commit, not the fix), and the squash merge left it out of `main`. CI failed with "Cites commit 6bb3c09, which doesn't exist". Locally it passed, because a worktree shares its `.git` with the main checkout, and that store still held the commit. The rule now cites the PR #20 review's F1 and the two tests in [pdf.test.ts](../../lib/export/pdf.test.ts) that guard it.
+  - The checker now asks `git merge-base --is-ancestor` whether each cited commit is in `origin/main`'s history (or `HEAD`'s, in a repo without `origin/main`). A commit that only sits in `.git` fails locally too, and so does a PR's own commit, which a squash merge drops.
+  - The summary line said "2 cited commits exist" while one failed. It now counts only the commits that pass: "1/2 cited commits are in origin/main".
+  - 3 new script tests: a commit in main's history passes, a commit object on no branch fails, and a feature branch's own commit fails against `origin/main`. All 3 fail on the script as merged in PR #32: the first on the summary wording, the other two because the old check passed them.
+  - Audit: the 4 skills cited 2 commits. `5e8cd88` is on `main`; `6bb3c09` was the only one that wasn't.
+- **Internal question numbers:** the coordinator's own numbers for two owner questions (key length and PNG orientation) mean nothing to a reader. They're gone from both skills, from plan 07 and from these notes, and no `Q` plus a number is left in `plans/`, `docs/` or the skills. The name of the agent setup in plans 03 and 08 and the plans README is now just "Claude".
+- **A raw U+E000 character** in the editor skill is now written `"\uE000"`, as plan 07 writes it.
+
+`pnpm skills:check` on this branch reports 4 skills, 5 files, 58 rules, 41/41 relative links resolving, 1 cited commit in `origin/main`'s history and 19 files in `plans/` and `docs/` scanned for leaks.
 
 ## Result (fill in after the run)
 

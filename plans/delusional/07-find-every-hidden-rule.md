@@ -1,6 +1,6 @@
 # 07. find every hidden rule in this project. prove each one, or show me where it breaks
 
-Status: done (PR #15: z-order keys; PR #16: pages and page ids). Rule 8 stays open pending the owner (Q20); the unknowns need a live Postgres
+Status: done (PR #15: z-order keys; PR #16: pages and page ids). Rule 8 stays open pending the owner; the unknowns need a live Postgres
 
 Fit: good (high-invariant editor/collab/schema codebase with 0 oracle/property tests on `main`, and prior work in a sibling worktree already proved one oracle found 4 real bugs in tested table code)
 
@@ -174,7 +174,7 @@ Tests added: lib/collab/positions.oracle.test.ts, lib/db/position-order.test.ts,
 - Review findings closed: PR #15, round 1: Neon NOT PASS, 1 major (the generator's unmixed seed made rule 5 run no assertions and rule 7 see only 2-character keys) and 4 minor, all fixed, with seeded breaks that the old tests missed. Round 2: PASS with 1 cosmetic note (PR body numbers), fixed. PR #16: PASS with 2 minor (the rule 15 qualifier; empty page lists and an exact skipped set in the version suite), fixed in this PR with seeded breaks that the old test missed.
 - Tests added: `lib/collab/positions.oracle.test.ts`, `lib/db/position-order.test.ts`, `lib/editor/page-actions.oracle.test.ts`, `lib/versions/content.oracle.test.ts`, `lib/testing/random.test.ts`, and new cases in `lib/document/changes-payload.test.ts` and `lib/document/element-input.test.ts`.
 - Follow-ups:
-  - Rule 8 waits on the owner (Q20): raise the 200-character limit, or rebalance keys when one gets long. It stays an `it.fails` test until then.
+  - Rule 8 waits on the owner: raise the 200-character limit, or rebalance keys when one gets long. It stays an `it.fails` test until then.
   - Rules 12 and 22 need a live Postgres. Rule 22's check is one query (see the slice 2 ledger).
   - The areas not yet covered could each be a later slice, in this order of risk: undo/redo history, sync state and outbox, schema vs MCP/WebMCP, crop and magic resize, the access matrix, export and metadata removal.
   - `fast-check` or `@tanstack/oracles` would give shrinking for free; adding either needs the owner's OK. `lib/table/` waits on the sibling worktree.

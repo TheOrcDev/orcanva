@@ -11,7 +11,7 @@ Orcanva writes PDFs and ZIPs by hand and cleans metadata itself, so those writer
 
 - A change to `lib/export/pdf.ts`, `lib/export/zip.ts` or `lib/metadata-removal/` must pass `pnpm formats:check` or `pnpm metadata:check`. These write real files and read them back with qpdf, poppler, Info-ZIP, Python's zipfile, bsdtar and exiftool. A missing tool fails the check rather than skipping it (PRs #20 and #21, [format-gates.test.ts](../../../lib/quality/format-gates.test.ts)).
 - In a JPEG, TEM and the restart markers stand alone, with no length after them (ITU-T T.81, Table B.1). Reading a length after every marker made a valid JPEG throw `JPEG without a frame header`, which broke the PDF export ([pdf.test.ts](../../../lib/export/pdf.test.ts) "steps over markers that stand alone", PR #20).
-- Stop scanning for a JPEG's frame header at EOI or SOS, and step over a repeated SOI. Reading on found frames in bytes that aren't one (PR #20 review, F1, `6bb3c09`).
+- Stop scanning for a JPEG's frame header at EOI or SOS, and step over a repeated SOI. Reading on found frames in bytes that aren't one (PR #20 review, F1; [pdf.test.ts](../../../lib/export/pdf.test.ts), "stops at the end of the image or its first scan" and "steps over a repeated start of image").
 - Every PDF stream ends with an end-of-line before `endstream`, outside `/Length` (ISO 32000-1, clause 7.3.8.1). qpdf and poppler tolerate a `/Length` one short, so only the unit test catches that fault ([pdf.test.ts](../../../lib/export/pdf.test.ts) "gives every stream the length of its bytes", PR #20).
 - Download names inside a ZIP are ASCII, `[a-z0-9-]`, at most 60 characters, with no slash, drive letter or `..`. Info-ZIP on Linux mangles UTF-8 names even with the UTF-8 flag set ([zip.test.ts](../../../lib/export/zip.test.ts), PR #20).
 - Judge an external reader by its exit code first, then its output: a report printed before a crash once passed (PR #20 review, F2).
@@ -27,6 +27,6 @@ Orcanva writes PDFs and ZIPs by hand and cleans metadata itself, so those writer
 
 ## Open questions
 
-- PNG orientation (Q22): should `cleanPng` keep a PNG's orientation, as the JPEG path does, or accept the drop? Chromium turns a PNG by its `eXIf` orientation, and `cleanPng` drops `eXIf` with it, so a rotated PNG shows sideways after cleaning. It's the owner's call; the current behaviour stays until then.
+- PNG orientation: should `cleanPng` keep a PNG's orientation, as the JPEG path does, or accept the drop? Chromium turns a PNG by its `eXIf` orientation, and `cleanPng` drops `eXIf` with it, so a rotated PNG shows sideways after cleaning. It's the owner's call; the current behaviour stays until then.
 - Server PNG rendering (decision 0001): should it be prototyped, and with which candidate? It's argued and recorded but not decided, and it's the owner's call. Until then, don't build toward one option.
 - Do the YouTube preview layouts and text layout match a reference? Neither was studied against one: Home's thumbnail width needs a signed-in browser, and text layout has no spec, only Canva's and Konva's behaviour.

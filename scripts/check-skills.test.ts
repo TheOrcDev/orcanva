@@ -61,10 +61,19 @@ const repo = (): string => {
     `../../.agents/skills/${NAME}`,
     path.join(root, ".claude/skills", NAME)
   );
-  git(root, "init", "--quiet");
+  git(root, "init", "--quiet", "--initial-branch=main");
   git(root, "add", ".");
   git(root, "commit", "--quiet", "-m", "skills");
   return root;
+};
+
+// A rule in the skill that cites a commit
+const cite = (root: string, sha: string) => {
+  write(
+    root,
+    `.agents/skills/${NAME}/SKILL.md`,
+    `${SKILL}- Learned the hard way (\`${sha.slice(0, 7)}\`).\n`
+  );
 };
 
 const check = (root: string) => {
@@ -129,6 +138,47 @@ describe("check-skills on plain Node", () => {
     expect(output).toContain("Rule cites no failure");
     expect(output).toContain("Link references/gone.md doesn't resolve");
     expect(output).toContain("1/2 relative links resolve");
+    expect(status).toBe(1);
+  });
+
+  it("passes a cited commit in main's history", () => {
+    const root = repo();
+    cite(root, git(root, "rev-parse", "HEAD"));
+    const { output, status } = check(root);
+    expect(output).toContain("1 cited commits are in HEAD");
+    expect(status).toBe(0);
+  });
+
+  it("fails on a cited commit .git holds but main's history doesn't", () => {
+    const root = repo();
+    // An object in the store on no branch, like a squashed PR's own commit
+    const orphan = git(
+      root,
+      "commit-tree",
+      "HEAD^{tree}",
+      "-m",
+      "orphan"
+    ).trim();
+    cite(root, orphan);
+    const { output, status } = check(root);
+    expect(output).toContain(
+      `Cites commit ${orphan.slice(0, 7)}, which isn't in HEAD's history`
+    );
+    expect(output).toContain("0/1 cited commits are in HEAD");
+    expect(status).toBe(1);
+  });
+
+  it("checks against origin/main, so a PR can't cite its own commits", () => {
+    const clone = mkdtempSync(path.join(tmpdir(), "skills-clone-"));
+    made.push(clone);
+    execFileSync("git", ["clone", "--quiet", repo(), clone]);
+    git(clone, "switch", "--quiet", "-c", "feature");
+    write(clone, "notes.txt", "a fix\n");
+    git(clone, "add", ".");
+    git(clone, "commit", "--quiet", "-m", "fix");
+    cite(clone, git(clone, "rev-parse", "HEAD"));
+    const { output, status } = check(clone);
+    expect(output).toContain("which isn't in origin/main's history");
     expect(status).toBe(1);
   });
 
