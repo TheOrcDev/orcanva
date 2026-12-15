@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EditorAsset } from "@/lib/editor/store";
 
-// Decoded images kept from designs that aren't open (lib/editor/image-cache.ts)
+// Decoded images kept that nothing pins (lib/editor/image-cache.ts)
 const CLOSED_DESIGN_IMAGES = 16;
 
 // Node has no Image: a stand-in whose decode the test can hold or fail
@@ -39,6 +39,18 @@ const design = (name: string, photos: number): EditorAsset[] =>
       }) as EditorAsset
   );
 
+type Cache = Awaited<ReturnType<typeof freshCache>>;
+
+// What the editor does when a design opens (lib/editor/editor-images.ts):
+// knows its assets, and pins the photos its pages use
+const openDesign = (cache: Cache, photos: readonly EditorAsset[]) => {
+  cache.setAssetUrls(photos);
+  cache.pinImages(
+    "editor",
+    photos.map((photo) => photo.url)
+  );
+};
+
 beforeEach(() => {
   created = [];
   decodeWith = () => Promise.resolve();
@@ -48,7 +60,7 @@ describe("image cache", () => {
   it("keeps every image of the open design, however many", async () => {
     const cache = await freshCache();
     const photos = design("open", CLOSED_DESIGN_IMAGES * 3);
-    cache.setAssetUrls(photos);
+    openDesign(cache, photos);
     await Promise.all(photos.map((photo) => cache.loadImage(photo.url)));
 
     for (const photo of photos) {
@@ -59,11 +71,11 @@ describe("image cache", () => {
   it("forgets decoded images of designs no longer open past the limit", async () => {
     const cache = await freshCache();
     const first = design("first", 20);
-    cache.setAssetUrls(first);
+    openDesign(cache, first);
     await Promise.all(first.map((photo) => cache.loadImage(photo.url)));
     for (const name of ["second", "third"]) {
       const next = design(name, 20);
-      cache.setAssetUrls(next);
+      openDesign(cache, next);
       // oxlint-disable-next-line no-await-in-loop -- one design after another
       await Promise.all(next.map((photo) => cache.loadImage(photo.url)));
     }
@@ -81,11 +93,11 @@ describe("image cache", () => {
   it("keeps the closed-design images used most recently", async () => {
     const cache = await freshCache();
     const first = design("first", 20);
-    cache.setAssetUrls(first);
+    openDesign(cache, first);
     await Promise.all(first.map((photo) => cache.loadImage(photo.url)));
     // The first photo is drawn again just before the design closes
     cache.getLoadedImage(first[0]?.url ?? "");
-    cache.setAssetUrls(design("second", 1));
+    openDesign(cache, design("second", 1));
 
     const kept = first.map((photo) => Boolean(cache.getLoadedImage(photo.url)));
     // 20 closed images, 16 kept: photos 1 to 4 were used longest ago
@@ -95,15 +107,26 @@ describe("image cache", () => {
   it("keeps a closed design's images while they fit under the limit", async () => {
     const cache = await freshCache();
     const first = design("first", 10);
-    cache.setAssetUrls(first);
+    openDesign(cache, first);
     await Promise.all(first.map((photo) => cache.loadImage(photo.url)));
     const second = design("second", 2);
-    cache.setAssetUrls(second);
+    openDesign(cache, second);
     await Promise.all(second.map((photo) => cache.loadImage(photo.url)));
 
     for (const photo of first) {
       expect(cache.getLoadedImage(photo.url)).toBeDefined();
     }
+  });
+
+  it("doesn't keep an image decoded just because its URL is known", async () => {
+    const cache = await freshCache();
+    // A signed-in viewer's editor knows their whole library, across designs
+    const library = design("library", 40);
+    cache.setAssetUrls(library);
+    await Promise.all(library.map((photo) => cache.loadImage(photo.url)));
+
+    const kept = library.filter((photo) => cache.getLoadedImage(photo.url));
+    expect(kept).toHaveLength(CLOSED_DESIGN_IMAGES);
   });
 
   it("never drops a load still in flight", async () => {
@@ -114,7 +137,7 @@ describe("image cache", () => {
     decodeWith = () => Promise.resolve();
     for (const name of ["second", "third", "fourth"]) {
       const next = design(name, 20);
-      cache.setAssetUrls(next);
+      openDesign(cache, next);
       // oxlint-disable-next-line no-await-in-loop -- one design after another
       await Promise.all(next.map((photo) => cache.loadImage(photo.url)));
     }

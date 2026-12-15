@@ -8,17 +8,30 @@ const cache = new Map<string, Promise<HTMLImageElement>>();
 // Decoded images, the one used longest ago first
 const loaded = new Map<string, HTMLImageElement>();
 
-// Every image of the open design stays decoded. Of the rest (designs this tab
-// had open before), keep the ones used most recently, so going back to the
-// last design is quick but a long session doesn't hold every photo it saw.
+// Every image something on screen pins stays decoded: the open design's
+// pages, a version preview. Of the rest (designs this tab had open before,
+// library photos no page uses), keep the ones used most recently, so going
+// back to the last design is quick but a long session doesn't hold every
+// photo it saw.
 const CLOSED_DESIGN_IMAGES = 16;
 
-// assetId → URL for the open editor; exports wait on these images
+// assetId → URL for every asset the open editor knows, the viewer's whole
+// library included; exports wait on these images
 const assetUrls = new Map<string, string>();
-const openUrls = new Set<string>();
+// Who pins which image URLs: "editor", a version preview
+const pins = new Map<string, ReadonlySet<string>>();
+
+const isPinned = (url: string): boolean => {
+  for (const urls of pins.values()) {
+    if (urls.has(url)) {
+      return true;
+    }
+  }
+  return false;
+};
 
 const forgetClosedDesignImages = () => {
-  const closed = [...loaded.keys()].filter((url) => !openUrls.has(url));
+  const closed = [...loaded.keys()].filter((url) => !isPinned(url));
   // Only decoded images are in `loaded`, so a load in flight is never dropped
   const excess = Math.max(0, closed.length - CLOSED_DESIGN_IMAGES);
   for (const url of closed.slice(0, excess)) {
@@ -60,13 +73,22 @@ export const loadImage = (url: string): Promise<HTMLImageElement> => {
   return pending;
 };
 
+// Only a lookup: being known doesn't keep an image decoded (pinImages does)
 export const setAssetUrls = (assets: readonly EditorAsset[]) => {
   assetUrls.clear();
-  openUrls.clear();
   for (const asset of assets) {
     assetUrls.set(asset.id, asset.url);
-    openUrls.add(asset.url);
   }
+};
+
+// Keeps these images decoded for `owner`, in place of what it pinned before
+export const pinImages = (owner: string, urls: Iterable<string>) => {
+  pins.set(owner, new Set(urls));
+  forgetClosedDesignImages();
+};
+
+export const unpinImages = (owner: string) => {
+  pins.delete(owner);
   forgetClosedDesignImages();
 };
 
