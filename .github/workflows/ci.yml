@@ -3,8 +3,9 @@
 # build (scripts/build-gates.json), the PDF and ZIP downloads read back by
 # readers that share no code with Orcanva's writers (scripts/check-formats.ts),
 # and metadata removal checked by exiftool (scripts/check-metadata.ts).
-# The same commands run locally: pnpm lint, pnpm knip, pnpm typecheck,
-# pnpm test:coverage && pnpm coverage:check, pnpm build && pnpm build:check,
+# The same commands run locally: pnpm lint, pnpm knip, pnpm skills:check,
+# pnpm typecheck, pnpm test:coverage && pnpm coverage:check,
+# pnpm build && pnpm build:check,
 # pnpm formats:check (needs qpdf, poppler, unzip, python3 and bsdtar),
 # pnpm metadata:check (needs exiftool).
 name: CI
@@ -30,6 +31,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # Full history, so pnpm skills:check can confirm each cited commit
+          fetch-depth: 0
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
         with:
           # Same pnpm as the Dockerfile
@@ -42,6 +46,8 @@ jobs:
       - run: pnpm lint
       # Unused files, dependencies and exports (knip.jsonc)
       - run: pnpm knip
+      # Orcanva's agent skills: no leaks, links resolve, every rule cited
+      - run: pnpm skills:check
       - run: pnpm typecheck
       # The tests, with coverage; then lib/ and each of its directories
       # against their floors (scripts/coverage-floors.json)

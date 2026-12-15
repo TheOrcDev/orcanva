@@ -1,0 +1,228 @@
+// Checks Orcanva's own agent skills (plan 10): .agents/skills/orcanva-*,
+// each linked from .claude/skills/ so Claude Code finds it too.
+//
+//   pnpm skills:check   exits 1 on any problem
+//
+// For every skill: SKILL.md frontmatter (name matches the folder, a
+// description), its length, relative links in every Markdown file, a
+// citation on every rule (and, with full history, that each cited commit
+// exists), and no leak in any file: local paths, emails, session ids, IPs,
+// hostnames, phone numbers, keys and tokens, or a private name. Each
+// .claude/skills/orcanva-* must be a symlink to its skill, stored as a
+// symlink in git, and the skills stay out of skills-lock.json (it is for
+// vendored skills).
+//
+// Plain Node runs this, so it imports by relative path with .ts.
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
+import path from "node:path";
+
+import {
+  checkLinks,
+  checkRules,
+  checkSkillFile,
+  findLeaks,
+  SKILL_NAME,
+} from "../lib/skills/check.ts";
+import type { Problem } from "../lib/skills/check.ts";
+
+// SKILLS_ROOT points the check at another checkout (the script's tests)
+const ROOT = process.env.SKILLS_ROOT ?? path.join(import.meta.dirname, "..");
+const SKILLS = ".agents/skills";
+const LINKS = ".claude/skills";
+const SYMLINK_MODE = "120000";
+
+const log = (message: string) => {
+  process.stdout.write(`${message}\n`);
+};
+
+const repoPath = (absolute: string): string =>
+  path.relative(ROOT, absolute).split(path.sep).join("/");
+
+const filesUnder = (folder: string): string[] =>
+  readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.join(entry.parentPath, entry.name))
+    .toSorted();
+
+const git = (...args: string[]): string =>
+  execFileSync("git", args, { cwd: ROOT, encoding: "utf-8" }).trim();
+
+const existsInRepo = (target: string): boolean =>
+  existsSync(path.join(ROOT, target));
+
+const skillNames = (): string[] =>
+  readdirSync(path.join(ROOT, SKILLS), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name.startsWith("orcanva-"))
+    .map((entry) => entry.name)
+    .toSorted();
+
+// .claude/skills/<name> must be a symlink to ../../.agents/skills/<name>,
+// one git stores as a symlink, that reads the same files
+const checkLink = (name: string, problems: Problem[]) => {
+  const link = path.join(ROOT, LINKS, name);
+  const file = `${LINKS}/${name}`;
+  const problem = (message: string) => {
+    problems.push({ file, line: 1, message });
+  };
+  if (!existsSync(link) && !lstatSync(link, { throwIfNoEntry: false })) {
+    problem(`Missing: link it with ln -s ../../${SKILLS}/${name} ${file}`);
+    return;
+  }
+  if (!lstatSync(link).isSymbolicLink()) {
+    problem("Must be a symlink, not a copy (is core.symlinks off?)");
+    return;
+  }
+  const target = readlinkSync(link);
+  if (target !== `../../${SKILLS}/${name}`) {
+    problem(`Points at ${target}, not ../../${SKILLS}/${name}`);
+    return;
+  }
+  if (realpathSync(link) !== realpathSync(path.join(ROOT, SKILLS, name))) {
+    problem("Doesn't resolve to its skill");
+    return;
+  }
+  const mode = git("ls-files", "--stage", "--", file).split(" ")[0] ?? "";
+  if (mode !== SYMLINK_MODE) {
+    problem(
+      mode === ""
+        ? "Not committed yet"
+        : `Stored in git as mode ${mode}, not as a symlink (${SYMLINK_MODE})`
+    );
+  }
+  const through = readFileSync(path.join(link, "SKILL.md"), "utf-8");
+  const direct = readFileSync(
+    path.join(ROOT, SKILLS, name, "SKILL.md"),
+    "utf-8"
+  );
+  if (through !== direct) {
+    problem("Reads differently from the skill it links to");
+  }
+};
+
+const orphanLinks = (names: string[], problems: Problem[]) => {
+  for (const entry of readdirSync(path.join(ROOT, LINKS))) {
+    if (entry.startsWith("orcanva-") && !names.includes(entry)) {
+      problems.push({
+        file: `${LINKS}/${entry}`,
+        line: 1,
+        message: `No skill ${SKILLS}/${entry} for this link`,
+      });
+    }
+  }
+};
+
+const notLocked = (names: string[], problems: Problem[]) => {
+  const lock = JSON.parse(
+    readFileSync(path.join(ROOT, "skills-lock.json"), "utf-8")
+  ) as { skills: Record<string, unknown> };
+  for (const name of Object.keys(lock.skills)) {
+    if (names.includes(name) || SKILL_NAME.test(name)) {
+      problems.push({
+        file: "skills-lock.json",
+        line: 1,
+        message: `${name} is Orcanva's own skill; skills-lock.json is for vendored ones`,
+      });
+    }
+  }
+};
+
+// Cited commits must exist, when the checkout has the history to tell
+const checkShas = (cited: Map<string, string>, problems: Problem[]): string => {
+  if (git("rev-parse", "--is-shallow-repository") === "true") {
+    return `${cited.size} cited commits not checked (shallow clone)`;
+  }
+  for (const [sha, file] of cited) {
+    try {
+      git("cat-file", "-e", `${sha}^{commit}`);
+    } catch {
+      problems.push({
+        file,
+        line: 1,
+        message: `Cites commit ${sha}, which doesn't exist`,
+      });
+    }
+  }
+  return `${cited.size} cited commits exist`;
+};
+
+const main = () => {
+  const problems: Problem[] = [];
+  const names = skillNames();
+  if (names.length === 0) {
+    problems.push({
+      file: SKILLS,
+      line: 1,
+      message: "No orcanva-* skills found",
+    });
+  }
+  let rules = 0;
+  let links = 0;
+  let files = 0;
+  const cited = new Map<string, string>();
+  for (const name of names) {
+    const folder = path.join(ROOT, SKILLS, name);
+    const skillFile = path.join(folder, "SKILL.md");
+    if (!existsSync(skillFile) || !statSync(skillFile).isFile()) {
+      problems.push({
+        file: repoPath(folder),
+        line: 1,
+        message: "No SKILL.md",
+      });
+      continue;
+    }
+    problems.push(
+      ...checkSkillFile(
+        repoPath(skillFile),
+        readFileSync(skillFile, "utf-8"),
+        name
+      )
+    );
+    for (const absolute of filesUnder(folder)) {
+      files += 1;
+      const file = repoPath(absolute);
+      const text = readFileSync(absolute, "utf-8");
+      problems.push(...findLeaks(file, text));
+      if (file.endsWith(".md")) {
+        const linked = checkLinks(file, text, existsInRepo);
+        links += linked.checked;
+        problems.push(...linked.problems);
+        const found = checkRules(file, text);
+        rules += found.count;
+        problems.push(...found.problems);
+        for (const sha of found.shas) {
+          cited.set(sha, file);
+        }
+      }
+    }
+    checkLink(name, problems);
+  }
+  orphanLinks(names, problems);
+  notLocked(names, problems);
+  const shaNote = checkShas(cited, problems);
+  const failedLinks = problems.filter((problem) =>
+    problem.message.startsWith("Link ")
+  ).length;
+  log(
+    `${names.length} skills, ${files} files, ${rules} rules, ${links - failedLinks}/${links} relative links resolve, ${shaNote}`
+  );
+  for (const problem of problems) {
+    log(
+      `::error file=${problem.file},line=${problem.line}::${problem.message}`
+    );
+  }
+  if (problems.length > 0) {
+    log(`${problems.length} problems`);
+    process.exitCode = 1;
+  }
+};
+
+main();

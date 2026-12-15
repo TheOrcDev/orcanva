@@ -281,6 +281,16 @@
         "measured": null
       }
     },
+    "lib/skills": {
+      "lines": {
+        "floor": 98,
+        "measured": 99.15
+      },
+      "branches": {
+        "floor": 88,
+        "measured": 89.33
+      }
+    },
     "lib/storage": {
       "lines": {
         "floor": 43,
