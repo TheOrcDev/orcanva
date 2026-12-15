@@ -169,10 +169,14 @@ const watchRequest = (store: EditorStoreApi, signal?: AbortSignal) => {
   };
 };
 
-// The code, then the overlay and toolbar, within one deadline: a chunk
-// arriving late (or never) doesn't start crop mode
-const controlsReady = async (controls: AdjustControls) => {
-  const deadline = Date.now() + controls.timeoutMs;
+// Whether `deadline` (a performance.now() time) has passed. The timer that
+// gives up can run late (a busy main thread), so readiness checks this too.
+const pastDeadline = (deadline: number) => performance.now() > deadline;
+
+// The code, then the overlay and toolbar, by `deadline`: a chunk arriving
+// late (or never) doesn't start crop mode, nor does readiness that comes
+// after the deadline while its timer is still held up
+const controlsReady = async (controls: AdjustControls, deadline: number) => {
   const expired = Promise.withResolvers<false>();
   const timer = setTimeout(() => expired.resolve(false), controls.timeoutMs);
   const ready = async () => {
@@ -181,7 +185,13 @@ const controlsReady = async (controls: AdjustControls) => {
     } catch {
       return false;
     }
-    return controls.mounted.wait(Math.max(0, deadline - Date.now()));
+    if (pastDeadline(deadline)) {
+      return false;
+    }
+    const mounted = await controls.mounted.wait(
+      Math.max(0, deadline - performance.now())
+    );
+    return mounted && !pastDeadline(deadline);
   };
   try {
     return await Promise.race([ready(), expired.promise]);
@@ -214,13 +224,20 @@ export const startAdjusting = async (
     store.getState().startCrop(id);
     return true;
   }
+  // Monotonic, from the request: one deadline for the download and mount
+  const deadline = performance.now() + controls.timeoutMs;
   const request = watchRequest(store, signal);
   try {
     const ready = await Promise.race([
       request.cancelled,
-      controlsReady(controls),
+      controlsReady(controls, deadline),
     ]);
-    if (!(ready && request.live() && stillAdjustable(store.getState(), id))) {
+    const startable =
+      ready &&
+      !pastDeadline(deadline) &&
+      request.live() &&
+      stillAdjustable(store.getState(), id);
+    if (!startable) {
       return false;
     }
   } finally {

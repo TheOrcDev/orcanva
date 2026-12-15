@@ -2,7 +2,7 @@
 
 import Konva from "konva";
 import { useEffect, useRef } from "react";
-import { Group } from "react-konva";
+import { Group, Rect } from "react-konva";
 
 import { BoxShapeNode } from "@/components/editor/canvas/box-shape-node";
 import { FrameNode } from "@/components/editor/canvas/frame-node";
@@ -27,6 +27,7 @@ import type {
   DesignElement,
   ImageCrop,
   ImageElement,
+  MockupElement,
 } from "@/lib/document/schema";
 import { MIN_ELEMENT_SIZE, cropToEdge, edgeOfAnchor } from "@/lib/editor/bake";
 import {
@@ -63,6 +64,24 @@ export interface ElementNodeProps {
 // Others' drag positions arrive about every 100 ms; gliding hides the steps
 const PREVIEW_GLIDE_SECONDS = 0.1;
 
+// Whether a mockup adds pixels. A hidden one, or one at 0% opacity, draws
+// nothing, so its MockupNode isn't mounted: it holds no composite (each is
+// up to a device art's size), and neither loads its picture nor keeps an
+// export waiting for it (raising the opacity mounts it again)
+export const drawsMockup = (
+  element: Pick<MockupElement, "opacity" | "visible">
+): boolean => element.visible && element.opacity > 0;
+
+// In place of one at 0% opacity, an empty box of its size, so it can still
+// be clicked, dragged and resized on the canvas as before
+const MockupStandIn = ({ element }: { element: MockupElement }) => (
+  <Rect
+    width={element.width}
+    height={element.height}
+    perfectDrawEnabled={false}
+  />
+);
+
 const ElementContent = ({ element }: { element: DesignElement }) => {
   switch (element.type) {
     case "rect":
@@ -89,9 +108,10 @@ const ElementContent = ({ element }: { element: DesignElement }) => {
       return <TableNode element={element} />;
     }
     case "mockup": {
-      // A hidden mockup draws nothing, so it holds no composite (each is up
-      // to a device art's size)
-      return element.visible ? <MockupNode element={element} /> : null;
+      if (drawsMockup(element)) {
+        return <MockupNode element={element} />;
+      }
+      return element.visible ? <MockupStandIn element={element} /> : null;
     }
     default: {
       return null;

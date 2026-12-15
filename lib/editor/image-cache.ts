@@ -173,13 +173,16 @@ export const setAssetResolver = (
   resolveAssets = resolver;
 };
 
-// The photos the document shows
+// The photos the document shows. A hidden element or one at 0% opacity adds
+// no pixels (a download ignores its marks), so an export doesn't wait on
+// its picture.
 const photoIds = (document: DesignDocument): string[] =>
   document.elements.flatMap((element) =>
     (element.type === "image" ||
       element.type === "frame" ||
       element.type === "mockup") &&
     element.visible &&
+    element.opacity > 0 &&
     element.assetId
       ? [element.assetId]
       : []

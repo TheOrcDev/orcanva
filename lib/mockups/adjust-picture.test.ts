@@ -193,9 +193,63 @@ describe("readiness", () => {
   });
 });
 
+// The timer that gives up is held up (a busy main thread: only it is
+// faked, and never run) while the clock moves on past the deadline
+const stalledTimer = () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let now = 1000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  return {
+    pass: (ms: number) => {
+      now += ms;
+    },
+  };
+};
+
 describe("startAdjusting", () => {
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("doesn't start when the controls mount after the deadline, before its timer ran", async () => {
+    const clock = stalledTimer();
+    const { id, store } = setup();
+    const pending = pendingControls(10);
+    const started = startAdjusting(store, id, pending.controls);
+    pending.load.finish();
+    await pending.load.controls.load();
+    await Promise.resolve();
+
+    clock.pass(25);
+    pending.mountAll();
+    await expect(started).resolves.toBe(false);
+    expect(store.getState().cropTargetId).toBeNull();
+  });
+
+  it("doesn't start when the code loads after the deadline, before its timer ran", async () => {
+    const clock = stalledTimer();
+    const { id, store } = setup();
+    const pending = pendingControls(10);
+    const started = startAdjusting(store, id, pending.controls);
+
+    clock.pass(25);
+    pending.mountAll();
+    pending.load.finish();
+    await expect(started).resolves.toBe(false);
+    expect(store.getState().cropTargetId).toBeNull();
+  });
+
+  it("starts when the controls are ready in time with its timer held up", async () => {
+    const clock = stalledTimer();
+    const { id, store } = setup();
+    const pending = pendingControls(10);
+    const started = startAdjusting(store, id, pending.controls);
+
+    clock.pass(5);
+    await arrive(pending);
+    await expect(started).resolves.toBe(true);
+    expect(store.getState().cropTargetId).toBe(id);
   });
 
   it("keeps another element's crop first, then waits and starts", async () => {

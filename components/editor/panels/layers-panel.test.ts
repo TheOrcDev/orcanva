@@ -79,4 +79,58 @@ describe("the Layers panel during a crop", () => {
     expect(elements(store).map((element) => element.id)).toEqual(["a", "b"]);
     expect(find(store, "a")?.x).toBe(5);
   });
+
+  it("reorders the design as it is once the crop is kept", () => {
+    const document = {
+      ...createDocument(PAGE),
+      elements: [box("a"), box("b"), box("c")],
+    };
+    const store = createEditorStore({
+      assets: [],
+      designId: "d",
+      document,
+      hasThumbnail: false,
+      libraryIds: [],
+      name: "Test",
+      pages: [
+        {
+          document,
+          id: "d",
+          position: "a0",
+          positions: { a: "a0", b: "a1", c: "a2" },
+        },
+      ],
+      role: "owner",
+      viewer: null,
+      visibility: "public",
+    });
+    store.getState().startCrop("a");
+    // Someone else brings a to the top, which waits for the crop to end
+    store.getState().applyLiveElements([
+      { data: box("a"), id: "a", page_id: "d", position: "a3" },
+      { data: box("b"), id: "b", page_id: "d", position: "a1" },
+      { data: box("c"), id: "c", page_id: "d", position: "a2" },
+    ]);
+    expect(elements(store).map((element) => element.id)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+
+    // b dropped where c is, above it
+    dropLayer(store, "b", "c");
+
+    expect(store.getState().cropTargetId).toBeNull();
+    expect(elements(store).map((element) => element.id)).toEqual([
+      "c",
+      "b",
+      "a",
+    ]);
+  });
+
+  it("leaves the crop running for a drop that can't happen", () => {
+    const store = setup();
+    dropLayer(store, "a", "a");
+    expect(store.getState().cropTargetId).toBe("a");
+  });
 });

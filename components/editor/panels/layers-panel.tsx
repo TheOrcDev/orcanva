@@ -104,22 +104,25 @@ export const patchLayers = (
     return next;
   });
 
-// Drops the row `activeId` where `overId` is, if it can go there
+// Drops the row `activeId` where `overId` is, if it can go there. The new
+// order is worked out again once a crop under way is kept, from the design
+// as it is then: a collaborator's reorder of the cropped layer, held back
+// during the crop, lands first and stays. A drop that can't happen leaves
+// the crop running.
 export const dropLayer = (
   store: EditorStoreApi,
   activeId: string,
   overId: string
 ) => {
-  const moved = moveLayer(
-    layerItems(selectDocument(store.getState())),
-    activeId,
-    overId
-  );
-  if (moved) {
-    changeAfterAdjusting(store, (doc) =>
-      reorderElements(doc, flattenLayers(moved))
-    );
+  const move = (doc: DesignDocument) =>
+    moveLayer(layerItems(doc), activeId, overId);
+  if (!move(selectDocument(store.getState()))) {
+    return;
   }
+  changeAfterAdjusting(store, (doc) => {
+    const moved = move(doc);
+    return moved ? reorderElements(doc, flattenLayers(moved)) : doc;
+  });
 };
 
 const LayerName = ({

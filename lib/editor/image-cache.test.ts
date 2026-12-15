@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createDocument, createImageElement } from "@/lib/document/factories";
+import {
+  createDocument,
+  createImageElement,
+  createMockupElement,
+} from "@/lib/document/factories";
+import { TEST_PHONE } from "@/lib/document/mockup-test-devices";
 import type { DesignDocument } from "@/lib/document/schema";
 import type { EditorAsset } from "@/lib/editor/store";
 
@@ -351,5 +356,45 @@ describe("image preparation for exports", () => {
     expect(preparing.settled()).toBe(true);
     expect(created.map((image) => image.src)).toEqual(["/api/assets/fresh-0"]);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("doesn't wait on, look up or load the picture of an element at 0% opacity", async () => {
+    const cache = await freshCache();
+    const lookedUp: string[][] = [];
+    cache.setAssetResolver((ids) => {
+      lookedUp.push(ids);
+      return stalled();
+    });
+    decodeWith = () => stalled();
+    const page = { height: 100, width: 100 };
+    const clear = { opacity: 0 };
+    const document: DesignDocument = {
+      ...createDocument(page),
+      elements: [
+        {
+          ...createMockupElement(page, TEST_PHONE, "clear-mockup", page),
+          ...clear,
+        },
+        {
+          ...createImageElement(
+            { height: 10, id: "clear-photo", name: "photo", width: 10 },
+            page
+          ),
+          ...clear,
+        },
+      ],
+    };
+    const { prepareForRender } = await import("@/lib/export/prepare");
+    let settled = false;
+    const done = prepareForRender(document).then(() => {
+      settled = true;
+      return settled;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(settled).toBe(true);
+    await done;
+    expect(lookedUp).toEqual([]);
+    expect(created).toEqual([]);
   });
 });

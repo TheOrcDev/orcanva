@@ -13,8 +13,9 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { endsAdjusting } from "@/lib/editor/panel-adjusting";
 import { selectDocument } from "@/lib/editor/store";
 
-// Pressing or focusing a control in the element's properties keeps a crop
-// or picture adjustment under way first (lib/editor/panel-adjusting.ts)
+// Pressing or focusing a control in the panel (an element's, a
+// multi-selection's or the page's properties) keeps a crop or picture
+// adjustment under way first (lib/editor/panel-adjusting.ts)
 const AdjustingEndsHere = ({ children }: { children: React.ReactNode }) => {
   const store = useEditorStoreApi();
   const ref = useRef<HTMLDivElement>(null);
@@ -42,9 +43,7 @@ const AdjustingEndsHere = ({ children }: { children: React.ReactNode }) => {
   );
 };
 
-// The selection's properties, or the page's when nothing is selected (also
-// the Edit sheet on phones)
-export const SelectedProperties = () => {
+const SelectedPanel = () => {
   const selectedIds = useEditor((state) => state.selectedIds);
   const elements = useEditor((state) => selectDocument(state).elements);
   const selected = elements.filter((element) =>
@@ -56,14 +55,19 @@ export const SelectedProperties = () => {
     return <SelectionProperties elements={selected} />;
   }
   if (single) {
-    return (
-      <AdjustingEndsHere>
-        <ElementProperties key={single.id} element={single} />
-      </AdjustingEndsHere>
-    );
+    return <ElementProperties key={single.id} element={single} />;
   }
   return <PageProperties />;
 };
+
+// The selection's properties, or the page's when nothing is selected (also
+// the Edit sheet on phones). Whichever it shows, using it keeps an
+// adjustment under way first.
+export const SelectedProperties = () => (
+  <AdjustingEndsHere>
+    <SelectedPanel />
+  </AdjustingEndsHere>
+);
 
 export const PropertiesPanel = () => (
   <aside

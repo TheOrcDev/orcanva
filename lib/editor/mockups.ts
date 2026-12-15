@@ -149,14 +149,16 @@ export const mockupDropsLook = (image: ImageElement): boolean =>
 // effects, so the screen shows the picture as uploaded (see
 // `mockupDropsLook`). The crop is cover fit: the document doesn't hold the
 // picture's pixel size, and the image's box can't stand in for it, since an
-// image can be stretched to any shape.
+// image can be stretched to any shape. A locked image (or one that's gone,
+// or isn't an image) is left as it is: callers decide on the design as it
+// was, and a collaborator's lock can land meanwhile (held during a crop).
 export const mockupFromImage = (
   document: DesignDocument,
   imageId: string,
   device: DeviceMockup
 ): DesignDocument => {
   const image = findElement(document, imageId);
-  if (image?.type !== "image") {
+  if (image?.type !== "image" || image.locked) {
     return document;
   }
   const size = mockupSize(device, image.width);
@@ -168,7 +170,7 @@ export const mockupFromImage = (
     deviceId: device.id,
     groupId: image.groupId,
     id: image.id,
-    locked: image.locked,
+    locked: false,
     name: device.label,
     opacity: image.opacity,
     rotation: image.rotation,

@@ -316,6 +316,13 @@ describe("mockupFromImage", () => {
     expect(mockupFromImage(document, below.id, TEST_PHONE)).toBe(document);
   });
 
+  it("leaves a locked or missing image alone", () => {
+    const locked = documentWith({ ...image, locked: true });
+    expect(mockupFromImage(locked, image.id, TEST_PHONE)).toBe(locked);
+    const gone = documentWith(below);
+    expect(mockupFromImage(gone, image.id, TEST_PHONE)).toBe(gone);
+  });
+
   it("shows the picture without the image's mirroring or filter", () => {
     const styled: ImageElement = {
       ...image,
