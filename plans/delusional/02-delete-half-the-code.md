@@ -1,6 +1,6 @@
 # 02. delete half the codebase without breaking anything
 
-Status: planned
+Status: in progress
 
 Fit: partial (real dead-code/unused-export/duplication trim exists, but Orcanva is a clean 6-week-old codebase where cutting 50% without dropping features is not realistic)
 
@@ -66,6 +66,70 @@ Deleting 50% is **not real** without cutting shipped user features — Orcanva i
 - After: Exact new file/line/package/export counts + `diff` proving 46/46 prerendered pages and all 975 tests remain identical.
 - Test that fails on the old code: A dead-code/unused-export CI check (`knip` or `oxlint` unused-exports check) that fails on the pre-cleanup commit (`4861ae4`) and passes after cleanup.
 - Reviewer (different model) and findings: Opposite model family (Claude Opus 5.5 ↔ Gemini 4 Neon) audits every deletion commit, verifies indirect usages (`Dockerfile`, `scripts/`, `oxlint`), and re-runs tests + build + HTML hash diff.
+
+## Run log
+
+### Re-measured baseline (`f266245`, 2026-12-15)
+
+The codebase has grown since `4861ae4` (plans 03 to 01 added tests, gates and scripts), so the counts are taken again with the same walk: `.ts`, `.tsx`, `.css` and `.mjs` files, leaving out `node_modules`, `.next`, `coverage` and the vendored skills in `.agents/` and `.claude/`. At `4861ae4` this walk gives 624 files / 83,665 lines, one file and 7 lines under the plan's 625 / 83,672, whose script isn't in the repo.
+
+|  | `4861ae4` | `f266245` |
+| --- | --: | --: |
+| Hand-written files | 624 | 689 |
+| Lines | 83,665 | 93,561 |
+| Of which tests | 104 files / 13,733 lines | 133 files / 18,217 lines |
+| Packages (runtime + dev) | 53 (32 + 21) | 54 (34 + 20) |
+
+`next build` prerenders 46 routes: 20 HTML pages, the rest share images, icons, `robots.txt` and the sitemap. `.next/server/app` holds 594 files.
+
+`knip` 5.88.1, read-only, before any config:
+
+- **Unused files (16):** `components/ui/kbd.tsx`; 7 scripts (`scripts/migrate.ts` and 6 bench, soak and sweep scripts); 8 files of the vendored shadcn skill (4 each in `.agents/skills/` and `.claude/skills/`).
+- **Unused dependencies:** `@dnd-kit/utilities`; dev `@shadcn/lint` and `@tabler/icons`.
+- **Unlisted:** `postcss` (from `postcss.config.mjs`).
+- **Unused exports:** 167, and 116 exported types (batch 2, next slice).
+
+### Slice 1: unused files and packages
+
+Each item knip listed, checked by hand:
+
+| Item | Verdict | Proof |
+| --- | --- | --- |
+| `components/ui/kbd.tsx` (26 lines) | **Dead, deleted** | No import anywhere (`grep -rn "ui/kbd"` finds nothing, nor does `Kbd`). The `data-[slot=kbd]` selectors in `input-group.tsx` and `tooltip.tsx` only style a kbd if one is passed in, and none is. `pnpm dlx shadcn add kbd` brings it back if a shortcut hint is ever wanted. |
+| `@dnd-kit/utilities` | **Dead, removed** | Nothing imports it; `page-strip.tsx` and `layers-panel.tsx` import only `@dnd-kit/core` and `@dnd-kit/sortable`. Both of those list it as their own dependency, so the lockfile still installs the same 3.2.2 for them. |
+| `scripts/migrate.ts` | Used | The Dockerfile bundles it with esbuild for the migration step. Now a knip entry. |
+| `scripts/bench-*`, `soak-*`, `sweep-*` | Used | The measurement tools of plans 01 and 06, run by hand with `node --import tsx` and cited in those ledgers. Now knip entries. |
+| Vendored skill files | Kept | Managed by `skills-lock.json`; oxlint and oxfmt already ignore them. Ignored by knip. |
+| `@shadcn/lint` | Used | `oxlint.config.ts` loads it by name through `shadcn.jsPlugins` from `ultracite/oxlint/shadcn`; knip doesn't follow the computed value. Ignored by knip. |
+| `@tabler/icons` | Used | `scripts/build-graphics.ts` reads its SVGs from `node_modules/@tabler/icons`. Ignored by knip. |
+| `postcss` | Not needed | `postcss.config.mjs` names only `@tailwindcss/postcss`; Next.js resolves its own `postcss` 8.5.23 to run it. Ignored by knip. |
+
+Knip's drizzle plugin runs `drizzle.config.ts`, which throws without `DATABASE_URL`, so the plugin is off and the file is a plain entry: `drizzle-kit` stays used through the `db:*` scripts.
+
+**Same output, checked.** `pnpm build` on `f266245` and on this branch, then every file in `.next/server/app` compared:
+
+- 594 files on each side, the same names.
+- 450 byte-identical. Of the other 144, 122 differ only in the build ID, which Next.js draws at random each build, and in the name of one CSS file.
+- The last 22 are `page.js.nft.json` traces. Their file lists are identical; each holds the hash of a `page_client-reference-manifest.js` that differs only in that CSS file name.
+- All 100 JavaScript chunks in `.next/static` (everything but the CSS and the build-ID manifests) have the same names and SHA-256 with and without `kbd.tsx`.
+- The CSS file shrinks by 1,012 bytes: Tailwind no longer sees `kbd.tsx`, so 6 classes only it used are gone (`h-5.5`, `min-w-5.5`, `in-data-[slot=input-group]:bg-input`, and 3 `in-data-[slot=tooltip-content]` colours). No class is added. Building with `kbd.tsx` put back gives `main`'s CSS file name again (`0b0k4bwr7l6kx.css`), so that difference is all from the deletion.
+
+So the pages are identical once the random build ID and the CSS name are set aside, not byte for byte: the plan's byte-identical guardrail can't hold for any deletion that drops a Tailwind class, because the stylesheet's name is a hash of its content.
+
+**Counts after** (same walk):
+
+|                      | `f266245` | this branch |                     change |
+| -------------------- | --------: | ----------: | -------------------------: |
+| Hand-written files   |       689 |         688 |                         −1 |
+| Lines                |    93,561 |      93,535 |                        −26 |
+| Runtime dependencies |        34 |          33 |                         −1 |
+| devDependencies      |        20 |          21 | +1 (`knip`, for the check) |
+
+**Test that fails on the old code.** `pnpm knip` (a new step in CI's "Lint, typecheck, test" job, set up in `knip.jsonc`) reports unused files, dependencies, unlisted packages, binaries and unresolved imports. With `kbd.tsx` and `@dnd-kit/utilities` put back it lists both and exits 1; on this branch it exits 0. `knip` is pinned to 5.88.1 as a devDependency, so CI runs it from the lockfile rather than downloading it.
+
+`pnpm lint`, `pnpm typecheck`, `pnpm test:coverage` (133 files, 1,214 passed and 1 expected fail), `pnpm coverage:check`, `pnpm build` (every stage, 46/46 pages) and `pnpm build:check` pass.
+
+**Not in this slice.** Exports (batch 2) and duplicated code (batch 3). The README row is updated when the plan closes, so this PR doesn't touch the line next to plan 01's row in PR #27.
 
 ## Result (fill in after the run)
 

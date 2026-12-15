@@ -1,0 +1,26 @@
+// Knip finds unused files and dependencies (plan 02). `pnpm knip` runs it in CI.
+{
+  "$schema": "https://unpkg.com/knip@5.88.1/schema.json",
+  "entry": [
+    "drizzle.config.ts",
+    // The Dockerfile bundles it with esbuild for the migration step
+    "scripts/migrate.ts",
+    // Measurement tools the plans run by hand with node --import tsx
+    "scripts/bench-*.ts",
+    "scripts/soak-*.ts",
+    "scripts/sweep-*.ts",
+  ],
+  // Knip's drizzle plugin runs drizzle.config.ts, which throws without
+  // DATABASE_URL, so the file is read as a plain entry instead
+  "drizzle": false,
+  // Agent skills are vendored from upstream and managed by skills-lock.json
+  "ignore": ["**/.agents/skills/**", "**/.claude/skills/**"],
+  "ignoreDependencies": [
+    // oxlint loads it by name from ultracite/oxlint/shadcn's jsPlugins
+    "@shadcn/lint",
+    // scripts/build-graphics.ts reads its SVGs from node_modules/@tabler/icons
+    "@tabler/icons",
+    // Next.js brings its own postcss to run postcss.config.mjs
+    "postcss",
+  ],
+}
