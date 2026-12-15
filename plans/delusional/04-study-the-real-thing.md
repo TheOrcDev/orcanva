@@ -18,7 +18,7 @@ Fit: good (Orcanva hand-implements 5 external formats/systems — PDF 1.4, PKWAR
 - Command or tool that produced it:
   - `ls -la lib/export/ lib/metadata-removal/ lib/youtube-preview/ lib/text/`
   - Direct read of `lib/export/pdf.ts`, `lib/export/zip.ts`, `lib/metadata-removal/remove-metadata.ts`, and `lib/youtube-preview/layout.ts` (lines 1–20)
-- Machine and input: Linux `7.3.6-17-omarchy` x86_64, clean checkout at `4861ae4`.
+- Machine and input: Linux x86_64, clean checkout at `4861ae4`.
 - Date measured: 2026-12-14
 
 ## Delusional target

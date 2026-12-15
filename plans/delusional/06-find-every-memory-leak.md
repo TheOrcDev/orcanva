@@ -27,7 +27,7 @@ Fit: partial (static leak audit and Node heap soak tests for pure modules & MCP 
 - Command or tool that produced it:
   - Python static scanner over all non-test `.ts`/`.tsx` files (`createObjectURL`, `revokeObjectURL`, `addEventListener`, `removeEventListener`, `setInterval`, `setTimeout`, `ResizeObserver`, `requestAnimationFrame`, `cancelAnimationFrame`, module-level `new Map`/`new Set`)
   - Direct reads of `lib/editor/image-cache.ts`, `lib/image-filters/renderer.ts`, `lib/graphics/catalog.ts`, `lib/fonts/loader.ts`, `lib/ai/client.ts`, `lib/ai/worker.ts`, and `lib/editor/history.ts`
-- Machine and input: Linux `7.3.6-17-omarchy` x86_64, clean checkout at `4861ae4`.
+- Machine and input: Linux x86_64, clean checkout at `4861ae4`.
 - Date measured: 2026-12-14
 
 ## Delusional target

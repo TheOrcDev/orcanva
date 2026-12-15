@@ -21,9 +21,9 @@ The full brief, with the facts and constraints both models got, is [0001/brief.m
 | --- | --- | --- |
 | Brief | Claude Opus 5.5 (this thread, the moderator) | Facts checked in the repo before writing. Options A–D listed without pros or cons. |
 | Round 1 | Claude Opus 5.5 | Fresh subagent: only the brief and a read-only `dde86a8` checkout. |
-| Round 1 | Gemini 4 Neon | Fresh Ghostex thread (started by the coordinator): only the brief and a `dde86a8` checkout. |
+| Round 1 | Gemini 4 Neon | Fresh agent thread (started by the coordinator): only the brief and a `dde86a8` checkout. |
 | Round 2 | Each model, in its own Round 1 session | Shown the other's Round 1 answer. Asked for its strongest objections, the claims it disputes, what it learned, and its pick now. |
-| Fact checks | The moderator | Every disputed claim that can be checked from Warchief, by reading the code, running something, or looking it up (below). |
+| Fact checks | The moderator | Every disputed claim that can be checked from the worker machine, by reading the code, running something, or looking it up (below). |
 
 Neither Round 1 saw the other: the Opus answer was kept out of every checkout until Neon's Round 1 was written. The four answers are kept word for word: [Opus round 1](0001/round1-opus.md), [Neon round 1](0001/round1-neon.md), [Opus round 2](0001/round2-opus.md), [Neon round 2](0001/round2-neon.md).
 
@@ -59,7 +59,7 @@ What the argument brought out (things neither Round 1 had):
 
 ## Fact checks
 
-Each disputed or load-bearing claim, checked on Warchief on 2026-12-15. "Read" means the code at `dde86a8`; "ran" means the moderator ran it; "looked up" means a primary source. Where both models made a claim, each side is graded separately.
+Each disputed or load-bearing claim, checked on the worker machine on 2026-12-15. "Read" means the code at `dde86a8`; "ran" means the moderator ran it; "looked up" means a primary source. Where both models made a claim, each side is graded separately.
 
 | # | Claim (who) | How checked | Result |
 | --- | --- | --- | --- |

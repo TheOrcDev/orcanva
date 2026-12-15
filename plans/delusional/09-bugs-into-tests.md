@@ -2,7 +2,7 @@
 
 Status: done (PRs #12, #13 and slice 3)
 
-Fit: good (34 `fix(...)` commits on `main` — 24 without an accompanying test in the commit — plus 4 uncommitted table-ops bugfixes in sibling worktree `/home/orcdev/projects/orcanva-71fae85a`, directly testable with Vitest against `<sha>~1`)
+Fit: good (34 `fix(...)` commits on `main` — 24 without an accompanying test in the commit — plus 4 uncommitted table-ops bugfixes in sibling worktree, directly testable with Vitest against `<sha>~1`)
 
 ## Measured baseline
 
@@ -22,13 +22,13 @@ Fit: good (34 `fix(...)` commits on `main` — 24 without an accompanying test i
       9. `f3bd2b9` `fix(pages)`: named version's picture shows the design's first page (`components/editor/history/history-sheet.tsx`)
       10. `c557053` `fix(docker)`: Node & runner share one Alpine release, healthcheck asks for `robots.txt` (`Dockerfile`)
     - **UI / CSS / DOM / visual / chore fixes (14 commits — need jsdom/Playwright or skip-with-reason):** `6b604eb` (page strip scroll), `ff14729` (resize dialog buttons), `290d62e` (comment author `aria-hidden` on avatar initials — potentially testable via static JSX/RTL if DOM runner exists), `cd73e7d` (version preview z-index), `fc86426` (graphics chip layout & labels), `f99a72d` (corner preview after reload), `2696d96` (sun/moon orc eyes), `fd82bb3` & `c3e4e89` (product shot shadow clipping), `d895cf5` (favicon), `f1c431f` (landing grid/focus rings), `fa0df96` (client-side bg removal switch), `7a7779a` (`"d"` theme shortcut), `200a198` (lint config).
-  - **Prior work (sibling worktree `/home/orcdev/projects/orcanva-71fae85a`, uncommitted and waiting on owner):** 4 table-ops bugs fixed in `lib/table/ops.ts` (`MAX_ELEMENT_LENGTH` overflow, narrow-track `setTrackSize`, narrow-track `moveTrackEdge`/`dragTrackEdge` + 0 px identity, `distributeTracks` tolerance) are covered by `lib/table/ops.oracle.test.ts` there, and not yet on `main`.
+  - **Prior work (a sibling worktree, uncommitted and waiting on owner):** 4 table-ops bugs fixed in `lib/table/ops.ts` (`MAX_ELEMENT_LENGTH` overflow, narrow-track `setTrackSize`, narrow-track `moveTrackEdge`/`dragTrackEdge` + 0 px identity, `distributeTracks` tolerance) are covered by `lib/table/ops.oracle.test.ts` there, and not yet on `main`.
   - Existing tests explicitly proven to fail on `<sha>~1`: **0** recorded failure proofs in repo.
 - Value: **10 / 34** `fix(...)` commits had tests in-commit; **24 / 34** did not; **0** recorded fail-on-old-code proofs.
 - Command or tool that produced it:
   - `git log --grep="^fix" --format="%H|%h|%ad|%s"` + `git show --name-only` audit script across all 34 commits
-  - `git -C /home/orcdev/projects/orcanva-71fae85a diff lib/table/ops.ts`
-- Machine and input: Linux `7.3.6-17-omarchy` x86_64, clean checkout at `4861ae4`.
+  - `git diff lib/table/ops.ts` in the sibling worktree
+- Machine and input: Linux x86_64, clean checkout at `4861ae4`.
 - Date measured: 2026-12-14
 
 ### Re-measured before slice 1 (2026-12-15, `main` at `d058d71`)
@@ -50,7 +50,7 @@ Writing and proving fail-before/pass-after tests for all **~10–12 logic, confi
 
 ## Likely real gain
 
-- **Estimated:** **10–14 new regression tests** proven to fail on `<sha>~1` and pass on `main` (raising tested `fix(...)` coverage from `10/34` = 29% to `20–24/34` = ~60%–70%, or ~100% of Node-reproducible bugs), verification of the existing 10 fix commits, plus 4 crisp deterministic unit regression tests queued for the 4 table-ops bugs once `/home/orcdev/projects/orcanva-71fae85a` lands, and an explicit skip table for CSS/DOM fixes.
+- **Estimated:** **10–14 new regression tests** proven to fail on `<sha>~1` and pass on `main` (raising tested `fix(...)` coverage from `10/34` = 29% to `20–24/34` = ~60%–70%, or ~100% of Node-reproducible bugs), verification of the existing 10 fix commits, plus 4 crisp deterministic unit regression tests queued for the 4 table-ops bugs once the sibling worktree's fixes land, and an explicit skip table for CSS/DOM fixes.
 
 ## Steps
 
@@ -65,7 +65,7 @@ Writing and proving fail-before/pass-after tests for all **~10–12 logic, confi
    - `Dockerfile` Alpine release parity & `/robots.txt` healthcheck (`c557053`)
    - Any pure-math bug in `069898b` (side-handle crop) and `f3bd2b9` (first-page version thumbnail)
 4. **Prove every new test fails on `<sha>~1` and passes on `HEAD`.** Run each new test against the pre-fix implementation (without altering the production fix!) and save the exact failing Vitest output + passing output in the proof log.
-5. **Document the 4 pending sibling-worktree table bugs & the skipped CSS/DOM ledger.** List the 4 deterministic table regression cases ready to add once `/home/orcdev/projects/orcanva-71fae85a` is merged by the owner, and record every skipped visual/DOM bug with what runner (jsdom / Playwright) would make it testable.
+5. **Document the 4 pending sibling-worktree table bugs & the skipped CSS/DOM ledger.** List the 4 deterministic table regression cases ready to add once the owner merges the sibling worktree's fixes, and record every skipped visual/DOM bug with what runner (jsdom / Playwright) would make it testable.
 
 ## Risks and guardrails
 
@@ -155,7 +155,7 @@ Each commit's own test files were run at `<sha>~1` and at `<sha>` (today's `node
 | `fa0df96` fix(images) | Moved background removal from a server route into the browser. A feature move rather than a bug with a reproducible input; the in-browser model needs WebGPU/WASM. |
 | `200a198` fix | Lint errors and lint script paths. Now guarded by the `CI` workflow's `pnpm lint` (plan 03), not a unit test. |
 
-The 4 table-ops bugs in the sibling worktree (`/home/orcdev/projects/orcanva-71fae85a`) stay out of scope until the owner decides on that work.
+The 4 table-ops bugs in the sibling worktree stay out of scope until the owner decides on that work.
 
 ## Result (fill in after the run)
 

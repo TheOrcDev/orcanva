@@ -8,7 +8,7 @@ Fit: good (high-invariant editor/collab/schema codebase with 0 oracle/property t
 
 - Metric:
   - Property-based, fuzz, or oracle invariant tests on `main`: **0 / 104 test files** (`0` of `975` tests; neither `@tanstack/oracles` nor `fast-check` is in `package.json` on `main`).
-  - **Prior work (read-only context in sibling worktree `/home/orcdev/projects/orcanva-71fae85a`, uncommitted and waiting on owner):**
+  - **Prior work (read-only context in sibling worktree, uncommitted and waiting on owner):**
     - Built `lib/table/ops.oracle.test.ts` (1,797 lines, `@tanstack/oracles` + `fast-check`) encoding 13 explicit laws over `lib/table/ops.ts`.
     - Against code that already had 27 passing unit tests (`lib/table/table.test.ts`), that single oracle **uncovered and fixed 4 real bugs**:
       1. `setTrackSize` / `dragTrackEdge` could grow a table past `MAX_ELEMENT_LENGTH` (`100,000 px`), causing `/api/designs/[id]/changes` (`elementData`) to reject saves.
@@ -16,12 +16,12 @@ Fit: good (high-invariant editor/collab/schema codebase with 0 oracle/property t
       3. `moveTrackEdge` / `dragTrackEdge` refused to move edges between narrow tracks or jumped a narrow track to `8 px`, and failed to return the identical `table` object on a `0 px` no-op drag (causing spurious undo/save writes).
       4. `dragTrackEdge` on rows jumped narrow rows to their floor, and `distributeTracks` checked raw share equality instead of drawn-size equality within `1e-6 px`.
   - Unproven high-risk invariant domains on `main`: **6 core domains** (`lib/collab/` sync/changeset/outbox/positions, `lib/editor/history.ts` + `store.ts` undo/redo, `lib/document/schema.ts` vs `element-input.ts` vs `lib/agent/specs.ts` / `lib/webmcp/tools.ts`, `lib/editor/magic-resize.ts` + `lib/editor/page-crop.ts` + `lib/document/crop.ts`, `lib/auth/access.ts` vs SQL query predicates, `lib/export/` + `lib/metadata-removal/`).
-- Value: **0** oracle/property tests on `main` (**1** uncommitted table oracle in sibling worktree `/home/orcdev/projects/orcanva-71fae85a` already found 4 bugs).
+- Value: **0** oracle/property tests on `main` (**1** uncommitted table oracle in sibling worktree already found 4 bugs).
 - Command or tool that produced it:
   - Read `package.json` and `vitest.config.ts` on `main`
-  - Read `/home/orcdev/projects/orcanva-71fae85a/lib/table/ops.oracle.test.ts` and `git -C /home/orcdev/projects/orcanva-71fae85a diff lib/table/ops.ts`
+  - Read `lib/table/ops.oracle.test.ts` and `git diff lib/table/ops.ts` in the sibling worktree
   - Audited all 104 `*.test.ts` files via `vitest run`
-- Machine and input: Linux `7.3.6-17-omarchy` x86_64, clean checkout at `4861ae4` + read-only inspection of `/home/orcdev/projects/orcanva-71fae85a`.
+- Machine and input: Linux x86_64, clean checkout at `4861ae4` + read-only inspection of the sibling worktree.
 - Date measured: 2026-12-14
 - Re-measured before slice 2 (2026-12-15, `main` at `a91d862`): 4 property/oracle checks from slice 1 (2 suites), **120** test files, **1,103** tests plus 2 expected fails.
 - Re-measured before slice 1 (2026-12-15, `main` at `e6efeba`, `vitest run`): **0** property/oracle suites; **117** test files, **1,083** tests. `fast-check` and `@tanstack/oracles` are still not in `package.json`.
@@ -42,7 +42,7 @@ Proving/falsifying invariants across all pure-logic domains (collab/sync, undo/r
 
 ## Steps
 
-1. **Catalogue every hidden rule across the 6 non-table domains.** Read `DEVELOPMENT.md`, `git log --grep="^fix"`, and each domain's code to write a single falsifiable sentence per rule (explicitly marking any DB-only rule as `unknown — needs live Postgres`). Avoid duplicating `lib/table/ops.ts` while `/home/orcdev/projects/orcanva-71fae85a` is pending owner review.
+1. **Catalogue every hidden rule across the 6 non-table domains.** Read `DEVELOPMENT.md`, `git log --grep="^fix"`, and each domain's code to write a single falsifiable sentence per rule (explicitly marking any DB-only rule as `unknown — needs live Postgres`). Avoid duplicating `lib/table/ops.ts` while the sibling worktree is pending owner review.
 2. **Domain 1 — Collaboration & Undo/Redo (`lib/collab/{changeset,sync-state,outbox,positions}.ts` + `lib/editor/history.ts`).**
    - Rules to test with hostile random interleavings:
      - Merging/inverting changesets: applying `c` then `invert(c)` restores original state when no conflicting remote edit intervened.
@@ -63,7 +63,7 @@ Proving/falsifying invariants across all pure-logic domains (collab/sync, undo/r
 
 ## Risks and guardrails
 
-- Risk: Property/oracle tests can be slow or flaky if generators are unseeded or unconstrained; adding `@tanstack/oracles` + `fast-check` touches `package.json` (must coordinate with the pending `/home/orcdev/projects/orcanva-71fae85a` worktree and get owner OK before adding dependencies).
+- Risk: Property/oracle tests can be slow or flaky if generators are unseeded or unconstrained; adding `@tanstack/oracles` + `fast-check` touches `package.json` (must coordinate with the pending sibling worktree and get owner OK before adding dependencies).
 - Guardrail (from `references/07-find-every-hidden-rule.md`):
   - A rule counts as **proven** ONLY with a check that actually ran — never an argument by reading code.
   - Attack every rule with **hostile** inputs (boundaries, empty/max counts, NaN/0/extreme aspect ratios, out-of-order network echoes), not friendly inputs.

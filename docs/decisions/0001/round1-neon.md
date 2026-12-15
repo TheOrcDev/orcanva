@@ -1,4 +1,4 @@
-# Round 1, Gemini 4 Neon (fresh Ghostex thread, brief only, read-only checkout at dde86a8)
+# Round 1, Gemini 4 Neon (fresh agent thread, brief only, read-only checkout at dde86a8)
 
 ## 1. Recommendation
 
