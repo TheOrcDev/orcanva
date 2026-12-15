@@ -65,6 +65,33 @@ describe("use in a design, by who's viewing", () => {
   });
 });
 
+describe("sign-up while the picture taken back after signing up is restoring", () => {
+  it("waits for the picture before sending a guest to sign up", () => {
+    expect(pickerStep(true, "guest", true)).toBe("waiting");
+    expect(pickerStep(true, "guest", false)).toBe("signing-up");
+  });
+
+  it("still opens the picker for a signed-in viewer, which waits for the picture", () => {
+    expect(pickerStep(true, "signed-in", true)).toBe("choosing");
+  });
+
+  it("sends the reopened picker to sign-up only once its picture is back", () => {
+    const asked = true;
+    const steps = [
+      pickerStep(asked, "signed-in", true),
+      // Signed out while the picture is still being taken back: sign-up
+      // would stash an empty mockup, so it waits
+      pickerStep(asked, "guest", true),
+      pickerStep(asked, "guest", false),
+    ];
+    expect(steps).toStrictEqual(["choosing", "waiting", "signing-up"]);
+  });
+
+  it("stays cancellable while it waits: dropping the ask leaves it idle", () => {
+    expect(pickerStep(false, "guest", true)).toBe("idle");
+  });
+});
+
 // The component's `asked` on a return: what askedOnReturn settles once
 // the session says, then pickerStep as the session changes
 const stepsOnReturn = (

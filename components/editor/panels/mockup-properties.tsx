@@ -7,7 +7,7 @@ import {
   RiImageEditLine,
   RiUploadCloud2Line,
 } from "@remixicon/react";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 
 import { startCropping } from "@/components/editor/canvas/mockup-crop-controls";
 import {
@@ -20,7 +20,11 @@ import {
 } from "@/components/editor/panels/mockups-panel";
 import { PanelSection } from "@/components/editor/panels/panel-section";
 import { Button } from "@/components/ui/button";
-import { requestSidebarTab, useSidebarRequest } from "@/hooks/use-sidebar-tab";
+import {
+  requestSidebarTab,
+  syncPictureTarget,
+  usePictureTarget,
+} from "@/hooks/use-sidebar-tab";
 import { useUpload } from "@/hooks/use-upload";
 import type { MockupElement } from "@/lib/document/schema";
 import { findElement } from "@/lib/editor/document-ops";
@@ -28,6 +32,7 @@ import { clearMockup, switchDevice } from "@/lib/editor/mockups";
 import { STARTS_ADJUSTING } from "@/lib/editor/panel-adjusting";
 import { takesPicture } from "@/lib/editor/photo-drop";
 import { selectDocument } from "@/lib/editor/store";
+import type { EditorStore } from "@/lib/editor/store";
 import { changeAfterAdjusting } from "@/lib/mockups/adjust-picture";
 import { findDevice } from "@/lib/mockups/catalog";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
@@ -139,15 +144,30 @@ export const MockupProperties = ({ element }: { element: MockupElement }) => {
   );
 };
 
+const isMockupIn = (state: EditorStore) => (id: string) =>
+  findElement(selectDocument(state), id)?.type === "mockup";
+
 // The mockup Uploads is picking a picture for: the one whose "Replace
-// picture" (or "Add picture") opened it, while it is still the only one
-// selected
+// picture" (or "Add picture") opened it, for as long as it stays the only
+// thing selected. Selecting anything else ends it for good, as leaving the
+// tab does (the sidebar and the phone's tab bar end it there).
 export const useMockupPictureTarget = (): MockupElement | undefined => {
-  const request = useSidebarRequest();
-  const mockupId = request?.tab === UPLOADS_TAB ? request.mockupId : null;
+  const store = useEditorStoreApi();
+  const mockupId = usePictureTarget();
+  useEffect(() => {
+    if (mockupId === null) {
+      return;
+    }
+    const check = () => {
+      const state = store.getState();
+      syncPictureTarget(state.selectedIds, isMockupIn(state));
+    };
+    check();
+    return store.subscribe(check);
+  }, [mockupId, store]);
   return useEditor((state) => {
     const [id, ...others] = state.selectedIds;
-    if (!mockupId || id !== mockupId || others.length > 0) {
+    if (mockupId === null || id !== mockupId || others.length > 0) {
       return;
     }
     const element = findElement(selectDocument(state), mockupId);

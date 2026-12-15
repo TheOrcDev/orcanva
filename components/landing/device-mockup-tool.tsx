@@ -36,6 +36,7 @@ import {
   createLatestRequest,
   nextRestoring,
   restorePicture,
+  startChoice,
 } from "@/components/landing/picture-requests";
 import type {
   Chosen,
@@ -248,7 +249,16 @@ export const DeviceMockupTool = () => {
       setAsked(true);
     }
   }
-  const step = pickerStep(asked, viewer);
+  // ?use=1 takes back the picture stashed under ?handoff= before signing
+  // up, and the dialog waits for it ("waiting") so a choice made meanwhile
+  // can't leave with an empty mockup. Without one (another browser, no
+  // IndexedDB, a reload after it was taken, a picture that won't open) the
+  // dialog says so ("lost"), and the viewer can choose it again. A picture
+  // the viewer chooses meanwhile overtakes it and ends the wait as it ends
+  // (nextRestoring): it shows, or the dialog says it won't open. Sign-up
+  // waits for it too (pickerStep), so it doesn't leave with an empty mockup.
+  const [restoring, setRestoring] = useState<Restoring>("waiting");
+  const step = pickerStep(asked, viewer, resumeUse && restoring === "waiting");
 
   // Set by the actions that replace the gallery, the prompt or the mockup,
   // taking the focused button with them: focus moves to the tool rather
@@ -276,7 +286,8 @@ export const DeviceMockupTool = () => {
   // sign-up; otherwise the picture covers the screen. `follow: false`
   // leaves focus where it is (a picture restored as the page loads).
   // `isLatest` is a request started earlier (a restoration, registered
-  // before its stash was read); otherwise this one starts now. Resolves to
+  // before its stash was read, or the viewer's choice, which drops a
+  // guest's sign-up as it starts); otherwise this one starts now. Resolves to
   // whether the picture shows, won't open, or was overtaken.
   const choose = async (
     file: Blob,
@@ -311,7 +322,6 @@ export const DeviceMockupTool = () => {
       if (follow && !(showing && state.photo)) {
         moveFocus.current = true;
       }
-      signingUp.cancel();
       setState({
         error: null,
         framing: crop ? { crop, deviceId: shown.id } : null,
@@ -335,20 +345,14 @@ export const DeviceMockupTool = () => {
     }
   };
 
-  // ?use=1 takes back the picture stashed under ?handoff= before signing
-  // up, and the dialog waits for it ("waiting") so a choice made meanwhile
-  // can't leave with an empty mockup. Without one (another browser, no
-  // IndexedDB, a reload after it was taken, a picture that won't open) the
-  // dialog says so ("lost"), and the viewer can choose it again. A picture
-  // the viewer chooses meanwhile overtakes it and ends the wait as it ends
-  // (nextRestoring): it shows, or the dialog says it won't open.
-  const [restoring, setRestoring] = useState<Restoring>("waiting");
   const settle = (event: RestoringEvent) =>
     setRestoring((current) => nextRestoring(current, event));
 
-  // A picture the viewer picked, dropped or pasted
+  // A picture the viewer picked, dropped or pasted: a guest's sign-up
+  // stashing the one showing is dropped at once, not once this one decodes
+  // (startChoice)
   const chooseFile = (file: File) => {
-    choose(file, file.name)
+    choose(file, file.name, { isLatest: startChoice(opening, signingUp) })
       .then((result) => settle({ from: "choice", result }))
       .catch(() => null);
   };
@@ -628,7 +632,8 @@ export const DeviceMockupTool = () => {
   };
 
   // A guest (or a picker left open when the session turns out to have no
-  // user) goes to sign-up once the session says so; until then the button
+  // user) goes to sign-up once the session says so, and once the picture
+  // taken back after signing up shows (or is gone); until then the button
   // waits (pickerStep)
   const startSignUp = useRef<(() => void) | null>(null);
   useEffect(() => {

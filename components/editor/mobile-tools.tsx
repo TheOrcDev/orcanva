@@ -10,7 +10,7 @@ import { SelectedProperties } from "@/components/editor/panels/properties-panel"
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { useSidebarRequest } from "@/hooks/use-sidebar-tab";
+import { endPictureTarget, useSidebarRequest } from "@/hooks/use-sidebar-tab";
 
 const EDIT_TAB = "edit";
 
@@ -52,7 +52,11 @@ export const MobileToolPanel = ({
           variant="ghost"
           size="icon-lg"
           aria-label={`Close ${title}`}
-          onClick={onClose}
+          onClick={() => {
+            // Closing the panel ends a "Replace picture"
+            endPictureTarget();
+            onClose();
+          }}
         >
           <RiArrowDownSLine />
         </Button>
@@ -100,6 +104,9 @@ export const MobileTabBar = ({
         value={open ? [open] : []}
         onValueChange={(value) => {
           const [next = null] = value;
+          // Leaving or closing the panel ends a "Replace picture"; opening
+          // Uploads by hand never picks for a mockup
+          endPictureTarget();
           onOpenChange(next);
         }}
       >

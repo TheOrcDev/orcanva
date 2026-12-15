@@ -29,7 +29,7 @@ import { TextPanel } from "@/components/editor/panels/text-panel";
 import { UploadsPanel } from "@/components/editor/panels/uploads-panel";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useSidebarRequest } from "@/hooks/use-sidebar-tab";
+import { endPictureTarget, useSidebarRequest } from "@/hooks/use-sidebar-tab";
 
 export interface SidebarTab {
   value: string;
@@ -118,7 +118,12 @@ export const EditorSidebar = () => {
     <aside className="bg-background flex shrink-0 border-r" aria-label="Tools">
       <Tabs
         value={openTab}
-        onValueChange={(value: string) => setOpenTab(value)}
+        onValueChange={(value: string) => {
+          // Leaving the tab ends a "Replace picture"; opening Uploads by
+          // hand never picks for a mockup
+          endPictureTarget();
+          setOpenTab(value);
+        }}
         orientation="vertical"
       >
         <div className="border-r p-2">

@@ -8,20 +8,66 @@ import { useSyncExternalStore } from "react";
 // still counts.
 interface SidebarRequest {
   tab: string;
-  // The mockup the picture is for, which Uploads offers to fill
-  mockupId: string | null;
 }
 
 let latest: SidebarRequest | null = null;
+// The mockup the panel just opened picks a picture for, which Uploads
+// offers to fill. It lasts that one visit: leaving the tab (or closing a
+// phone's panel) or selecting anything else ends it, and a request
+// without one (or opening the tab by hand) never carries one.
+let pictureTarget: string | null = null;
 const listeners = new Set<() => void>();
+
+const notify = () => {
+  for (const listener of listeners) {
+    listener();
+  }
+};
 
 export const requestSidebarTab = (
   tab: string,
   mockupId: string | null = null
 ) => {
-  latest = { mockupId, tab };
-  for (const listener of listeners) {
-    listener();
+  latest = { tab };
+  pictureTarget = mockupId;
+  notify();
+};
+
+// Ends the picture target: the sidebar left the tab, or the target (when
+// given, only that one) is no longer what's selected
+export const endPictureTarget = (mockupId?: string) => {
+  if (
+    pictureTarget === null ||
+    (mockupId !== undefined && mockupId !== pictureTarget)
+  ) {
+    return;
+  }
+  pictureTarget = null;
+  notify();
+};
+
+export const getPictureTarget = (): string | null => pictureTarget;
+
+// Whether the target is still the one thing selected, and a mockup
+const holdsPictureTarget = (
+  mockupId: string,
+  selectedIds: readonly string[],
+  isMockup: (id: string) => boolean
+): boolean =>
+  selectedIds.length === 1 && selectedIds[0] === mockupId && isMockup(mockupId);
+
+// Ends the target once the selection moved off it (deselected, another
+// element selected, or the mockup deleted), so selecting it again later
+// doesn't bring it back
+export const syncPictureTarget = (
+  selectedIds: readonly string[],
+  isMockup: (id: string) => boolean
+) => {
+  if (
+    pictureTarget !== null &&
+    !holdsPictureTarget(pictureTarget, selectedIds, isMockup)
+  ) {
+    endPictureTarget(pictureTarget);
   }
 };
 
@@ -38,3 +84,7 @@ const getServerSnapshot = () => null;
 // The latest request, or null before any
 export const useSidebarRequest = (): SidebarRequest | null =>
   useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+
+// The mockup Uploads picks a picture for, or null
+export const usePictureTarget = (): string | null =>
+  useSyncExternalStore(subscribe, getPictureTarget, getServerSnapshot);

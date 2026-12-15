@@ -1,10 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { goToSignUp } from "@/components/landing/handoff-flow";
+import type { Stashed } from "@/components/landing/handoff-flow";
 import {
   createLatestRequest,
   createObjectUrlKeeper,
   nextRestoring,
   restorePicture,
+  startChoice,
 } from "@/components/landing/picture-requests";
 import type { Chosen, Restoring } from "@/components/landing/picture-requests";
 
@@ -264,5 +267,34 @@ describe("object URL keeper", () => {
     keeper.open();
     const url = keeper.show(new Blob(["a"]));
     expect([...urls.alive]).toStrictEqual([url]);
+  });
+});
+
+describe("a picture the viewer chooses", () => {
+  it("starts as the newest picture being opened", () => {
+    const opening = createLatestRequest();
+    const signingUp = createLatestRequest();
+    const earlier = opening.start();
+    const chosen = startChoice(opening, signingUp);
+    expect(earlier()).toBe(false);
+    expect(chosen()).toBe(true);
+  });
+
+  it("drops a guest's sign-up at once, before the new picture decodes", async () => {
+    const opening = createLatestRequest();
+    const signingUp = createLatestRequest();
+    const stash = Promise.withResolvers<Stashed>();
+    const go = vi.fn<() => void>();
+    const leaving = goToSignUp({
+      go,
+      isCurrent: signingUp.start(),
+      stash: () => stash.promise,
+    });
+    // A replacement is dropped, and the old picture's stash finishes while
+    // it's still decoding: only starting it has happened
+    startChoice(opening, signingUp);
+    stash.resolve("stashed");
+    expect(await leaving).toBe("dropped");
+    expect(go).not.toHaveBeenCalled();
   });
 });

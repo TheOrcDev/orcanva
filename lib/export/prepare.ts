@@ -58,7 +58,7 @@ export const settleWithin = async (
   }
 };
 
-const nextFrame = (): Promise<undefined> => {
+export const nextFrame = (): Promise<undefined> => {
   const { promise, resolve } = Promise.withResolvers<undefined>();
   requestAnimationFrame(() => resolve(undefined));
   return promise;

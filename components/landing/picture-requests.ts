@@ -22,6 +22,19 @@ export const createLatestRequest = () => {
 
 type LatestRequest = ReturnType<typeof createLatestRequest>;
 
+// Starts opening a picture the viewer chose (picked, dropped or pasted) as
+// the newest of `opening`, and drops what `replaced` has in flight for the
+// picture showing (a guest's sign-up stashing it) at once, as it's chosen:
+// dropped only once the new one decodes, a stash finishing meanwhile would
+// still leave with the old picture.
+export const startChoice = (
+  opening: LatestRequest,
+  replaced: LatestRequest
+): (() => boolean) => {
+  replaced.cancel();
+  return opening.start();
+};
+
 // How taking back a stashed picture ended: it shows, it's gone (nothing
 // was stashed, it couldn't be read, or it won't open), or a picture chosen
 // meanwhile (or the tool going away) overtook it

@@ -28,17 +28,27 @@ export const viewerOf = ({
 // Where "Use in a design" stands once the viewer asked for it: nothing
 // asked ("idle"), waiting for the session to say who they are, the design
 // picker (signed in), or sign-up first (a guest). A picker left open when
-// the session turns out to have no user goes to sign-up too.
+// the session turns out to have no user goes to sign-up too, but not while
+// `restoring` the picture taken back after signing up: it waits for it, so
+// sign-up stashes the picture rather than an empty mockup. The picker
+// itself opens at once and waits for the picture.
 type PickerStep = "idle" | "waiting" | "choosing" | "signing-up";
 
-export const pickerStep = (asked: boolean, viewer: Viewer): PickerStep => {
+export const pickerStep = (
+  asked: boolean,
+  viewer: Viewer,
+  restoring = false
+): PickerStep => {
   if (!asked) {
     return "idle";
   }
   if (viewer === "pending") {
     return "waiting";
   }
-  return viewer === "signed-in" ? "choosing" : "signing-up";
+  if (viewer === "signed-in") {
+    return "choosing";
+  }
+  return restoring ? "waiting" : "signing-up";
 };
 
 // Back from signing up (?use=1), whether to ask for "Use in a design" as
