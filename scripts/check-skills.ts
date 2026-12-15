@@ -10,7 +10,7 @@
 // hostnames, phone numbers, keys and tokens, or a private name. Each
 // .claude/skills/orcanva-* must be a symlink to its skill, stored as a
 // symlink in git, and the skills stay out of skills-lock.json (it is for
-// vendored skills).
+// vendored skills). Every file in plans/ and docs/ gets the leak scan too.
 //
 // Plain Node runs this, so it imports by relative path with .ts.
 import { execFileSync } from "node:child_process";
@@ -30,6 +30,7 @@ import {
   checkRules,
   checkSkillFile,
   findLeaks,
+  posixLinkTarget,
   SKILL_NAME,
 } from "../lib/skills/check.ts";
 import type { Problem } from "../lib/skills/check.ts";
@@ -39,6 +40,9 @@ const ROOT = process.env.SKILLS_ROOT ?? path.join(import.meta.dirname, "..");
 const SKILLS = ".agents/skills";
 const LINKS = ".claude/skills";
 const SYMLINK_MODE = "120000";
+// Agents write the plans and decision records too, so they get the same
+// leak scan as the skills
+const LEAK_SCAN = ["plans", "docs"];
 
 const log = (message: string) => {
   process.stdout.write(`${message}\n`);
@@ -81,7 +85,7 @@ const checkLink = (name: string, problems: Problem[]) => {
     problem("Must be a symlink, not a copy (is core.symlinks off?)");
     return;
   }
-  const target = readlinkSync(link);
+  const target = posixLinkTarget(readlinkSync(link));
   if (target !== `../../${SKILLS}/${name}`) {
     problem(`Points at ${target}, not ../../${SKILLS}/${name}`);
     return;
@@ -154,6 +158,22 @@ const checkShas = (cited: Map<string, string>, problems: Problem[]): string => {
   return `${cited.size} cited commits exist`;
 };
 
+// Returns how many files it scanned
+const scanForLeaks = (problems: Problem[]): number => {
+  let scanned = 0;
+  for (const folder of LEAK_SCAN) {
+    const absolute = path.join(ROOT, folder);
+    if (!existsSync(absolute)) {
+      continue;
+    }
+    for (const file of filesUnder(absolute)) {
+      scanned += 1;
+      problems.push(...findLeaks(repoPath(file), readFileSync(file, "utf-8")));
+    }
+  }
+  return scanned;
+};
+
 const main = () => {
   const problems: Problem[] = [];
   const names = skillNames();
@@ -208,11 +228,12 @@ const main = () => {
   orphanLinks(names, problems);
   notLocked(names, problems);
   const shaNote = checkShas(cited, problems);
+  const scanned = scanForLeaks(problems);
   const failedLinks = problems.filter((problem) =>
     problem.message.startsWith("Link ")
   ).length;
   log(
-    `${names.length} skills, ${files} files, ${rules} rules, ${links - failedLinks}/${links} relative links resolve, ${shaNote}`
+    `${names.length} skills, ${files} files, ${rules} rules, ${links - failedLinks}/${links} relative links resolve, ${shaNote}, ${scanned} files in ${LEAK_SCAN.join("/ and ")}/ scanned for leaks`
   );
   for (const problem of problems) {
     log(

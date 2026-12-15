@@ -19,13 +19,13 @@ Fit: good (both Claude Opus 5.5 on Claude Hub and Gemini 4 Neon on Antigravity a
   - `ls -la` (verified no `docs/` or `plans/` directory)
   - `gh pr list --state all` (inspected PR #8 findings on `lib/export/server-png.ts` & `lib/export/server-fonts.ts`)
   - Read `DEVELOPMENT.md` lines 198–227 and `lib/collab/sync-state.ts`
-- Machine and input: Linux `7.3.6-17-omarchy` x86_64, clean checkout at `4861ae4`.
+- Machine and input: Linux x86_64, clean checkout at `4861ae4`.
 - Date measured: 2026-12-14
 - Re-measured before slice 1 (2026-12-15, `main` at `dde86a8`):
   - ADRs: still **0**. `docs/` now exists (`docs/cross-model-review.md`, from plan 03) and so does `plans/delusional/`, but there is no `docs/decisions/` and no decision record anywhere (`find . -path ./node_modules -prune -o -iname "*adr*" -print`, `-path "*decisions*"`: nothing).
   - Recorded two-model debates: still **0**. Cross-model _reviews_ exist since plan 03 (every PR's Review block), but none is a blind decision followed by an argument.
   - Decision #1 is still open: PR #8 (`fix(mcp): export_png fonts and rotation, ...`) is still open, last updated 2026-12-07; `lib/export/server-png.ts` on `main` is 378 lines, SVG + `sharp`, with no catalog font files.
-  - Antigravity (`agy`) in this worker's own shell on Warchief: not signed in (`agy models`: "Please sign in to view available models"). Ghostex threads on Warchief are signed in, so the coordinator started the Neon side as its own fresh thread.
+  - Antigravity (`agy`) in this worker's own shell on the worker machine: not signed in (`agy models`: "Please sign in to view available models"). Agent threads the coordinator starts on that machine are signed in, so the coordinator started the Neon side as its own fresh thread.
 
 ## Delusional target
 
@@ -82,7 +82,7 @@ This is **100% real** for 1–2 concrete, high-stakes decisions right now (start
 
 Record: [`docs/decisions/0001-server-png-rendering.md`](../../docs/decisions/0001-server-png-rendering.md). The brief and the four answers are kept word for word next to it in [`docs/decisions/0001/`](../../docs/decisions/0001/). No rendering code changed.
 
-- Round 1, blind. Claude Opus 5.5 ran as a fresh subagent; Gemini 4 Neon ran as a fresh Ghostex thread started by the coordinator. Each got only the brief and a read-only `dde86a8` checkout, and the Opus answer was kept out of every checkout until Neon's was written.
+- Round 1, blind. Claude Opus 5.5 ran as a fresh subagent; Gemini 4 Neon ran as a fresh agent thread started by the coordinator. Each got only the brief and a read-only `dde86a8` checkout, and the Opus answer was kept out of every checkout until Neon's was written.
   - Opus picked **B**: headless Chromium runs the editor's own `StaticPage`.
   - Neon picked **Konva-free shared Canvas 2D painters** on `@napi-rs/canvas`.
   - Both had medium confidence. Both rejected A (patching `server-png.ts`).
@@ -97,7 +97,7 @@ Record: [`docs/decisions/0001-server-png-rendering.md`](../../docs/decisions/000
   - Konva's transforms, clipping and opacity would have to be redone by a Konva-free painter.
   - The blur samples mipmaps.
   - Google Fonts slices faces by `unicode-range`.
-- Fact checks: **17** disputed or load-bearing claims, each checked by reading the code, running something on Warchief, or a primary source. Graded by side (25 claims): **Opus 6 right, 3 partly, 1 wrong** (row 8: B is "mostly plumbing"); **Neon 10 right, 4 partly, 1 wrong** (row 1: Vercel bundle headroom for `@sparticuz/chromium`). Row 7 (browser calls to inject) is partly right on both sides: the shared painter's own surface is 5 `document.*` calls and 1 guarded check, plus browser-only constructors (`ImageData`, `Path2D`, `DOMMatrix`, `instanceof HTMLImageElement`) that neither counted. Neon said about 4; Opus said 29, counting every browser-only call in those libraries.
+- Fact checks: **17** disputed or load-bearing claims, each checked by reading the code, running something on the worker machine, or a primary source. Graded by side (25 claims): **Opus 6 right, 3 partly, 1 wrong** (row 8: B is "mostly plumbing"); **Neon 10 right, 4 partly, 1 wrong** (row 1: Vercel bundle headroom for `@sparticuz/chromium`). Row 7 (browser calls to inject) is partly right on both sides: the shared painter's own surface is 5 `document.*` calls and 1 guarded check, plus browser-only constructors (`ImageData`, `Path2D`, `DOMMatrix`, `instanceof HTMLImageElement`) that neither counted. Neon said about 4; Opus said 29, counting every browser-only call in those libraries.
   - Measured: `@sparticuz/chromium` is 76.5 MB in the bundle and about 230 MB unpacked into `/tmp`. Alpine `chromium` on v3.24 is 322.3 MiB as a package, but adding it to the runner in Docker grows the image by **860 MiB and 233 packages** (x86_64). `@napi-rs/canvas` musl/arm64 binaries are 28–36 MB.
   - Two `export_png` defects on `main` that nobody had reported:
     - Rounded image corners are ignored. Rendered with the repo's sharp (librsvg 2.63.2): `clip-path="inset(...)"` leaves the corner red, while a real `<clipPath>` control clips it.
@@ -121,7 +121,7 @@ Reviewed by: Gemini 4 Neon, findings closed: 6 (PR #19: 2 major, 4 minor), plus 
 Tests added: none (a decision record, not a fix); the evidence log is the 17-row fact-check table; fail on old code: n/a
 ```
 
-- After value: **1** decision record in the repo (from 0), with an index and the method (`docs/decisions/README.md`). **1** recorded blind two-model debate (from 0): Round 1 in fresh sessions, Round 2 with each model shown the other's answer, both picks unchanged. **17** rows of disputed or load-bearing claims checked by reading the code, running something on Warchief, or a primary source. Graded by side: Opus 6 right, 3 partly, 1 wrong; Neon 10 right, 4 partly, 1 wrong.
+- After value: **1** decision record in the repo (from 0), with an index and the method (`docs/decisions/README.md`). **1** recorded blind two-model debate (from 0): Round 1 in fresh sessions, Round 2 with each model shown the other's answer, both picks unchanged. **17** rows of disputed or load-bearing claims checked by reading the code, running something on the worker machine, or a primary source. Graded by side: Opus 6 right, 3 partly, 1 wrong; Neon 10 right, 4 partly, 1 wrong.
 - What the argument changed:
   - Neither model changed its pick. Opus added a fallback, Konva ≥ 10.10 on `@napi-rs/canvas`, after Neon pointed out Konva's new napi backend and the stdio server.
   - The fact checks overturned one claim from each side: Neon's Vercel bundle-headroom claim, and Opus's "mostly plumbing". They also measured a Docker cost for B (+860 MiB, 233 packages) larger than either model said.

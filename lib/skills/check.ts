@@ -18,8 +18,11 @@ export const MAX_SKILL_LINES = 150;
 const MAX_DESCRIPTION = 500;
 
 // Private words, stored as the first 16 hex characters of the SHA-256 of
-// each lowercase word, so the list itself doesn't publish them: the names
-// of the machines and tools the agents ran on, and local worktree ids.
+// each lowercase word: the names of the machines and tools the agents ran
+// on, and local worktree ids. This only keeps the words out of a grep of
+// the repo. The hash is unsalted, so anyone can recover a short word or an
+// 8-hex id by trying every candidate offline. It holds non-secret labels
+// only, never a person's name, a credential or anything else secret.
 // Add one with:
 //   node -e 'console.log(require("node:crypto").createHash("sha256").update("word").digest("hex").slice(0, 16))'
 export const PRIVATE_WORD_HASHES: ReadonlySet<string> = new Set([
@@ -46,7 +49,17 @@ interface LeakPattern {
 }
 
 const EXAMPLE_EMAIL = /@example\.(?:com|org|net)$/iu;
-const LOOPBACK_IP = /^(?:127\.0\.0\.1|0\.0\.0\.0)$/u;
+
+// An IPv4 address on a private network: 10/8, 172.16/12, 192.168/16, the
+// 100.64/10 carrier-grade range that mesh VPNs hand out, and 169.254/16
+// link-local. Those are where the agents' machines sit. Any other dotted
+// quad in prose is nearly always a spec clause (7.3.8.1) or a version, so
+// it isn't flagged; one with a port is (below).
+const OCTET = String.raw`(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)`;
+const PRIVATE_IPV4 = new RegExp(
+  String.raw`(?<![\d.])(?:10\.${OCTET}|172\.(?:1[6-9]|2\d|3[01])|192\.168|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])|169\.254)\.${OCTET}\.${OCTET}(?![\d.]*\d)`,
+  "u"
+);
 
 const LEAKS: readonly LeakPattern[] = [
   {
@@ -55,7 +68,9 @@ const LEAKS: readonly LeakPattern[] = [
     what: "a local path",
   },
   {
-    pattern: /[\w.%+-]+@[a-z\d-]+(?:\.[a-z\d-]+)+/giu,
+    // The last label must be letters, so pinned versions (pnpm@11.28.9)
+    // aren't emails
+    pattern: /[\w.%+-]+@[a-z\d-]+(?:\.[a-z\d-]+)*\.[a-z]{2,}\b/giu,
     what: "an email address",
   },
   {
@@ -67,12 +82,19 @@ const LEAKS: readonly LeakPattern[] = [
     what: "an agent session address",
   },
   {
-    pattern: /\b(?:\d{1,3}\.){3}\d{1,3}\b/gu,
-    what: "an IP address",
+    pattern: PRIVATE_IPV4,
+    what: "a private IP address",
   },
   {
-    pattern: /\b(?:localhost|127\.0\.0\.1):(?!3000\b)\d+/u,
+    // Any address with a port, except the app's own localhost:3000
+    pattern:
+      /(?:\blocalhost|(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}|\[[\da-f:]*:[\da-f:]*\]):(?!3000\b)\d+/iu,
     what: "a local service port",
+  },
+  {
+    // `uname -r`, such as 6.8.0-45-generic: names the machine's distro
+    pattern: /\b\d+\.\d+\.\d+-\d+-[a-z][\w-]*/iu,
+    what: "a kernel release string",
   },
   {
     pattern:
@@ -108,8 +130,7 @@ const LEAKS: readonly LeakPattern[] = [
 ];
 
 const isAllowed = (what: string, match: string): boolean =>
-  (what === "an email address" && EXAMPLE_EMAIL.test(match)) ||
-  (what === "an IP address" && LOOPBACK_IP.test(match));
+  what === "an email address" && EXAMPLE_EMAIL.test(match);
 
 // Everything in one file that could identify a machine, a person or a
 // session, or give access to something
@@ -217,19 +238,33 @@ const MARKDOWN_LINK = /\[[^\]]*\]\((?<target>[^)\s]+)(?:\s+"[^"]*")?\)/gu;
 const EXTERNAL = /^(?:[a-z][\d+.a-z-]*:|#)/iu;
 const FENCE = /^\s*(?:```|~~~)/u;
 
-// Relative links outside code blocks, without their #fragment
-export const relativeLinks = (text: string): Link[] => {
-  const links: Link[] = [];
+// A symlink's target with "/" separators: on Windows, readlink gives back
+// ..\..\.agents\skills\<name> for the same link
+export const posixLinkTarget = (target: string): string =>
+  target.replaceAll("\\", "/");
+
+// Each line outside code blocks, with its 0-based index
+const proseLines = (text: string): [number, string][] => {
+  const lines: [number, string][] = [];
   let inFence = false;
   for (const [index, line] of text.split("\n").entries()) {
     if (FENCE.test(line)) {
       inFence = !inFence;
     } else if (!inFence) {
-      for (const match of line.matchAll(MARKDOWN_LINK)) {
-        const target = match.groups?.target ?? "";
-        if (!EXTERNAL.test(target)) {
-          links.push({ line: index + 1, target: target.split("#")[0] ?? "" });
-        }
+      lines.push([index, line]);
+    }
+  }
+  return lines;
+};
+
+// Relative links outside code blocks, without their #fragment
+export const relativeLinks = (text: string): Link[] => {
+  const links: Link[] = [];
+  for (const [index, line] of proseLines(text)) {
+    for (const match of line.matchAll(MARKDOWN_LINK)) {
+      const target = match.groups?.target ?? "";
+      if (!EXTERNAL.test(target)) {
+        links.push({ line: index + 1, target: target.split("#")[0] ?? "" });
       }
     }
   }
@@ -265,7 +300,11 @@ export const checkLinks = (
 const HEADING = /^(?<hashes>#{1,6})\s+(?<title>.*)$/u;
 const RULE_BULLET = /^[-*]\s+/u;
 const INDENTED = /^\s+\S/u;
-const CITATION = /\bPRs? #\d+|`[\da-f]{7,40}`|\]\([^)]+\)/u;
+// A PR (#12), a commit (`abc1234`) or a link into the repo. A web link or
+// an #anchor isn't a citation: it can't show the failure in this repo's
+// history, and checkLinks can't tell whether it resolves.
+const CITATION =
+  /\bPRs? #\d+|`[\da-f]{7,40}`|\]\((?![a-z][\d+.a-z-]*:|#)[^)]+\)/iu;
 const SHA = /`(?<sha>[\da-f]{7,40})`/gu;
 
 interface Rules {
@@ -280,7 +319,6 @@ interface Rules {
 // heading, since nothing has decided them yet.
 export const checkRules = (file: string, text: string): Rules => {
   const problems: Problem[] = [];
-  const shas: string[] = [];
   let count = 0;
   let inRules = false;
   let inFence = false;
@@ -296,6 +334,10 @@ export const checkRules = (file: string, text: string): Rules => {
     }
     rule = null;
   };
+  // Hashes in a code block are examples, not citations
+  const shas = proseLines(text).flatMap(([, line]) =>
+    [...line.matchAll(SHA)].map((match) => match.groups?.sha ?? "")
+  );
   for (const [index, line] of text.split("\n").entries()) {
     if (FENCE.test(line)) {
       inFence = !inFence;
@@ -315,9 +357,6 @@ export const checkRules = (file: string, text: string): Rules => {
     } else if (line.trim() !== "") {
       // Text at the margin ends the list: it belongs to no rule
       close();
-    }
-    for (const match of line.matchAll(SHA)) {
-      shas.push(match.groups?.sha ?? "");
     }
   }
   close();

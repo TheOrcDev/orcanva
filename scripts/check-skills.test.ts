@@ -105,6 +105,19 @@ describe("check-skills on plain Node", () => {
     expect(status).toBe(1);
   });
 
+  it("scans plans/ and docs/ for leaks too", () => {
+    const root = repo();
+    write(root, "plans/a.md", "# Plan\n\nRan on 192.168.1.20.\n");
+    write(root, "docs/decisions/b.md", "# Decision\n\nNothing private.\n");
+    const { output, status } = check(root);
+    expect(output).toContain("2 files in plans/ and docs/ scanned for leaks");
+    expect(output).toContain(
+      "::error file=plans/a.md,line=3::Contains a private IP address"
+    );
+    expect(output).not.toContain("file=docs/");
+    expect(status).toBe(1);
+  });
+
   it("fails on a broken link and an uncited rule", () => {
     const root = repo();
     write(

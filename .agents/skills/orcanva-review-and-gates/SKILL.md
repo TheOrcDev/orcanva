@@ -11,7 +11,7 @@ How changes get proven and merged here. Every rule below cites the PR, commit or
 
 - The model that wrote a change never reviews it: Claude's work goes to a Gemini model and the other way round. On PR #10, Neon found 3 major and 2 minor bugs that the author's 15 tests passed. The protocol is [docs/cross-model-review.md](../../../docs/cross-model-review.md).
 - Every PR body ends with the `## Review` block. `Verdict: pending` fails the "Review block" check on purpose. Set `Verdict: PASS` by editing the PR body only after the reviewer passes it; the check re-runs on the edit, and a red run from before the edit no longer matters (PR #10, [lib/review/meta.ts](../../../lib/review/meta.ts)).
-- A bug fix comes with a test that fails on the fix's parent commit and passes on the fix. Run both before you claim it. Plan 09 went from 0 to 16 proven tests this way (PRs #12 and #13); a test that only imports the new module proves nothing (`5e8cd88`).
+- A bug fix comes with a test that fails on the fix's parent commit and passes on the fix. Run both before you claim it. Plan 09 went from 0 to 16 proven tests this way (PRs #12, #13 and #14); a test that only imports the new module proves nothing (`5e8cd88`).
 - A gate is proven by a seeded fault: break the thing on purpose and watch the gate fail. PR #17's review found checks that passed without checking anything, and PR #18's found coverage floors raising false alarms on a 0-of-0 branch count.
 - Every limit in a gate comes from a measurement plus a stated rule, and a unit test holds the config to that rule. Lower one only in a reviewed PR that says why ([scripts/coverage-floors.json](../../../scripts/coverage-floors.json), PR #18).
 - A new directory under `lib/` needs its own coverage floor, measured with `node scripts/check-coverage.ts --print-floors <commit>`, or `pnpm coverage:check` fails (PR #18).
@@ -32,4 +32,4 @@ How changes get proven and merged here. Every rule below cites the PR, commit or
 
 ## Open questions
 
-- The Review block check isn't required yet: `main` has no branch protection, and a PR can edit the workflow that checks it. Making it binding needs the owner's settings, listed under "Limits" in [docs/cross-model-review.md](../../../docs/cross-model-review.md).
+- Should `main` require the Review block check through branch protection or a ruleset? Today nothing requires it, and a PR can edit the workflow that checks it. Only the owner can change those settings; the options are under "Limits" in [docs/cross-model-review.md](../../../docs/cross-model-review.md).

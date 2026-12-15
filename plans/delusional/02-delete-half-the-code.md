@@ -18,7 +18,7 @@ Fit: partial (real dead-code/unused-export/duplication trim exists, but Orcanva 
   - Python file/line walk excluding `node_modules`, `.next`, `.git`, `pnpm-lock.yaml`, `drizzle/*.sql`, `.agents/`
   - Python import-graph & named-export scanner across all `.ts`/`.tsx` files
   - `grep` verification of indirect dependency references (`@tabler/icons`, `ws`, `@dnd-kit/utilities`, `@shadcn/lint`)
-- Machine and input: Linux `7.3.6-17-omarchy` x86_64, clean checkout at `4861ae4`.
+- Machine and input: Linux x86_64, clean checkout at `4861ae4`.
 - Date measured: 2026-12-14
 
 ## Delusional target

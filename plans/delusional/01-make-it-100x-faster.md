@@ -21,7 +21,7 @@ Fit: partial (build, tests, bundle size, and pure-JS hot paths are measurable lo
   - `time ./node_modules/.bin/ultracite check`
   - `time ./node_modules/.bin/next build`
   - Python `os.path.getsize` scan over `.next/static/chunks/**/*.js` and `**/*.css`
-- Machine and input: Linux `7.3.6-17-omarchy` x86_64, AMD Ryzen 9 9950X (16c/32t), 60 GiB RAM, Node `v26.14.0`, pnpm `11.0.9`, clean checkout at `4861ae4`.
+- Machine and input: Linux x86_64, AMD Ryzen 9 9950X (16c/32t), 60 GiB RAM, Node `v26.14.0`, pnpm `11.0.9`, clean checkout at `4861ae4`.
 - Date measured: 2026-12-14
 
 ## Delusional target

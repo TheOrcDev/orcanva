@@ -8,6 +8,7 @@ import {
   MAX_SKILL_LINES,
   PRIVATE_WORD_HASHES,
   parseFrontmatter,
+  posixLinkTarget,
   relativeLinks,
   wordHash,
 } from "@/lib/skills/check";
@@ -33,9 +34,17 @@ describe("findLeaks", () => {
       "session 00000000-1111-4222-8333-444444444444",
     ],
     ["an agent session address", "reply to Q1w:Abcde:Fghij"],
-    ["an IP address", "the box at 192.168.1.20"],
+    ["a private IP address", "the box at 192.168.1.20"],
+    ["a private IP address", "ping 10.0.0.5"],
+    ["a private IP address", "ssh 172.20.1.1"],
+    ["a private IP address", "the mesh VPN gave it 100.101.102.103"],
+    ["a private IP address", "link-local 169.254.10.20"],
     ["a local service port", "the hub on 127.0.0.1:9999"],
     ["a local service port", "open localhost:5173"],
+    ["a local service port", "listening on 0.0.0.0:8080"],
+    ["a local service port", "listening on [::1]:8080"],
+    ["a local service port", "listening on [::]:8080"],
+    ["a kernel release string", "Linux `6.8.0-45-generic` x86_64"],
     ["a machine hostname", "ssh build-box.local"],
     ["a machine hostname", "on runner.tail1234.ts.net"],
     ["a phone number", "call +44 20 7946 0958"],
@@ -78,10 +87,20 @@ describe("findLeaks", () => {
       "Import from `@tanstack/react-query` and `@/lib/editor/store`.",
       "The API token starts with `orc_`, then 43 characters.",
       "Version 1.2.3 of the lib, node 24, 1,215 tests.",
+      "Installed with `pnpm@11.28.9` and `knip@5.88.1`; `konva@10.9.0` too.",
+      "ISO 32000-1 7.3.8.1, RFC 9649 2.7.1.6 and | 11.3.4.5 | are clauses.",
+      "Listen on 0.0.0.0:3000 or [::1]:3000; 1.0.0.1 is a public resolver.",
       "There is no `.env.local` on this machine.",
       "tokens: 3, secret: none",
     ].join("\n");
     expect(leaksIn(text)).toEqual([]);
+  });
+
+  it("doesn't take a pinned version for an email address", () => {
+    expect(leaksIn("pnpm@11.28.9 knip@5.88.1 a@1.2.3-beta")).toEqual([]);
+    expect(leaksIn("ops@corp.dev, not pnpm@11.28.9")).toEqual([
+      "Contains an email address",
+    ]);
   });
 
   it("reports the line of each leak", () => {
@@ -130,6 +149,17 @@ describe("checkSkillFile", () => {
   it("reads where the body starts", () => {
     expect(parseFrontmatter(SKILL)?.bodyLine).toBe(5);
     expect(parseFrontmatter("---\nname: x\n")).toBeNull();
+  });
+});
+
+describe("posixLinkTarget", () => {
+  it("reads a Windows link target with / separators", () => {
+    expect(posixLinkTarget(String.raw`..\..\.agents\skills\orcanva-demo`)).toBe(
+      "../../.agents/skills/orcanva-demo"
+    );
+    expect(posixLinkTarget("../../.agents/skills/orcanva-demo")).toBe(
+      "../../.agents/skills/orcanva-demo"
+    );
   });
 });
 
@@ -207,11 +237,23 @@ describe("checkRules", () => {
     ).toEqual([2]);
   });
 
+  it("takes no web link or anchor as a citation", () => {
+    const text = [
+      "## Rules",
+      "- Cited by a web page, [the spec](https://example.com/spec).",
+      "- Cited by an anchor, [above](#rules).",
+      "- Cited by a PR on GitHub, PR #26, which counts.",
+    ].join("\n");
+    expect(
+      checkRules(FILE, text).problems.map((problem) => problem.line)
+    ).toEqual([2, 3]);
+  });
+
   it("ignores bullets in code blocks and under other headings", () => {
     const text = [
       "## Rules",
       "```",
-      "- not a rule",
+      "- not a rule, `deadbeef`",
       "```",
       "### Detail",
       "- not one",

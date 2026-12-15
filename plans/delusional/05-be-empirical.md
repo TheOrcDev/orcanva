@@ -22,7 +22,7 @@ Fit: good (Orcanva has 975 unit tests, yet 0 CI test/lint/typecheck gates, 0 cov
   - `ls -la .github/workflows/`
   - Read `package.json` and `vitest.config.ts`
   - Actual runs of `vitest run`, `ultracite check`, `next typegen && tsc --noEmit`, `next build`, and `.next/static/chunks` byte count
-- Machine and input: Linux `7.3.6-17-omarchy` x86_64, clean checkout at `4861ae4`.
+- Machine and input: Linux x86_64, clean checkout at `4861ae4`.
 - Date measured: 2026-12-14
 - Re-measured before slice 1 (2026-12-15, `main` at `7c93105`):
   - CI workflows running tests, lint or typecheck: **1** (`ci.yml`, added by plan 03: `pnpm lint`, `pnpm typecheck`, `pnpm test`), plus the review gate. None of them builds the app or checks a number against a limit.
