@@ -1,6 +1,6 @@
 # 01. make this 100x faster
 
-Status: in progress (slice 1: magic resize's grouping, cubic to quadratic)
+Status: in progress (slice 1: magic resize's grouping, PR #25, merged; slice 2: CRC-32 for ZIP export)
 
 Fit: partial (build, tests, bundle size, and pure-JS hot paths are measurable locally; runtime canvas FPS, WebGL, AI inference, and DB latency need `.env.local` + live services)
 
@@ -142,7 +142,30 @@ After Neon's review of PR #25 (PASS, 2 minor), both were fixed in the same PR:
 - **F1:** the timing test ran each shape twice back to back, at 1,500 items, and took 1.36 s under coverage, the slowest test file. It now takes turns, at 1,000 items, in about 0.6 s, and still fails on `main` (34.8, limit 6). Its comment states the measured ratios.
 - **F2:** this section now says who gains (dense designs of about 100 to 500 elements, not the 3 to 15 of a template) and why one layout shows 169 to 259 ms on `main`.
 
-**Not in this slice.** CRC-32 for ZIP export (123–155 ms per 20 MB), the test suite, typecheck, build and the client bundle (steps 2 and 4). Runtime canvas FPS, WebGL, AI and database latency stay **not measurable** here: there's no `.env.local`.
+**Not in this slice.** The test suite, typecheck, build and the client bundle (steps 2 and 4). Runtime canvas FPS, WebGL, AI and database latency stay **not measurable** here: there's no `.env.local`.
+
+### Slice 2: CRC-32 for ZIP export
+
+Re-measured at `3a3607b` (latest `main`). Downloading every page at once builds a ZIP on the main thread (`lib/export/zip.ts`, loaded by the export popover). Its files are stored, not compressed, so assembling it is little but a CRC-32 of every byte: on a 30-page export the checksum alone takes 234.0 ms and the whole archive 233.6 ms.
+
+**Why it was slow.** `crc32` walked the data a byte at a time with `for...of`, about 130 to 380 MB/s depending on the run. In a side-by-side prototype on 20 MB (`node:zlib` as the check): the same loop indexed was 4.2 times quicker, slicing by 4 8.8 times, by 8 11 times, by 16 11.7 times (with a table twice as big).
+
+**Fix.** Slicing by 8 (Kounavis and Berry, Intel, 2005): table 0 is the usual byte table, and table k holds what a byte does to the CRC when k more zero bytes follow. Each step reads 8 bytes as two little-endian words through a `DataView` and makes 8 lookups; leftover bytes go a byte at a time. The tables take 8 KB. The checksum is the same function of the bytes, so ZIP output is byte-identical; `pnpm formats:check` reads `pages.zip` back with Info-ZIP, Python's zipfile (which checks every CRC) and bsdtar, and passes.
+
+**Before / after** (`scripts/bench-hot-paths.ts`, side by side in the same runs):
+
+|  | `main` | this branch | faster |
+| --- | --- | --- | --- |
+| CRC-32, 20 MB | 113.5 / 113.6 / 116.7 / 115.4 ms | 9.33 / 9.43 / 9.69 / 9.69 ms | **about 12×** |
+| ZIP of 30 pages of 3 MB (90 MB) | 231.9 / 234.9 / 233.6 ms | 61.4 / 61.8 / 61.3 ms | **about 3.8×** |
+
+The whole archive gains less than the 20 MB buffer because 90 MB doesn't fit in this CPU's cache, so the sliced loop waits on memory (0.68 ms per MB, against 0.47 when it fits). That's what a large export pays. `main`'s own 20 MB figure moves between 53 and 155 ms from run to run (7 runs), with its JIT state; the sliced loop stays at 9.3 to 9.7 ms.
+
+What an export costs end to end (drawing each page to an image in the browser) is **not measured** here: only the archive is. For a 30-page download of 3 MB images, assembling it goes from about a quarter of a second of frozen tab to about 60 ms.
+
+**Test that fails on `main`.** `lib/export/zip.test.ts` → `is at least 4 times as quick as a byte at a time`. It times `crc32` against the textbook byte-at-a-time loop on the same 4 MB, taking turns for 3 rounds and keeping each one's quickest run. Here crc32 is 8.4 times as quick (13 under coverage); `main`'s is 2.0 to 2.3 times and the test fails (1 failed | 7 passed, with and without coverage). A first cut called a small helper for each table lookup: under coverage, which counts every call, it measured 1.19 against `main`'s 1.30 and couldn't tell them apart, so the lookups are written out.
+
+Guards, passing on both: the standard check value (`cbf43926` for "123456789"); `node:zlib` agrees at every length from 0 to 64 bytes, from offsets 0 to 7 (the word reads must work on any alignment), and on 1 MB.
 
 ## Result (fill in after the run)
 

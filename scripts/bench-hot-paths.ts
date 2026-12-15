@@ -1,6 +1,6 @@
 // Timings for the pure-JS paths a user waits on (plan 01). Each case runs
 // at the largest input the app allows (500 elements, the whole graphics
-// catalog, a 20 MB ZIP entry), warms up, then reports the median of its
+// catalog, a 20 MB ZIP entry, a 30-page ZIP), warms up, then reports the median of its
 // runs in ms per operation.
 //
 // Run: node --import tsx scripts/bench-hot-paths.ts
@@ -17,7 +17,7 @@ import { designDocumentSchema } from "@/lib/document/schema";
 import type { DesignDocument, TextElement } from "@/lib/document/schema";
 import { magicResize } from "@/lib/editor/magic-resize";
 import { createEditorStore } from "@/lib/editor/store";
-import { crc32 } from "@/lib/export/zip";
+import { crc32, zipParts } from "@/lib/export/zip";
 import { catalogIndexSchema } from "@/lib/graphics/catalog-data";
 import { prepareSearch, searchGraphics } from "@/lib/graphics/search";
 
@@ -136,3 +136,13 @@ for (const query of ["a", "star", "red heart", "zzzz"]) {
 
 const entry = new Uint8Array(ZIP_ENTRY_BYTES).map((_, at) => (at * 31) % 251);
 bench("crc32, 20 MB", 10, () => crc32(entry));
+// A 30-page export of 3 MB images: the whole archive, headers and all
+const pages = Array.from({ length: 30 }, (_, page) => ({
+  data: new Uint8Array(3 * 1024 * 1024).map((__, at) => (at * 7 + page) % 253),
+  modified: new Date(2026, 11, 15),
+  name: `design-${page + 1}.png`,
+}));
+bench("crc32 alone, 30 pages of 3 MB", 10, () =>
+  pages.map((page) => crc32(page.data))
+);
+bench("zipParts, 30 pages of 3 MB", 10, () => zipParts(pages));

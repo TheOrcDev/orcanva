@@ -1,3 +1,5 @@
+import { crc32 as zlibCrc32 } from "node:zlib";
+
 import { describe, expect, it } from "vitest";
 
 import { slugify } from "@/lib/document/geometry";
@@ -18,10 +20,87 @@ const join = (parts: readonly Uint8Array[]): Uint8Array => {
 
 const MODIFIED = new Date(2026, 10, 4, 13, 37, 42);
 
+// The textbook CRC-32, a byte at a time (as crc32 was before slicing by 8),
+// to time crc32 against
+const BYTE_TABLE = Array.from({ length: 256 }, (_, index) => {
+  let value = index;
+  for (let bit = 0; bit < 8; bit += 1) {
+    // oxlint-disable-next-line no-bitwise -- CRC-32 is bit arithmetic
+    value = value & 1 ? 0xed_b8_83_20 ^ (value >>> 1) : value >>> 1;
+  }
+  return value;
+});
+const byteAtATime = (data: Uint8Array): number => {
+  let crc = 0xff_ff_ff_ff;
+  for (const byte of data) {
+    // oxlint-disable-next-line no-bitwise -- CRC-32 is bit arithmetic
+    crc = (BYTE_TABLE[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
+  }
+  // oxlint-disable-next-line no-bitwise -- CRC-32 is bit arithmetic
+  return (crc ^ 0xff_ff_ff_ff) >>> 0;
+};
+
+// Bytes that look random, the same every run
+const noise = (length: number): Uint8Array => {
+  const out = new Uint8Array(length);
+  let state = 12_345;
+  for (let at = 0; at < length; at += 1) {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+    out[at] = Math.floor(state / 8_388_608);
+  }
+  return out;
+};
+
+const timed = (work: () => unknown): number => {
+  const start = performance.now();
+  work();
+  return performance.now() - start;
+};
+
+const SPEED_BYTES = 4 * 1024 * 1024;
+const SPEED_ROUNDS = 3;
+// Here crc32 is 8.4 times as quick as byteAtATime (13 under coverage);
+// main's, a byte at a time, was 2.0 to 2.3 times
+const LEAST_SPEEDUP = 4;
+
 describe("crc32", () => {
   it("matches the standard check value", () => {
     expect(crc32(bytes("123456789")).toString(16)).toBe("cbf43926");
     expect(crc32(new Uint8Array())).toBe(0);
+  });
+
+  it("agrees with zlib at every length up to 64, from any offset", () => {
+    const data = noise(80);
+    for (let offset = 0; offset < 8; offset += 1) {
+      for (let length = 0; length <= 64; length += 1) {
+        const part = data.subarray(offset, offset + length);
+        expect(crc32(part), `${length} bytes from ${offset}`).toBe(
+          zlibCrc32(part)
+        );
+      }
+    }
+    const large = noise(1024 * 1024 + 5);
+    expect(crc32(large)).toBe(zlibCrc32(large));
+  });
+
+  it("is at least 4 times as quick as a byte at a time", () => {
+    const data = noise(SPEED_BYTES);
+    expect(crc32(data)).toBe(byteAtATime(data));
+    // Taking turns, and keeping each one's quickest run, so a pause hits one
+    // run, and a slow machine or coverage slows both alike
+    let quickest = Number.POSITIVE_INFINITY;
+    let quickestByByte = Number.POSITIVE_INFINITY;
+    for (let round = 0; round < SPEED_ROUNDS; round += 1) {
+      quickest = Math.min(
+        quickest,
+        timed(() => crc32(data))
+      );
+      quickestByByte = Math.min(
+        quickestByByte,
+        timed(() => byteAtATime(data))
+      );
+    }
+    expect(quickestByByte / quickest).toBeGreaterThan(LEAST_SPEEDUP);
   });
 });
 
