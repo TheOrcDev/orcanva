@@ -49,7 +49,7 @@ const loadShard = (number: number): Promise<Shard> => {
   return shard;
 };
 
-export interface GraphicHit {
+interface GraphicHit {
   id: string;
   kind: GraphicKind;
   name: string;
