@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   createDocument,
+  createImageElement,
   createMockupElement,
   createBoxElement,
 } from "@/lib/document/factories";
@@ -193,6 +194,29 @@ describe("readiness", () => {
 });
 
 describe("startAdjusting", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("keeps another element's crop first, then waits and starts", async () => {
+    const { id, store } = setup();
+    const image = createImageElement(
+      { height: 100, id: PICTURE_ID, name: "photo", width: 100 },
+      PAGE
+    );
+    store.getState().change((doc) => insertElement(doc, image));
+    store.getState().startCrop(image.id);
+    const pending = pendingControls();
+
+    const started = startAdjusting(store, id, pending.controls);
+    // The image's crop is kept and let go at once, not left running
+    expect(store.getState().cropTargetId).toBeNull();
+    await arrive(pending);
+
+    await expect(started).resolves.toBe(true);
+    expect(store.getState().cropTargetId).toBe(id);
+  });
+
   it("waits for a mockup's controls to load and mount before crop mode starts", async () => {
     const { id, store } = setup();
     const pending = pendingControls();
@@ -216,6 +240,41 @@ describe("startAdjusting", () => {
     pending.load.finish();
     await expect(started).resolves.toBe(false);
     expect(store.getState().cropTargetId).toBeNull();
+  });
+
+  it("doesn't start when the code arrives after the deadline, which counts its download", async () => {
+    vi.useFakeTimers();
+    const { id, store } = setup();
+    const pending = pendingControls(5000);
+    let settled: boolean | undefined;
+    const started = startAdjusting(store, id, pending.controls).then(
+      (outcome) => {
+        settled = outcome;
+        return outcome;
+      }
+    );
+
+    // The chunk stalls past the deadline: the request settles anyway
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(settled).toBe(false);
+
+    // and the code and controls arriving late don't start crop mode
+    await arrive(pending);
+    await vi.runAllTimersAsync();
+    await expect(started).resolves.toBe(false);
+    expect(store.getState().cropTargetId).toBeNull();
+  });
+
+  it("starts when the code and the controls both arrive within the deadline", async () => {
+    vi.useFakeTimers();
+    const { id, store } = setup();
+    const pending = pendingControls(5000);
+    const started = startAdjusting(store, id, pending.controls);
+
+    await vi.advanceTimersByTimeAsync(4000);
+    await arrive(pending);
+    await expect(started).resolves.toBe(true);
+    expect(store.getState().cropTargetId).toBe(id);
   });
 
   it("starts at once when the controls are mounted, or for other elements", async () => {

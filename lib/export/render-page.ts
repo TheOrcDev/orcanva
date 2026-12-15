@@ -46,13 +46,13 @@ export interface RenderOptions {
 // MockupNode and useMockupCanvas keep on the nodes they draw, and a
 // composite whose picture couldn't be drawn. The clone shares the page's
 // nodes' images, so the page says.
-// Whether `node` is drawn on the page: hidden itself or inside a hidden
-// group (a hidden element) means it isn't in the output, so it can't keep
-// the page from downloading
+// Whether `node` is drawn on the page: hidden or fully transparent itself
+// or inside such a group (a hidden element, one at 0% opacity) means it adds
+// no pixels to the output, so it can't keep the page from downloading
 const drawnOnPage = (node: Konva.Node, pageNode: Konva.Group): boolean => {
   let current: Konva.Node | null = node;
   while (current && current !== pageNode) {
-    if (!current.visible()) {
+    if (!current.visible() || current.opacity() === 0) {
       return false;
     }
     current = current.getParent();

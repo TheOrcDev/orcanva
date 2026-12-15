@@ -413,4 +413,24 @@ describe("renderPagePng's mockups", () => {
     expect(await pixelAt(png, 2, 2)).toEqual(GREY);
     expect(await pixelAt(png, 66, 2)).toEqual(GREY);
   });
+
+  it("skips a fully transparent mockup, even one whose picture is missing", async () => {
+    const document = createDocument(PAGE);
+    const [clear, shown] = mockupRow(2, PHONE, 60, ASSET);
+    if (!(clear && shown)) {
+      throw new Error("No mockups");
+    }
+    // `clear`'s picture is gone, but it draws nothing at 0% opacity; the
+    // other one has no picture
+    document.elements = [
+      { ...clear, opacity: 0 },
+      { ...shown, assetId: null },
+    ];
+    const { read } = countingReader(await deviceFiles());
+    const png = await renderPagePng(document, new Map(), read);
+    // Only the shown mockup is composited, and drawn
+    expect(renderMockupPng).toHaveBeenCalledTimes(1);
+    expect(await pixelAt(png, shown.x + 2, 2)).toEqual([0, 0, 0]);
+    expect(await pixelAt(png, clear.x + 2, 2)).not.toEqual([0, 0, 0]);
+  });
 });

@@ -54,7 +54,11 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
-import type { DesignElement, ElementType } from "@/lib/document/schema";
+import type {
+  DesignElement,
+  ElementType,
+  DesignDocument,
+} from "@/lib/document/schema";
 import { reorderElements, updateElement } from "@/lib/editor/document-ops";
 import type { ElementPatch } from "@/lib/editor/document-ops";
 import {
@@ -66,6 +70,8 @@ import {
 import type { LayerItem } from "@/lib/editor/layers";
 import { toggleSelected, toggleUnit } from "@/lib/editor/selection";
 import { selectDocument } from "@/lib/editor/store";
+import type { EditorStoreApi } from "@/lib/editor/store";
+import { changeAfterAdjusting } from "@/lib/mockups/adjust-picture";
 import { cn } from "@/lib/utils";
 
 const TYPE_ICONS: Record<ElementType, RemixiconComponentType> = {
@@ -79,6 +85,41 @@ const TYPE_ICONS: Record<ElementType, RemixiconComponentType> = {
   rect: RiCheckboxBlankLine,
   table: RiTable2,
   text: RiText,
+};
+
+// The list's changes are undo steps of their own: a crop or "Adjust
+// picture" under way is kept first, so cancelling it doesn't take them back
+
+// Renames, shows, hides, locks or unlocks these layers
+export const patchLayers = (
+  store: EditorStoreApi,
+  ids: readonly string[],
+  patch: ElementPatch
+) =>
+  changeAfterAdjusting(store, (doc) => {
+    let next: DesignDocument = doc;
+    for (const id of ids) {
+      next = updateElement(next, id, patch);
+    }
+    return next;
+  });
+
+// Drops the row `activeId` where `overId` is, if it can go there
+export const dropLayer = (
+  store: EditorStoreApi,
+  activeId: string,
+  overId: string
+) => {
+  const moved = moveLayer(
+    layerItems(selectDocument(store.getState())),
+    activeId,
+    overId
+  );
+  if (moved) {
+    changeAfterAdjusting(store, (doc) =>
+      reorderElements(doc, flattenLayers(moved))
+    );
+  }
 };
 
 const LayerName = ({
@@ -154,7 +195,7 @@ const LayerRow = ({
   const Icon = TYPE_ICONS[element.type];
 
   const update = (patch: ElementPatch) =>
-    store.getState().change((doc) => updateElement(doc, element.id, patch));
+    patchLayers(store, [element.id], patch);
 
   return (
     <li
@@ -262,14 +303,7 @@ const GroupRow = ({
   const locked = item.members.every((member) => member.locked);
   const label = `Group of ${ids.length}`;
 
-  const updateAll = (patch: ElementPatch) =>
-    store.getState().change((doc) => {
-      let next = doc;
-      for (const id of ids) {
-        next = updateElement(next, id, patch);
-      }
-      return next;
-    });
+  const updateAll = (patch: ElementPatch) => patchLayers(store, ids, patch);
 
   return (
     <li
@@ -401,15 +435,7 @@ export const LayersPanel = () => {
     if (!over || active.id === over.id) {
       return;
     }
-    const state = store.getState();
-    const moved = moveLayer(
-      layerItems(selectDocument(state)),
-      String(active.id),
-      String(over.id)
-    );
-    if (moved) {
-      state.change((doc) => reorderElements(doc, flattenLayers(moved)));
-    }
+    dropLayer(store, String(active.id), String(over.id));
   };
 
   if (document.elements.length === 0) {

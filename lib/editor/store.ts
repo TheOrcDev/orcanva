@@ -1411,7 +1411,13 @@ export const createEditorStore = (init: EditorInit) => {
         return reconcile(state, settled.synced, settled.pending);
       }),
     skippedElementIds: [],
+    // Cropping another element keeps (and lets go of) the crop under way
+    // first; the same one again leaves it running as it is
     startCrop: (id) => {
+      if (get().cropTargetId === id) {
+        return;
+      }
+      get().finishCrop(true);
       get().finishErase();
       set((state) => ({
         cropTargetId: id,
@@ -1422,8 +1428,11 @@ export const createEditorStore = (init: EditorInit) => {
       }));
     },
     // Held like a crop, so remote edits wait instead of moving the photo
-    // under the brush
+    // under the brush. Erasing another image lets go of the one before.
     startErase: (id) => {
+      if (get().eraseTargetId !== id) {
+        get().finishErase();
+      }
       get().finishCrop(true);
       get().finishPageCrop(false);
       set((state) => ({

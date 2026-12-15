@@ -216,7 +216,11 @@ const framedImage = (element: DesignElement): ImageElement | null => {
   return null;
 };
 
-// The pictures the page's visible images and frames draw, by asset id,
+// A hidden element, or one at 0% opacity, adds no pixels to the page
+const drawsNothing = (element: DesignElement): boolean =>
+  !element.visible || element.opacity === 0;
+
+// The pictures the page's drawn images and frames draw, by asset id,
 // each at the size its first element draws it
 const pagePictures = (
   document: DesignDocument,
@@ -224,7 +228,7 @@ const pagePictures = (
 ): Map<string, SharedPicture> => {
   const pictures = new Map<string, SharedPicture>();
   for (const element of document.elements) {
-    const image = element.visible ? framedImage(element) : null;
+    const image = drawsNothing(element) ? null : framedImage(element);
     const picture = image ? images.get(image.assetId) : undefined;
     if (!(image && picture) || pictures.has(image.assetId)) {
       continue;
@@ -426,7 +430,7 @@ const elementSvg = (
   pictures: ReadonlyMap<string, SharedPicture>,
   mockups: ReadonlyMap<string, MockupComposite>
 ): string => {
-  if (!element.visible) {
+  if (drawsNothing(element)) {
     return "";
   }
   let inner = "";
@@ -524,17 +528,18 @@ const mockupLabel = (element: MockupElement): string =>
     ? `Mockup ${element.id} (${JSON.stringify(element.name)})`
     : `Mockup ${element.id}`;
 
-// The page's visible mockups of known devices, grouped into the composites
-// they need, a device's together so its layers can go once it's drawn.
-// Throws for a mockup whose picture wasn't read (storage failed, or the
-// asset is gone): exporting it would show an empty screen instead.
+// The page's drawn mockups (visible and not fully transparent) of known
+// devices, grouped into the composites they need, a device's together so its
+// layers can go once it's drawn. Throws for a mockup whose picture wasn't
+// read (storage failed, or the asset is gone): exporting it would show an
+// empty screen instead.
 const mockupJobs = (
   document: DesignDocument,
   images: ReadonlyMap<string, PageImage>
 ): MockupJob[] => {
   const jobs = new Map<string, MockupJob>();
   for (const element of document.elements) {
-    if (element.type !== "mockup" || !element.visible) {
+    if (element.type !== "mockup" || drawsNothing(element)) {
       continue;
     }
     const device = findDevice(element.deviceId);

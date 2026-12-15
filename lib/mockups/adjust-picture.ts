@@ -169,13 +169,25 @@ const watchRequest = (store: EditorStoreApi, signal?: AbortSignal) => {
   };
 };
 
+// The code, then the overlay and toolbar, within one deadline: a chunk
+// arriving late (or never) doesn't start crop mode
 const controlsReady = async (controls: AdjustControls) => {
+  const deadline = Date.now() + controls.timeoutMs;
+  const expired = Promise.withResolvers<false>();
+  const timer = setTimeout(() => expired.resolve(false), controls.timeoutMs);
+  const ready = async () => {
+    try {
+      await controls.code.load();
+    } catch {
+      return false;
+    }
+    return controls.mounted.wait(Math.max(0, deadline - Date.now()));
+  };
   try {
-    await controls.code.load();
-  } catch {
-    return false;
+    return await Promise.race([ready(), expired.promise]);
+  } finally {
+    clearTimeout(timer);
   }
-  return controls.mounted.wait(controls.timeoutMs);
 };
 
 // Starts crop mode on an element. For a mockup it waits until its overlay
@@ -191,6 +203,12 @@ export const startAdjusting = async (
   signal?: AbortSignal
 ): Promise<boolean> => {
   waiting.get(store)?.();
+  // Another element's crop under way is kept first, as startCrop does, so
+  // this one isn't refused as busy while it waits for its controls
+  const { cropTargetId } = store.getState();
+  if (cropTargetId !== null && cropTargetId !== id) {
+    store.getState().finishCrop(true);
+  }
   const element = findElement(selectDocument(store.getState()), id);
   if (element?.type !== "mockup" || controls.mounted.isReady()) {
     store.getState().startCrop(id);

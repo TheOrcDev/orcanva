@@ -1,12 +1,14 @@
+import { createImageElement } from "@/lib/document/factories";
 import type { Size } from "@/lib/document/geometry";
 import type {
   DesignElement,
   FrameElement,
   MockupElement,
 } from "@/lib/document/schema";
-import { insertElement } from "@/lib/editor/document-ops";
+import { findElement, insertElement } from "@/lib/editor/document-ops";
 import { fillFrame } from "@/lib/editor/frames";
 import { fillMockup } from "@/lib/editor/mockups";
+import { isFillTarget } from "@/lib/editor/photo-drop";
 import { selectDocument } from "@/lib/editor/store";
 import type { EditorAsset, EditorStoreApi } from "@/lib/editor/store";
 import { changeAfterAdjusting } from "@/lib/mockups/adjust-picture";
@@ -29,14 +31,50 @@ export const insertAfterAdjusting = (
   return element;
 };
 
-// Puts a picture from the library in a frame or a mockup
+// What a library picture meant for a frame or a mockup did: filled it,
+// was added as an image of its own because the target no longer takes it,
+// or nothing (the design can't change)
+type FillOutcome = "filled" | "inserted" | "unchanged";
+
+// Puts a picture from the library in a frame or a mockup. The target is
+// checked again once the adjustment is kept, against the design as it is
+// then: a lock, hide or delete that waited for the adjustment (or a
+// collaborator's) makes the picture an image of its own instead, built by
+// `fallback` and selected; a target it filled is selected.
 export const fillAfterAdjusting = (
   store: EditorStoreApi,
   target: Pick<FrameElement | MockupElement, "id" | "type">,
-  asset: EditorAsset
-) =>
-  changeAfterAdjusting(store, (doc) =>
-    target.type === "frame"
-      ? fillFrame(doc, target.id, asset)
-      : fillMockup(doc, target.id, asset.id, asset)
-  );
+  asset: EditorAsset,
+  fallback: (page: Size) => DesignElement = (page) =>
+    createImageElement(asset, page)
+): FillOutcome => {
+  // Set by the recipe, which runs inside changeAfterAdjusting
+  const result: { outcome: FillOutcome; inserted?: DesignElement } = {
+    outcome: "unchanged",
+  };
+  changeAfterAdjusting(store, (doc) => {
+    const current = findElement(doc, target.id);
+    if (current?.type === target.type && isFillTarget(current, asset.id)) {
+      result.outcome = "filled";
+      return current.type === "frame"
+        ? fillFrame(doc, current.id, asset)
+        : fillMockup(doc, current.id, asset.id, asset);
+    }
+    result.inserted = fallback({ height: doc.height, width: doc.width });
+    result.outcome = "inserted";
+    return insertElement(doc, result.inserted);
+  });
+  const { inserted, outcome } = result;
+  if (!inserted) {
+    if (outcome === "filled") {
+      store.getState().select([target.id]);
+    }
+    return outcome;
+  }
+  // Refused (the element limit): nothing to select
+  if (!findElement(selectDocument(store.getState()), inserted.id)) {
+    return "unchanged";
+  }
+  store.getState().select([inserted.id]);
+  return outcome;
+};

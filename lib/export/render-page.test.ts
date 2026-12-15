@@ -167,6 +167,29 @@ describe("renderPage with failOnUnready", () => {
     expect(await refusal(pageOf(hiddenShape))).toBe(null);
   });
 
+  // An element at 0% opacity (its group, as ElementNode draws it) or a
+  // fully transparent shape adds no pixels, so it can't block either
+  it("ignores marks on fully transparent elements", async () => {
+    const page = pageOf(
+      imageMarked("picture-failed"),
+      placeholderMarked("photo-failed"),
+      boxMarked("loading")
+    );
+    for (const element of page.getChildren()) {
+      element.opacity(0);
+    }
+    expect(await refusal(page)).toBe(null);
+    const clear = placeholderMarked("photo-loading");
+    clear.opacity(0);
+    expect(await refusal(pageOf(clear))).toBe(null);
+
+    // Only fully transparent: a faint one still shows
+    const faint = pageOf(imageMarked("picture-failed"));
+    faint.getChildren()[0]?.opacity(0.01);
+    const refused = await refusal(faint);
+    expect(refused?.problem).toBe("picture-failed");
+  });
+
   it("downloads a photo that's ready, and thumbnails a placeholder", async () => {
     expect(await refusal(pageOf(placeholderMarked(null)))).toBe(null);
     expect(

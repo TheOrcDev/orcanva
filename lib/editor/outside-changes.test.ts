@@ -2,11 +2,20 @@ import { describe, expect, it } from "vitest";
 
 import {
   createDocument,
+  createFrameElement,
   createImageElement,
   createMockupElement,
 } from "@/lib/document/factories";
-import type { MockupElement } from "@/lib/document/schema";
-import { findElement, insertElement } from "@/lib/editor/document-ops";
+import type {
+  DesignElement,
+  ImageElement,
+  MockupElement,
+} from "@/lib/document/schema";
+import {
+  findElement,
+  insertElement,
+  removeElements,
+} from "@/lib/editor/document-ops";
 import { setMockupCrop } from "@/lib/editor/mockups";
 import {
   fillAfterAdjusting,
@@ -32,8 +41,8 @@ const REPLACEMENT: EditorAsset = {
 };
 
 // A design with a filled phone on it, its picture being adjusted (panned
-// to CROP) as "Adjust picture" does
-const adjusting = () => {
+// to CROP unless `pan` is false) as "Adjust picture" does
+const adjusting = (pan = true) => {
   const device = findDevice("phone-front");
   if (!device) {
     throw new Error("No phone-front device");
@@ -53,7 +62,9 @@ const adjusting = () => {
     visibility: "public",
   });
   store.getState().startCrop(mockup.id);
-  store.getState().change((doc) => setMockupCrop(doc, mockup.id, CROP));
+  if (pan) {
+    store.getState().change((doc) => setMockupCrop(doc, mockup.id, CROP));
+  }
   return { before: mockup, id: mockup.id, store };
 };
 
@@ -100,5 +111,90 @@ describe("a picture from Uploads or a drop while a mockup's picture is adjusted"
     expect(mockupOf(store, id).crop).toStrictEqual(CROP);
     store.getState().undo();
     expect(mockupOf(store, id).crop).toStrictEqual(before.crop);
+  });
+});
+
+// A collaborator's edit to the element arriving as a live row
+const liveRow = (element: DesignElement) => ({
+  data: element,
+  id: element.id,
+  position: "a0",
+});
+
+describe("a picture from the library for a target that stopped taking it", () => {
+  it("adds it as an image of its own when the mockup was locked while its picture was adjusted", () => {
+    // Not panned yet, so nothing of ours is waiting to be saved over it
+    const { before, id, store } = adjusting(false);
+    // The adjusted mockup is held: the lock waits for the adjustment to end
+    store.getState().applyLiveElements([liveRow({ ...before, locked: true })]);
+    expect(mockupOf(store, id).locked).toBe(false);
+
+    const outcome = fillAfterAdjusting(
+      store,
+      { id, type: "mockup" },
+      REPLACEMENT
+    );
+
+    // The locked mockup keeps its picture
+    expect(mockupOf(store, id)).toMatchObject({
+      assetId: PICTURE_ID,
+      locked: true,
+    });
+    expect(outcome).toBe("inserted");
+    const document = selectDocument(store.getState());
+    const added = document.elements.find(
+      (element): element is ImageElement =>
+        element.type === "image" && element.assetId === REPLACEMENT.id
+    );
+    expect(added).toBeDefined();
+    expect(store.getState().selectedIds).toStrictEqual([added?.id]);
+  });
+
+  it("places the image with the caller's fallback, when it gives one", () => {
+    const { id, store } = adjusting();
+    store.getState().change((doc) => removeElements(doc, [id]));
+    let built: ImageElement | undefined;
+
+    const outcome = fillAfterAdjusting(
+      store,
+      { id, type: "mockup" },
+      REPLACEMENT,
+      (page) => {
+        built = createImageElement(REPLACEMENT, page, { x: 10, y: 20 });
+        return built;
+      }
+    );
+
+    expect(outcome).toBe("inserted");
+    expect(built).toBeDefined();
+    expect(
+      findElement(selectDocument(store.getState()), built?.id ?? "")
+    ).toStrictEqual(built);
+  });
+
+  it("fills a frame that still takes it, and reports it filled", () => {
+    const { store } = adjusting();
+    const frame = createFrameElement(PAGE);
+    store.getState().change((doc) => insertElement(doc, frame));
+
+    const outcome = fillAfterAdjusting(
+      store,
+      { id: frame.id, type: "frame" },
+      REPLACEMENT
+    );
+
+    expect(outcome).toBe("filled");
+    expect(
+      findElement(selectDocument(store.getState()), frame.id)
+    ).toMatchObject({ assetId: REPLACEMENT.id });
+    // The target it filled is selected, not the caller's to remember
+    expect(store.getState().selectedIds).toEqual([frame.id]);
+  });
+
+  it("reports a mockup that still takes it as filled", () => {
+    const { id, store } = adjusting();
+    expect(fillAfterAdjusting(store, { id, type: "mockup" }, REPLACEMENT)).toBe(
+      "filled"
+    );
   });
 });

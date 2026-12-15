@@ -853,8 +853,10 @@ export const WorkspaceStage = () => {
     if (assetId) {
       const asset = store.getState().assets.find((item) => item.id === assetId);
       if (asset && target) {
-        fillAfterAdjusting(store, target, asset);
-        store.getState().select([target.id]);
+        // Added where it was dropped if the target no longer takes it
+        fillAfterAdjusting(store, target, asset, (page) =>
+          createImageElement(asset, page, at)
+        );
       } else if (asset) {
         insertAfterAdjusting(store, (page) =>
           createImageElement(asset, page, at)
