@@ -1,49 +1,73 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   HANDOFF_MAX_AGE,
   fitsInDesign,
+  handoffDesignId,
+  isHandoffToken,
+  newHandoffToken,
   stashMockup,
   takeMockup,
 } from "@/lib/mockups/handoff";
-import type { HandoffStore, MockupHandoff } from "@/lib/mockups/handoff";
+import type { HandoffStore } from "@/lib/mockups/handoff";
 import { MAX_UPLOAD_BYTES } from "@/lib/storage/keys";
 
-// The one slot, in memory, as IndexedDB keeps it
-const memoryStore = (initial?: unknown) => {
-  let value: unknown = initial;
+// Each store call settles a tick later, like IndexedDB, so calls can
+// interleave
+const tick = async () => {
+  await Promise.resolve();
+};
+
+// The stashes by token, in memory, as IndexedDB keeps them
+const memoryStore = (initial: Record<string, unknown> = {}) => {
+  const slots = new Map<string, unknown>(Object.entries(initial));
   const store: HandoffStore = {
-    clear: () => {
-      value = undefined;
-      return Promise.resolve();
+    take: async (token) => {
+      await tick();
+      const value = slots.get(token);
+      slots.delete(token);
+      return value;
     },
-    read: () => Promise.resolve(value),
-    write: (next: MockupHandoff) => {
-      value = next;
-      return Promise.resolve();
+    write: async (token, value, isStale) => {
+      await tick();
+      slots.set(token, value);
+      for (const [key, stashed] of slots) {
+        if (key !== token && isStale(stashed)) {
+          slots.delete(key);
+        }
+      }
     },
   };
-  return { peek: () => value, store };
+  return { slots, store };
 };
 
 const NOW = 1_800_000_000_000;
 const CROP = { height: 0.5, width: 0.25, x: 0.1, y: 0.2 };
+const TOKEN = "0f8e4c1a-2b3d-4e5f-8a9b-0c1d2e3f4a5b";
+const OTHER_TOKEN = "1a2b3c4d-5e6f-4a7b-9c8d-7e6f5a4b3c2d";
 
-const entry = () => ({
-  blob: new Blob(["picture"], { type: "image/png" }),
+const entry = (name = "screen.png") => ({
+  blob: new Blob([name], { type: "image/png" }),
   crop: CROP,
   deviceId: "phone-front",
-  name: "screen.png",
+  name,
 });
 
 describe("mockup handoff", () => {
-  it("hands back what was stashed for the same device, once", async () => {
-    const { peek, store } = memoryStore();
+  it("hands back what was stashed under the token for the same device, once", async () => {
+    const { slots, store } = memoryStore();
     const stashed = entry();
-    await stashMockup(stashed, { now: NOW, store });
-    expect(peek()).toMatchObject({ createdAt: NOW, deviceId: "phone-front" });
+    await stashMockup(TOKEN, stashed, { now: NOW, store });
+    expect(slots.get(TOKEN)).toMatchObject({
+      createdAt: NOW,
+      deviceId: "phone-front",
+    });
 
-    const taken = await takeMockup("phone-front", { now: NOW + 1000, store });
+    const taken = await takeMockup(TOKEN, "phone-front", {
+      now: NOW + 1000,
+      store,
+    });
     expect(taken).toMatchObject({
       createdAt: NOW,
       crop: CROP,
@@ -51,50 +75,100 @@ describe("mockup handoff", () => {
       name: "screen.png",
     });
     expect(taken?.blob).toBe(stashed.blob);
-    expect(peek()).toBeUndefined();
-    expect(await takeMockup("phone-front", { now: NOW, store })).toBeNull();
+    expect(slots.size).toBe(0);
+    expect(
+      await takeMockup(TOKEN, "phone-front", { now: NOW, store })
+    ).toBeNull();
+  });
+
+  it("keeps two tabs' pictures for the same device apart", async () => {
+    const { store } = memoryStore();
+    await stashMockup(TOKEN, entry("first.png"), { now: NOW, store });
+    await stashMockup(OTHER_TOKEN, entry("second.png"), { now: NOW, store });
+
+    const second = await takeMockup(OTHER_TOKEN, "phone-front", {
+      now: NOW,
+      store,
+    });
+    const first = await takeMockup(TOKEN, "phone-front", { now: NOW, store });
+    expect(second?.name).toBe("second.png");
+    expect(first?.name).toBe("first.png");
+  });
+
+  it("gives a stash to one of two readers at once", async () => {
+    const { store } = memoryStore();
+    await stashMockup(TOKEN, entry(), { now: NOW, store });
+    const taken = await Promise.all([
+      takeMockup(TOKEN, "phone-front", { now: NOW, store }),
+      takeMockup(TOKEN, "phone-front", { now: NOW, store }),
+    ]);
+    expect(taken.filter((handoff) => handoff !== null)).toHaveLength(1);
   });
 
   it("keeps a null crop", async () => {
     const { store } = memoryStore();
-    await stashMockup({ ...entry(), crop: null }, { now: NOW, store });
-    const taken = await takeMockup("phone-front", { now: NOW, store });
+    await stashMockup(TOKEN, { ...entry(), crop: null }, { now: NOW, store });
+    const taken = await takeMockup(TOKEN, "phone-front", { now: NOW, store });
     expect(taken?.crop).toBeNull();
   });
 
   it("ignores a stash for another device, and empties it", async () => {
-    const { peek, store } = memoryStore();
-    await stashMockup(entry(), { now: NOW, store });
-    expect(await takeMockup("laptop-open", { now: NOW, store })).toBeNull();
-    expect(peek()).toBeUndefined();
+    const { slots, store } = memoryStore();
+    await stashMockup(TOKEN, entry(), { now: NOW, store });
+    expect(
+      await takeMockup(TOKEN, "laptop-open", { now: NOW, store })
+    ).toBeNull();
+    expect(slots.size).toBe(0);
   });
 
   it("ignores a stash older than an hour, and empties it", async () => {
-    const { peek, store } = memoryStore();
-    await stashMockup(entry(), { now: NOW, store });
+    const { slots, store } = memoryStore();
+    await stashMockup(TOKEN, entry(), { now: NOW, store });
     expect(
-      await takeMockup("phone-front", { now: NOW + HANDOFF_MAX_AGE, store })
+      await takeMockup(TOKEN, "phone-front", {
+        now: NOW + HANDOFF_MAX_AGE,
+        store,
+      })
     ).not.toBeNull();
 
-    await stashMockup(entry(), { now: NOW, store });
+    await stashMockup(TOKEN, entry(), { now: NOW, store });
     expect(
-      await takeMockup("phone-front", {
+      await takeMockup(TOKEN, "phone-front", {
         now: NOW + HANDOFF_MAX_AGE + 1,
         store,
       })
     ).toBeNull();
-    expect(peek()).toBeUndefined();
+    expect(slots.size).toBe(0);
   });
 
   it("ignores a stash from the future (a clock that moved back)", async () => {
     const { store } = memoryStore();
-    await stashMockup(entry(), { now: NOW, store });
-    expect(await takeMockup("phone-front", { now: NOW - 1, store })).toBeNull();
+    await stashMockup(TOKEN, entry(), { now: NOW, store });
+    expect(
+      await takeMockup(TOKEN, "phone-front", { now: NOW - 1, store })
+    ).toBeNull();
+  });
+
+  it("drops stashes nobody took within the hour when it stashes", async () => {
+    const recent = { ...entry(), createdAt: NOW - 1000 };
+    const { slots, store } = memoryStore({
+      abandoned: { ...entry(), createdAt: NOW - HANDOFF_MAX_AGE - 1 },
+      broken: "picture",
+      // The one slot of the version before tokens
+      picture: { ...entry(), createdAt: NOW - 2 * HANDOFF_MAX_AGE },
+      recent,
+    });
+    await stashMockup(TOKEN, entry(), { now: NOW, store });
+    expect(new Set(slots.keys())).toStrictEqual(new Set(["recent", TOKEN]));
+    expect(slots.get("recent")).toBe(recent);
   });
 
   it("ignores nothing and anything that isn't a stash", async () => {
     expect(
-      await takeMockup("phone-front", { now: NOW, store: memoryStore().store })
+      await takeMockup(TOKEN, "phone-front", {
+        now: NOW,
+        store: memoryStore().store,
+      })
     ).toBeNull();
     const broken = [
       null,
@@ -104,12 +178,14 @@ describe("mockup handoff", () => {
       { ...entry(), createdAt: NOW, crop: { height: 2, width: 1, x: 0, y: 0 } },
       { ...entry(), createdAt: NOW, name: undefined },
     ];
-    const slots = broken.map((value) => memoryStore(value));
+    const memories = broken.map((value) => memoryStore({ [TOKEN]: value }));
     const taken = await Promise.all(
-      slots.map(({ store }) => takeMockup("phone-front", { now: NOW, store }))
+      memories.map(({ store }) =>
+        takeMockup(TOKEN, "phone-front", { now: NOW, store })
+      )
     );
     expect(taken).toStrictEqual(broken.map(() => null));
-    expect(slots.every(({ peek }) => peek() === undefined)).toBe(true);
+    expect(memories.every(({ slots }) => slots.size === 0)).toBe(true);
   });
 
   it("takes pictures up to the upload limit into a design", () => {
@@ -120,5 +196,24 @@ describe("mockup handoff", () => {
     expect(fitsInDesign(new Blob([new Uint8Array(MAX_UPLOAD_BYTES + 1)]))).toBe(
       false
     );
+  });
+});
+
+describe("handoff tokens", () => {
+  it("makes tokens it accepts, and accepts nothing else", () => {
+    expect(isHandoffToken(newHandoffToken())).toBe(true);
+    expect(isHandoffToken(TOKEN)).toBe(true);
+    expect(isHandoffToken(null)).toBe(false);
+    expect(isHandoffToken("")).toBe(false);
+    expect(isHandoffToken("picture")).toBe(false);
+    expect(isHandoffToken(`${TOKEN}x`)).toBe(false);
+  });
+
+  it("gives one design id per viewer and token", async () => {
+    const id = await handoffDesignId("viewer-a", TOKEN);
+    expect(z.uuid().safeParse(id).success).toBe(true);
+    expect(await handoffDesignId("viewer-a", TOKEN)).toBe(id);
+    expect(await handoffDesignId("viewer-b", TOKEN)).not.toBe(id);
+    expect(await handoffDesignId("viewer-a", OTHER_TOKEN)).not.toBe(id);
   });
 });

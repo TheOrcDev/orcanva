@@ -14,8 +14,6 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { listMockupTargets } from "@/lib/actions/mockups";
 import type { MockupTarget } from "@/lib/actions/mockups";
-import type { DeviceMockup } from "@/lib/mockups/catalog";
-import { mockupDesignPath, newMockupDesignPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
 type Designs =
@@ -55,18 +53,25 @@ const useRecentDesigns = (): Designs => {
   return designs;
 };
 
+// Where the mockup goes: one of the viewer's designs by id, or null for a
+// new design
+type Destination = string | null;
+
+// The tile for a new design, in `leaving`
+const NEW_DESIGN = "new";
+
 // The dialog's body, mounted while it's open
 const Choices = ({
-  device,
   onChoose,
 }: {
-  device: DeviceMockup;
-  onChoose: (href: string) => Promise<void>;
+  onChoose: (destination: Destination) => Promise<void>;
 }) => {
   const designs = useRecentDesigns();
-  // The tile that was chosen, while the picture is stashed and the next
-  // page loads
+  // The tile that was chosen (a design's id or NEW_DESIGN), while the
+  // picture is stashed and the next page loads
   const [leaving, setLeaving] = useState<string | null>(null);
+  // The last choice didn't get there (the new design couldn't be made)
+  const [failed, setFailed] = useState(false);
 
   // Back from the editor out of the back/forward cache brings this state
   // back as it was left, tiles disabled; the viewer can choose again
@@ -80,12 +85,14 @@ const Choices = ({
     return () => window.removeEventListener("pageshow", reset);
   }, []);
 
-  const choose = (href: string) => {
-    setLeaving(href);
-    onChoose(href).catch(() => setLeaving(null));
+  const choose = (destination: Destination) => {
+    setLeaving(destination ?? NEW_DESIGN);
+    setFailed(false);
+    onChoose(destination).catch(() => {
+      setLeaving(null);
+      setFailed(true);
+    });
   };
-
-  const newHref = newMockupDesignPath(device.id);
 
   return (
     <div className="flex flex-col gap-4">
@@ -95,10 +102,10 @@ const Choices = ({
             type="button"
             className={TILE_CLASS_NAME}
             disabled={leaving !== null}
-            onClick={() => choose(newHref)}
+            onClick={() => choose(null)}
           >
             <span className={cn(THUMBNAIL_CLASS_NAME, "bg-secondary")}>
-              {leaving === newHref ? (
+              {leaving === NEW_DESIGN ? (
                 <Spinner />
               ) : (
                 <RiAddLine aria-hidden className="size-6" />
@@ -108,51 +115,53 @@ const Choices = ({
           </button>
         </li>
         {designs.status === "ready"
-          ? designs.designs.map((design) => {
-              const href = mockupDesignPath(design.id, device.id);
-              return (
-                <li key={design.id}>
-                  <button
-                    type="button"
-                    className={TILE_CLASS_NAME}
-                    disabled={leaving !== null}
-                    onClick={() => choose(href)}
-                  >
-                    <span className={THUMBNAIL_CLASS_NAME}>
-                      {design.thumbnailUrl ? (
-                        <Image
-                          src={design.thumbnailUrl}
-                          alt=""
-                          fill
-                          unoptimized
-                          sizes="10rem"
-                          className="object-contain"
-                        />
-                      ) : (
-                        <RiImageLine
-                          aria-hidden
-                          className="text-muted-foreground"
-                        />
-                      )}
-                      {leaving === href ? (
-                        <span className="bg-background/70 absolute inset-0 flex items-center justify-center">
-                          <Spinner />
-                        </span>
-                      ) : null}
-                    </span>
-                    <span className="truncate px-1 font-medium">
-                      {design.name}
-                    </span>
-                  </button>
-                </li>
-              );
-            })
+          ? designs.designs.map((design) => (
+              <li key={design.id}>
+                <button
+                  type="button"
+                  className={TILE_CLASS_NAME}
+                  disabled={leaving !== null}
+                  onClick={() => choose(design.id)}
+                >
+                  <span className={THUMBNAIL_CLASS_NAME}>
+                    {design.thumbnailUrl ? (
+                      <Image
+                        src={design.thumbnailUrl}
+                        alt=""
+                        fill
+                        unoptimized
+                        sizes="10rem"
+                        className="object-contain"
+                      />
+                    ) : (
+                      <RiImageLine
+                        aria-hidden
+                        className="text-muted-foreground"
+                      />
+                    )}
+                    {leaving === design.id ? (
+                      <span className="bg-background/70 absolute inset-0 flex items-center justify-center">
+                        <Spinner />
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="truncate px-1 font-medium">
+                    {design.name}
+                  </span>
+                </button>
+              </li>
+            ))
           : null}
       </ul>
       {designs.status === "loading" ? (
         <p className="text-muted-foreground flex items-center gap-2">
           <Spinner aria-hidden />
           Loading your designs…
+        </p>
+      ) : null}
+      {failed ? (
+        <p role="alert" className="text-destructive">
+          That didn&apos;t work. Check your connection and try again.
         </p>
       ) : null}
       {designs.status === "error" ? (
@@ -164,20 +173,18 @@ const Choices = ({
   );
 };
 
-// "Use in a design": a new design made for the mockup, or one of the
-// viewer's recent ones. `onChoose` keeps the picture for the editor and
-// goes there, or closes the dialog when the picture can't go; a rejection
-// lets the viewer choose again.
+// "Use in a design": a new design made for the mockup (null), or one of
+// the viewer's recent ones (its id). `onChoose` keeps the picture for the
+// editor and goes there, or closes the dialog when the picture can't go; a
+// rejection lets the viewer choose again.
 export const UseInDesignDialog = ({
-  device,
   open,
   onOpenChange,
   onChoose,
 }: {
-  device: DeviceMockup;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onChoose: (href: string) => Promise<void>;
+  onChoose: (destination: Destination) => Promise<void>;
 }) => (
   <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
@@ -189,7 +196,7 @@ export const UseInDesignDialog = ({
           another device.
         </DialogDescription>
       </DialogHeader>
-      {open ? <Choices device={device} onChoose={onChoose} /> : null}
+      {open ? <Choices onChoose={onChoose} /> : null}
     </DialogContent>
   </Dialog>
 );

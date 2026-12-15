@@ -9,9 +9,12 @@ import {
   useEditor,
   useEditorStoreApi,
 } from "@/components/editor/editor-store-context";
+import { isInsidePopup, isTypingTarget } from "@/hooks/use-editor-shortcuts";
 import type { ContentPinch } from "@/hooks/use-touch-viewport";
 import type { Point, Size } from "@/lib/document/geometry";
 import type { ImageCrop, MockupElement } from "@/lib/document/schema";
+import { cropKeyAction } from "@/lib/editor/crop-keys";
+import type { CropKeyTarget } from "@/lib/editor/crop-keys";
 import { findElement } from "@/lib/editor/document-ops";
 import { setMockupCrop } from "@/lib/editor/mockups";
 import { TOOL_UI_NAME } from "@/lib/editor/node-names";
@@ -32,6 +35,18 @@ import {
 } from "@/lib/mockups/screen-point";
 
 const ACCENT = "#2563eb";
+
+// Where a key lands: a popup, a field or the crop's own toolbar
+// (MockupCropToolbar), or elsewhere. Focus stays on the panel's "Adjust
+// picture" button, so Enter there still keeps the framing, as for the page.
+const cropKeyTargetOf = (target: EventTarget | null): CropKeyTarget => {
+  if (isInsidePopup(target)) {
+    return "popup";
+  }
+  const onToolbar =
+    target instanceof Element && target.closest('[role="toolbar"]') !== null;
+  return isTypingTarget(target) || onToolbar ? "control" : "elsewhere";
+};
 
 // A point in the window (clientX/Y), on the screen (UV): into the overlay
 // group's own space, then a device pixel, then through the inverse
@@ -100,15 +115,17 @@ const Overlay = ({
   );
 
   // Enter keeps the new framing and Escape puts it back, as when cropping
-  // an image; the editor's own shortcuts sit out meanwhile
+  // the page; the editor's own shortcuts sit out meanwhile. A focused
+  // control (Cancel, Reset, the slider, a field) handles Enter itself.
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Enter" && event.key !== "Escape") {
+      const action = cropKeyAction(event.key, cropKeyTargetOf(event.target));
+      if (!action) {
         return;
       }
       event.preventDefault();
       event.stopPropagation();
-      store.getState().finishCrop(event.key === "Enter");
+      store.getState().finishCrop(action === "commit");
     };
     window.addEventListener("keydown", handleKeyDown, { capture: true });
     return () =>

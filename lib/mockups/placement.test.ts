@@ -75,6 +75,40 @@ describe("placement", () => {
     expect(zoomed.height).toBeGreaterThanOrEqual(MIN_CROP_FRACTION);
   });
 
+  // A 4,000 x 50 panorama covering a phone's 0.5 screen shows 0.625% of its
+  // width, under the minimum crop
+  const panorama = initialCrop({ height: 50, width: 4000 }, 0.5);
+
+  it("pans a crop thinner than the minimum without resizing it", () => {
+    expect(panorama.width).toBeLessThan(MIN_CROP_FRACTION);
+    const panned = panCrop(panorama, 0.5, 0);
+    expect(panned.width).toBe(panorama.width);
+    expect(panned.height).toBe(panorama.height);
+    expect(panned.x).toBeCloseTo(panorama.x - 0.5 * panorama.width);
+    expect(panCrop(panorama, -1000, 0)).toEqual({
+      ...panorama,
+      x: 1 - panorama.width,
+    });
+  });
+
+  it("keeps a thin crop's proportions when zoomed either way", () => {
+    for (const factor of [0.5, 2]) {
+      const zoomed = zoomCropAt(panorama, 0.3, 0.7, factor);
+      expect(zoomed.width / zoomed.height).toBeCloseTo(
+        panorama.width / panorama.height,
+        8
+      );
+      expect(zoomed.width).toBeCloseTo(panorama.width, 8);
+    }
+  });
+
+  it("stops zooming in at the minimum, keeping the proportions", () => {
+    const crop = { height: 0.04, width: 0.02, x: 0.5, y: 0.5 };
+    const zoomed = zoomCropAt(crop, 0.5, 0.5, 0.01);
+    expect(zoomed.width).toBeCloseTo(MIN_CROP_FRACTION);
+    expect(zoomed.height).toBeCloseTo(2 * MIN_CROP_FRACTION);
+  });
+
   it("knows when a point is on the screen", () => {
     expect(isOnScreen(0, 0, 1)).toBe(true);
     expect(isOnScreen(1, 1, 0.51)).toBe(true);

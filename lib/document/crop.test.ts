@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   clampCrop,
+  clampCropShape,
   containRect,
   coverCrop,
   coverRect,
@@ -9,6 +10,7 @@ import {
   cropToPixels,
   cropZoom,
   fullPhotoSize,
+  MIN_CROP_FRACTION,
   mirrorCrop,
   photoRect,
   refitCrop,
@@ -141,6 +143,32 @@ describe("crop", () => {
     expect(zoomed).toEqual({ height: 0.25, width: 0.5, x: 0.25, y: 0.375 });
     expect(cropZoom(zoomed)).toBe(2);
     expect(zoomCrop(zoomed, 1)).toEqual(crop);
+  });
+
+  it("zooms a crop thinner than the minimum without stretching it", () => {
+    // A 4,000 x 50 panorama covering a square shows 1.25% of its width
+    const crop = coverCrop(
+      { height: 50, width: 4000 },
+      { height: 1, width: 1 }
+    );
+    const zoomed = zoomCrop(crop, 2);
+    expect(zoomed.width / zoomed.height).toBeCloseTo(crop.width / crop.height);
+    expect(zoomed.width).toBeCloseTo(MIN_CROP_FRACTION);
+    expect(zoomed.x + zoomed.width / 2).toBeCloseTo(0.5);
+  });
+
+  it("scales a crop evenly to keep it inside the photo", () => {
+    expect(clampCropShape({ height: 2, width: 0.5, x: 0.9, y: -0.2 })).toEqual({
+      height: 1,
+      width: 0.25,
+      x: 0.75,
+      y: 0,
+    });
+    const thin = { height: 1, width: 0.005, x: 0.3, y: 0 };
+    expect(clampCropShape(thin)).toEqual(thin);
+    const tiny = clampCropShape({ height: 0.002, width: 0.001, x: 0, y: 0 });
+    expect(tiny.width).toBeCloseTo(MIN_CROP_FRACTION);
+    expect(tiny.height).toBeCloseTo(2 * MIN_CROP_FRACTION);
   });
 
   it("keeps a frame's photo covering it after a resize", () => {

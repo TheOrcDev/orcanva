@@ -9,7 +9,10 @@ import type { DeviceMockup } from "@/lib/mockups/catalog";
 import {
   composeMockup,
   fitPhotoToScreen,
+  mockupRasterSize,
+  readDeviceLayers,
   renderMockupPng,
+  resizeLayers,
 } from "@/lib/mockups/raster";
 import type { Rgba } from "@/lib/mockups/raster";
 import { EMPTY_SCREEN } from "@/lib/mockups/shader";
@@ -144,6 +147,54 @@ describe("fitPhotoToScreen", () => {
   });
 });
 
+const decode = async (png: Buffer): Promise<Rgba> => {
+  const { data, info } = await sharp(png)
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  expect(info.channels).toBe(4);
+  return { data, height: info.height, width: info.width };
+};
+
+// Mean absolute difference per channel, 0-255
+const meanDifference = (a: Rgba, b: Rgba) => {
+  expect([a.width, a.height]).toEqual([b.width, b.height]);
+  let sum = 0;
+  for (let index = 0; index < a.data.length; index += 1) {
+    sum += Math.abs(a.data[index] - b.data[index]);
+  }
+  return sum / a.data.length;
+};
+
+describe("mockupRasterSize", () => {
+  const art = { height: 2000, width: 1000 };
+
+  it("keeps the art's size for a mockup drawn at it or larger", () => {
+    expect(mockupRasterSize(art, art)).toEqual(art);
+    expect(mockupRasterSize(art, { height: 4000, width: 2000 })).toEqual(art);
+  });
+
+  it("follows a mockup drawn smaller, in the art's proportions", () => {
+    expect(mockupRasterSize(art, { height: 200, width: 100 })).toEqual({
+      height: 200,
+      width: 100,
+    });
+  });
+
+  it("covers the drawn box on both axes when it's stretched", () => {
+    expect(mockupRasterSize(art, { height: 100, width: 300 })).toEqual({
+      height: 600,
+      width: 300,
+    });
+  });
+
+  it("never drops below a pixel", () => {
+    expect(mockupRasterSize(art, { height: 0.1, width: 0.1 })).toEqual({
+      height: 1,
+      width: 1,
+    });
+  });
+});
+
 describe("renderMockupPng", () => {
   const folders: string[] = [];
 
@@ -174,15 +225,13 @@ describe("renderMockupPng", () => {
     const png = await renderMockupPng({
       crop: { height: 1, width: 0.5, x: 0.5, y: 0 },
       device: DEVICE,
+      layers: await readDeviceLayers(DEVICE, (file) =>
+        readFile(path.join(root, file))
+      ),
       photo,
-      readDeviceFile: (file) => readFile(path.join(root, file)),
     });
-    const { data, info } = await sharp(png)
-      .raw()
-      .toBuffer({ resolveWithObject: true });
-    expect(info.format).toBe("raw");
-    expect([info.width, info.height, info.channels]).toEqual([SIDE, SIDE, 4]);
-    const out = { data, height: info.height, width: info.width };
+    const out = await decode(png);
+    expect([out.width, out.height]).toEqual([SIDE, SIDE]);
     expect(pixel(out, 1, 1)).toEqual(BLUE);
     expect(pixel(out, 0, 0)).toEqual(BLACK);
   });
@@ -203,30 +252,125 @@ describe("renderMockupPng", () => {
       )
     );
     const read: string[] = [];
-    const png = await renderMockupPng({
-      crop: null,
-      device: DEVICE,
-      photo: null,
-      readDeviceFile: (file) => {
-        read.push(file);
-        const bytes = files.get(file);
-        return bytes
-          ? Promise.resolve(bytes)
-          : Promise.reject(new Error(`No ${file}`));
-      },
+    const layers = await readDeviceLayers(DEVICE, (file) => {
+      read.push(file);
+      const bytes = files.get(file);
+      return bytes
+        ? Promise.resolve(bytes)
+        : Promise.reject(new Error(`No ${file}`));
     });
     expect(read.toSorted()).toEqual(
       [DEVICE.base, DEVICE.mask, DEVICE.overlay].toSorted()
     );
-    const { data, info } = await sharp(png)
-      .raw()
-      .toBuffer({ resolveWithObject: true });
-    const out = { data, height: info.height, width: info.width };
-    expect(pixel(out, 1, 1)).toEqual([
+    const png = await renderMockupPng({
+      crop: null,
+      device: DEVICE,
+      layers,
+      photo: null,
+    });
+    expect(pixel(await decode(png), 1, 1)).toEqual([
       EMPTY_SCREEN.r,
       EMPTY_SCREEN.g,
       EMPTY_SCREEN.b,
       255,
     ]);
+  });
+
+  it("throws for a picture sharp can't read", async () => {
+    await expect(
+      renderMockupPng({
+        crop: null,
+        device: DEVICE,
+        layers: { base: BASE, mask: MASK, overlay: OVERLAY },
+        photo: Buffer.from([60, 104]),
+      })
+    ).rejects.toThrow();
+  });
+
+  // A 64-pixel device: black with a clear corner, its screen inset 8 px,
+  // half-white glare over the screen's right half
+  const ART = 64;
+  const INSET = 8;
+  const BIG: DeviceMockup = {
+    ...DEVICE,
+    corners: [
+      { x: INSET, y: INSET },
+      { x: ART - INSET, y: INSET },
+      { x: ART - INSET, y: ART - INSET },
+      { x: INSET, y: ART - INSET },
+    ],
+    size: { height: ART, width: ART },
+  };
+  const inScreen = (x: number, y: number) =>
+    x >= INSET && x < ART - INSET && y >= INSET && y < ART - INSET;
+  const BIG_LAYERS = {
+    base: image(ART, ART, (x, y) => (x < 4 && y < 4 ? CLEAR : BLACK)),
+    mask: image(ART, ART, (x, y) => (inScreen(x, y) ? BLACK : CLEAR)),
+    overlay: image(ART, ART, (x, y) =>
+      inScreen(x, y) && x >= ART / 2 ? [255, 255, 255, 128] : CLEAR
+    ),
+  };
+  const readBig = async () => {
+    const files = new Map<string, Buffer>(
+      await Promise.all(
+        (
+          [
+            [BIG.base, BIG_LAYERS.base],
+            [BIG.mask, BIG_LAYERS.mask],
+            [BIG.overlay, BIG_LAYERS.overlay],
+          ] as const
+        ).map(
+          async ([file, raster]) =>
+            [file, await encode(raster).png().toBuffer()] as const
+        )
+      )
+    );
+    return (file: string) => {
+      const bytes = files.get(file);
+      return bytes
+        ? Promise.resolve(bytes)
+        : Promise.reject(new Error(`No ${file}`));
+    };
+  };
+
+  it("decodes the layers at a smaller size and draws the same picture there", async () => {
+    const read = await readBig();
+    const half = { height: ART / 2, width: ART / 2 };
+    const small = await readDeviceLayers(BIG, read, half);
+    for (const layer of [small.base, small.mask, small.overlay]) {
+      expect([layer.width, layer.height]).toEqual([half.width, half.height]);
+    }
+    const photo = await encode(PHOTO).png().toBuffer();
+    const crop = { height: 1, width: 0.5, x: 0.5, y: 0 };
+    const drawnSmall = await decode(
+      await renderMockupPng({ crop, device: BIG, layers: small, photo })
+    );
+    const full = await renderMockupPng({
+      crop,
+      device: BIG,
+      layers: await readDeviceLayers(BIG, read),
+      photo,
+    });
+    const fullDrawn = await decode(full);
+    expect(fullDrawn.width).toBe(ART);
+    const fullShrunk = await decode(
+      await sharp(full).resize(half.width, half.height).png().toBuffer()
+    );
+    expect(meanDifference(drawnSmall, fullShrunk)).toBeLessThan(4);
+    // The screen shows the photo's blue half; the clear corner stays clear
+    expect(pixel(drawnSmall, 8, 16)).toEqual(BLUE);
+    expect(pixel(drawnSmall, 0, 0)[3]).toBe(0);
+  });
+
+  it("shrinks decoded layers, and keeps ones already that size", async () => {
+    const half = { height: ART / 2, width: ART / 2 };
+    const shrunk = await resizeLayers(BIG_LAYERS, half);
+    expect([shrunk.mask.width, shrunk.mask.height]).toEqual([
+      half.width,
+      half.height,
+    ]);
+    expect(await resizeLayers(BIG_LAYERS, BIG.size)).toBe(BIG_LAYERS);
+    const decodedSmall = await readDeviceLayers(BIG, await readBig(), half);
+    expect(meanDifference(shrunk.base, decodedSmall.base)).toBeLessThan(2);
   });
 });

@@ -471,12 +471,30 @@ const loadLayer = async (src: string): Promise<ImageBitmap> => {
   });
 };
 
+// All three layers or none: when one fails, the ones that decoded are
+// closed now rather than left for the garbage collector
 const loadLayers = async (device: DeviceMockup): Promise<DeviceImages> => {
-  const [base, mask, overlay] = await Promise.all([
+  const results = await Promise.allSettled([
     loadLayer(device.base),
     loadLayer(device.mask),
     loadLayer(device.overlay),
   ]);
+  const decoded: ImageBitmap[] = [];
+  let failure: unknown = null;
+  for (const result of results) {
+    if (result.status === "fulfilled") {
+      decoded.push(result.value);
+    } else {
+      failure ??= result.reason;
+    }
+  }
+  const [base, mask, overlay] = decoded;
+  if (failure !== null || !(base && mask && overlay)) {
+    for (const layer of decoded) {
+      layer.close();
+    }
+    throw failure ?? new Error(DEVICE_MESSAGE);
+  }
   return { base, mask, overlay };
 };
 

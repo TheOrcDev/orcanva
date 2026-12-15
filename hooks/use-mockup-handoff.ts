@@ -5,70 +5,52 @@ import { useEffect, useRef } from "react";
 import { useEditorStoreApi } from "@/components/editor/editor-store-context";
 import { toast } from "@/components/ui/toast";
 import { createMockupElement } from "@/lib/document/factories";
-import type { Size } from "@/lib/document/geometry";
-import type { DesignDocument, ImageCrop } from "@/lib/document/schema";
-import { findElement, insertElement } from "@/lib/editor/document-ops";
-import { fillMockup, setMockupCrop } from "@/lib/editor/mockups";
+import { insertElement } from "@/lib/editor/document-ops";
 import { stopIfOutdated } from "@/lib/editor/outdated";
 import type { EditorStoreApi } from "@/lib/editor/store";
 import { selectDocument } from "@/lib/editor/store";
 import { findDevice } from "@/lib/mockups/catalog";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
-import { takeMockup } from "@/lib/mockups/handoff";
+import { isHandoffToken, takeMockup } from "@/lib/mockups/handoff";
 import type { MockupHandoff } from "@/lib/mockups/handoff";
-import { MOCKUP_PARAM } from "@/lib/routes";
+import { openMockupOf, putHandoffPicture } from "@/lib/mockups/handoff-target";
+import type { HandoffTarget } from "@/lib/mockups/handoff-target";
+import { HANDOFF_PARAM, MOCKUP_PARAM } from "@/lib/routes";
 import { UploadError, prepareImage } from "@/lib/upload/prepare-image";
 import { uploadImage } from "@/lib/upload/upload-images";
 
-const pageOf = (document: DesignDocument): Size => ({
-  height: document.height,
-  width: document.width,
-});
-
-// The page's first mockup of that device with nothing on its screen
-const emptyMockupOf = (document: DesignDocument, deviceId: string) =>
-  document.elements.find(
-    (element) =>
-      element.type === "mockup" &&
-      element.deviceId === deviceId &&
-      element.assetId === null
-  );
-
 // An empty mockup to put the picture on: the page's own when it has one (a
-// design made by /new/mockup), a new one in the middle otherwise
-const placeMockup = (store: EditorStoreApi, device: DeviceMockup): string => {
+// design made by "New design" on the mockups page), a new one in the middle
+// otherwise. Returns where it is, for the picture to go there once it's
+// uploaded, whatever page is on screen by then.
+const placeMockup = (
+  store: EditorStoreApi,
+  device: DeviceMockup
+): HandoffTarget => {
   const state = store.getState();
   const document = selectDocument(state);
-  const existing = emptyMockupOf(document, device.id);
+  const pageId = state.activePageId;
+  const existing = openMockupOf(document, device.id);
   if (existing) {
     state.select([existing.id]);
-    return existing.id;
+    return { deviceId: device.id, mockupId: existing.id, pageId };
   }
-  const element = createMockupElement(pageOf(document), device);
+  const element = createMockupElement(
+    { height: document.height, width: document.width },
+    device
+  );
   state.change((doc) => insertElement(doc, element));
   state.select([element.id]);
-  return element.id;
+  return { deviceId: device.id, mockupId: element.id, pageId };
 };
 
-// The picture on the mockup, framed as it was on the mockups page
-const showPicture = (
-  document: DesignDocument,
-  id: string,
-  assetId: string,
-  photo: Size,
-  crop: ImageCrop | null
-): DesignDocument => {
-  const filled = fillMockup(document, id, assetId, photo);
-  return crop ? setMockupCrop(filled, id, crop) : filled;
-};
-
-// Uploads the stashed picture into the design and fills the mockup with
-// it, as one undo step. A mockup deleted while the upload ran gets a new
-// one, filled.
+// Uploads the stashed picture into the design and puts it on the target
+// mockup, or a new one beside it when that changed meanwhile
+// (putHandoffPicture), as one undo step
 const fillFromHandoff = async (
   store: EditorStoreApi,
   device: DeviceMockup,
-  mockupId: string,
+  target: HandoffTarget,
   handoff: MockupHandoff
 ) => {
   store.getState().adjustUploads(1);
@@ -78,25 +60,12 @@ const fillFromHandoff = async (
     });
     const prepared = await prepareImage(file);
     const asset = await uploadImage(prepared, store.getState().designId);
-    const state = store.getState();
-    state.addAsset(asset);
-    const photo = { height: asset.height, width: asset.width };
-    const current = selectDocument(state);
-    const fresh =
-      findElement(current, mockupId)?.type === "mockup"
-        ? null
-        : createMockupElement(pageOf(current), device);
-    const id = fresh?.id ?? mockupId;
-    state.change((doc) =>
-      showPicture(
-        fresh ? insertElement(doc, fresh) : doc,
-        id,
-        asset.id,
-        photo,
-        handoff.crop
-      )
-    );
-    state.select([id]);
+    store.getState().addAsset(asset);
+    putHandoffPicture(store, target, device, {
+      assetId: asset.id,
+      crop: handoff.crop,
+      photo: { height: asset.height, width: asset.width },
+    });
   } catch (error) {
     // After a deploy the reload prompt says it all
     if (stopIfOutdated(store, error)) {
@@ -115,23 +84,32 @@ const fillFromHandoff = async (
   }
 };
 
-const handOver = async (store: EditorStoreApi, deviceId: string) => {
+const handOver = async (
+  store: EditorStoreApi,
+  deviceId: string,
+  token: string | null
+) => {
   const device = findDevice(deviceId);
   if (!device) {
     return;
   }
-  // No IndexedDB (some private windows) is the same as no picture
-  const handoff = await takeMockup(device.id).catch(() => null);
-  const mockupId = placeMockup(store, device);
+  // Only the stash this URL names: another tab's picture for the same
+  // device stays for its own design. No IndexedDB (some private windows) is
+  // the same as no picture.
+  const handoff = isHandoffToken(token)
+    ? await takeMockup(token, device.id).catch(() => null)
+    : null;
+  const target = placeMockup(store, device);
   if (handoff) {
-    await fillFromHandoff(store, device, mockupId, handoff);
+    await fillFromHandoff(store, device, target, handoff);
   }
 };
 
-// ?mockup=<device id> from "Use in a design" on the mockups page: puts the
-// picture stashed there on the page's empty mockup of that device (or a
-// new one), or just an empty mockup without a picture. The parameter goes
-// at once, without a navigation, so a reload doesn't add another.
+// ?mockup=<device id>&handoff=<token> from "Use in a design" on the mockups
+// page: puts the picture stashed under that token on the page's empty
+// mockup of that device (or a new one), or just an empty mockup without a
+// picture. The parameters go at once, without a navigation, so a reload
+// doesn't add another.
 export const useMockupHandoff = () => {
   const store = useEditorStoreApi();
   // Once per editor, Strict Mode's second effect run included
@@ -147,8 +125,10 @@ export const useMockupHandoff = () => {
     if (deviceId === null) {
       return;
     }
+    const token = url.searchParams.get(HANDOFF_PARAM);
     url.searchParams.delete(MOCKUP_PARAM);
+    url.searchParams.delete(HANDOFF_PARAM);
     window.history.replaceState(null, "", url);
-    handOver(store, deviceId).catch(() => null);
+    handOver(store, deviceId, token).catch(() => null);
   }, [store]);
 };

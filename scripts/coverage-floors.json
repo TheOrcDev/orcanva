@@ -213,12 +213,12 @@
     },
     "lib/mockups": {
       "lines": {
-        "floor": 86,
-        "measured": 87.05
+        "floor": 89,
+        "measured": 90.54
       },
       "branches": {
-        "floor": 75,
-        "measured": 76.92
+        "floor": 79,
+        "measured": 80.51
       }
     },
     "lib/net": {

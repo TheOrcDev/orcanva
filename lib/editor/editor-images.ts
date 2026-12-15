@@ -1,4 +1,4 @@
-import type { DesignDocument } from "@/lib/document/schema";
+import type { DesignDocument, DesignElement } from "@/lib/document/schema";
 import { pinImages, setAssetUrls, unpinImages } from "@/lib/editor/image-cache";
 import { selectWholeDesign } from "@/lib/editor/store";
 import type {
@@ -9,6 +9,21 @@ import type {
 
 const EDITOR = "editor";
 
+// The photo an element draws: an image's, a frame's or the one on a
+// mockup's screen
+const photoIdOf = (element: DesignElement): string | null => {
+  switch (element.type) {
+    case "frame":
+    case "image":
+    case "mockup": {
+      return element.assetId;
+    }
+    default: {
+      return null;
+    }
+  }
+};
+
 // The URLs of the photos these documents draw, hidden ones included (showing
 // one again shouldn't decode it again). The editor's assets are the viewer's
 // whole library plus the design's, so only what a page uses counts.
@@ -18,12 +33,10 @@ const imageUrlsOf = (
 ): string[] => {
   const ids = new Set(
     documents.flatMap((document) =>
-      document.elements.flatMap((element) =>
-        (element.type === "image" || element.type === "frame") &&
-        element.assetId
-          ? [element.assetId]
-          : []
-      )
+      document.elements.flatMap((element) => {
+        const id = photoIdOf(element);
+        return id ? [id] : [];
+      })
     )
   );
   return assets.flatMap((asset) => (ids.has(asset.id) ? [asset.url] : []));

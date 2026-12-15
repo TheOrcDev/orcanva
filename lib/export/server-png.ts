@@ -7,6 +7,7 @@ import type {
   DesignDocument,
   DesignElement,
   GraphicElement,
+  ImageCrop,
   ImageElement,
   LinearElement,
   MockupElement,
@@ -17,7 +18,14 @@ import { FALLBACK_FAMILIES, cssFamily, getFont } from "@/lib/fonts/catalog";
 import { artTransform, outlineReach } from "@/lib/graphics/draw";
 import { paletteColor } from "@/lib/graphics/paint";
 import { findDevice } from "@/lib/mockups/catalog";
-import { renderMockupPng } from "@/lib/mockups/raster";
+import type { DeviceMockup } from "@/lib/mockups/catalog";
+import {
+  mockupRasterSize,
+  readDeviceLayers,
+  renderMockupPng,
+  resizeLayers,
+} from "@/lib/mockups/raster";
+import type { DeviceLayers } from "@/lib/mockups/raster";
 
 export interface PageImage {
   bytes: Uint8Array;
@@ -390,6 +398,131 @@ const pageDocumentSvg = (
 // Reads a device's art by its path on the site (/mockup-files/…)
 type ReadDeviceFile = (file: string) => Promise<Uint8Array>;
 
+// Composites run two at a time. Each holds a device's layers and a picture
+// decoded (tens of MB at the art's full size) and keeps a core busy in a JS
+// loop, so more at once only adds memory on a hosted worker, not speed.
+const MOCKUP_CONCURRENCY = 2;
+
+// One composite the page needs, shared by every mockup that shows the same
+// device, picture and crop
+interface MockupJob {
+  device: DeviceMockup;
+  picture: PageImage | null;
+  crop: ImageCrop | null;
+  // The largest any of its mockups is drawn (mockupRasterSize)
+  size: Size;
+  elementIds: string[];
+}
+
+const larger = (a: Size, b: Size): Size => ({
+  height: Math.max(a.height, b.height),
+  width: Math.max(a.width, b.width),
+});
+
+// The page's visible mockups of known devices, grouped into the composites
+// they need, a device's together so its layers can go once it's drawn
+const mockupJobs = (
+  document: DesignDocument,
+  images: ReadonlyMap<string, PageImage>
+): MockupJob[] => {
+  const jobs = new Map<string, MockupJob>();
+  for (const element of document.elements) {
+    if (element.type !== "mockup" || !element.visible) {
+      continue;
+    }
+    const device = findDevice(element.deviceId);
+    if (!device) {
+      continue;
+    }
+    const size = mockupRasterSize(device.size, element);
+    const key = JSON.stringify([device.id, element.assetId, element.crop]);
+    const job = jobs.get(key);
+    if (job) {
+      job.size = larger(job.size, size);
+      job.elementIds.push(element.id);
+      continue;
+    }
+    jobs.set(key, {
+      crop: element.crop,
+      device,
+      elementIds: [element.id],
+      picture: element.assetId ? (images.get(element.assetId) ?? null) : null,
+      size,
+    });
+  }
+  return [...jobs.values()].toSorted((a, b) =>
+    a.device.id.localeCompare(b.device.id)
+  );
+};
+
+interface DeviceLayerShare {
+  size: Size;
+  jobsLeft: number;
+  layers: Promise<DeviceLayers> | null;
+}
+
+// Each device's layers for one export: read and decoded once, at the
+// largest size its composites need, and let go after its last composite.
+// Nothing outlives the export.
+const deviceLayerLoader = (
+  jobs: readonly MockupJob[],
+  readDeviceFile: ReadDeviceFile
+) => {
+  const shares = new Map<string, DeviceLayerShare>();
+  for (const { device, size } of jobs) {
+    const share = shares.get(device.id);
+    if (share) {
+      share.size = larger(share.size, size);
+      share.jobsLeft += 1;
+    } else {
+      shares.set(device.id, { jobsLeft: 1, layers: null, size });
+    }
+  }
+  const shareOf = (device: DeviceMockup): DeviceLayerShare => {
+    const share = shares.get(device.id);
+    if (!share) {
+      throw new Error(`No mockup job uses device ${device.id}`);
+    }
+    return share;
+  };
+  return {
+    // Layers at the job's size, shrunk from the shared ones when it's drawn
+    // smaller than another mockup of the device
+    acquire: async (job: MockupJob): Promise<DeviceLayers> => {
+      const share = shareOf(job.device);
+      share.layers ??= readDeviceLayers(job.device, readDeviceFile, share.size);
+      return resizeLayers(await share.layers, job.size);
+    },
+    release: (job: MockupJob) => {
+      const share = shareOf(job.device);
+      share.jobsLeft -= 1;
+      if (share.jobsLeft === 0) {
+        share.layers = null;
+      }
+    },
+  };
+};
+
+// Runs `run` over `items`, at most `limit` at a time
+const forEachLimited = async <T>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T) => Promise<void>
+): Promise<void> => {
+  const queue = [...items];
+  const worker = async (): Promise<void> => {
+    const item = queue.shift();
+    if (item === undefined) {
+      return;
+    }
+    await run(item);
+    await worker();
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, queue.length) }, worker)
+  );
+};
+
 // Draws the page's visible mockups with their pictures, as the editor does.
 // A picture that can't be read leaves the screen empty; a device that can't
 // be drawn is left out and shows as a grey box, as are all of them when no
@@ -400,37 +533,36 @@ const renderPageMockups = async (
   readDeviceFile?: ReadDeviceFile
 ): Promise<Map<string, PageImage>> => {
   const drawn = new Map<string, PageImage>();
-  const shown = document.elements.filter(
-    (element): element is MockupElement =>
-      element.type === "mockup" && element.visible
-  );
-  await Promise.all(
-    shown.map(async (element) => {
-      const device = findDevice(element.deviceId);
-      if (!(device && readDeviceFile)) {
-        return;
-      }
-      const picture = element.assetId ? images.get(element.assetId) : null;
+  if (!readDeviceFile) {
+    return drawn;
+  }
+  const jobs = mockupJobs(document, images);
+  const loader = deviceLayerLoader(jobs, readDeviceFile);
+  await forEachLimited(jobs, MOCKUP_CONCURRENCY, async (job) => {
+    try {
+      const layers = await loader.acquire(job);
       const render = (photo: Buffer | null) =>
-        renderMockupPng({ crop: element.crop, device, photo, readDeviceFile });
+        renderMockupPng({ crop: job.crop, device: job.device, layers, photo });
+      let png: Buffer;
       try {
-        let png: Buffer;
-        try {
-          png = await render(picture ? Buffer.from(picture.bytes) : null);
-        } catch (error) {
-          if (!picture) {
-            throw error;
-          }
-          // A picture sharp can't read shows an empty screen, as in the
-          // editor
-          png = await render(null);
+        png = await render(job.picture ? Buffer.from(job.picture.bytes) : null);
+      } catch (error) {
+        if (!job.picture) {
+          throw error;
         }
-        drawn.set(element.id, { bytes: png, mimeType: "image/png" });
-      } catch {
-        // Missing or unreadable device files: a grey box
+        // A picture sharp can't read shows an empty screen, as in the
+        // editor
+        png = await render(null);
       }
-    })
-  );
+      for (const id of job.elementIds) {
+        drawn.set(id, { bytes: png, mimeType: "image/png" });
+      }
+    } catch {
+      // Missing or unreadable device files: a grey box
+    } finally {
+      loader.release(job);
+    }
+  });
   return drawn;
 };
 

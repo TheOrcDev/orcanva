@@ -9,14 +9,25 @@ import {
 import { TEST_PHONE } from "@/lib/document/mockup-test-devices";
 import { pngSize } from "@/lib/export/png-size";
 import { renderPagePng } from "@/lib/export/server-png";
-import { renderMockupPng } from "@/lib/mockups/raster";
+import {
+  mockupRasterSize,
+  readDeviceLayers,
+  renderMockupPng,
+} from "@/lib/mockups/raster";
+import type { DeviceLayers } from "@/lib/mockups/raster";
 
 vi.mock("@/lib/mockups/catalog", () => ({
   findDevice: (id: string) => (id === TEST_PHONE.id ? TEST_PHONE : undefined),
 }));
 
-// The device drawing itself is tested in lib/mockups; here it's solid red
-vi.mock("@/lib/mockups/raster", () => ({
+// The device drawing itself is tested in lib/mockups and
+// server-png-mockups.test.ts; here it's solid red, and the layers are
+// never read
+const LAYER = { data: Buffer.alloc(0), height: 1000, width: 600 };
+const LAYERS: DeviceLayers = { base: LAYER, mask: LAYER, overlay: LAYER };
+vi.mock(import("@/lib/mockups/raster"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  readDeviceLayers: vi.fn(() => Promise.resolve(LAYERS)),
   renderMockupPng: vi.fn(() =>
     sharp({
       create: {
@@ -29,11 +40,12 @@ vi.mock("@/lib/mockups/raster", () => ({
       .png()
       .toBuffer()
   ),
+  resizeLayers: vi.fn((layers: DeviceLayers) => Promise.resolve(layers)),
 }));
 
 const RED = [255, 0, 0];
 
-// renderMockupPng is mocked, so the device files are never read
+// readDeviceLayers is mocked, so the device files are never read
 const readNothing = () => Promise.resolve(new Uint8Array());
 
 // A page with one red 100x20 box at (200, 100), turned by `rotation`
@@ -91,11 +103,16 @@ describe("renderPagePng", () => {
       new Map([[assetId, photo]]),
       readDeviceFile
     );
+    expect(readDeviceLayers).toHaveBeenCalledWith(
+      TEST_PHONE,
+      readDeviceFile,
+      mockupRasterSize(TEST_PHONE.size, mockup)
+    );
     expect(renderMockupPng).toHaveBeenCalledWith({
       crop: null,
       device: TEST_PHONE,
+      layers: LAYERS,
       photo: Buffer.from(photo.bytes),
-      readDeviceFile,
     });
     expect(await pixelAt(png, 640, 360)).toEqual([255, 0, 0]);
     // Outside the box is the page

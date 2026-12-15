@@ -24,6 +24,31 @@ export const clampCrop = (crop: ImageCrop): ImageCrop => {
   };
 };
 
+// Keeps a crop inside the photo without changing its shape: scaled evenly
+// around its centre to fit in the photo, and grown evenly toward the
+// minimum size as far as the photo allows. A crop already thinner than the
+// minimum across its whole photo (a very wide or tall photo covering a
+// screen) stays that size, since growing it would stretch the photo.
+export const clampCropShape = (crop: ImageCrop): ImageCrop => {
+  const longest = Math.max(crop.width, crop.height);
+  const shortest = Math.min(crop.width, crop.height);
+  if (!(shortest > 0)) {
+    return clampCrop(crop);
+  }
+  const scale = Math.min(
+    1 / longest,
+    Math.max(1, MIN_CROP_FRACTION / shortest)
+  );
+  const width = crop.width * scale;
+  const height = crop.height * scale;
+  return {
+    height,
+    width,
+    x: clamp(crop.x + (crop.width - width) / 2, 0, 1 - width),
+    y: clamp(crop.y + (crop.height - height) / 2, 0, 1 - height),
+  };
+};
+
 // Konva's crop: the same part in pixels of whatever is drawn (the photo, or
 // a filtered copy at another resolution)
 export const cropToPixels = (crop: ImageCrop | null, source: Size): Rect => {
@@ -135,13 +160,15 @@ export const cropZoom = (crop: ImageCrop | null): number => {
   return 1 / Math.max(width, height);
 };
 
-// The same crop zoomed to another level around its centre, keeping its shape
+// The same crop zoomed to another level around its centre, keeping its
+// shape, so a thin crop stops zooming in at the minimum size rather than
+// widening and stretching the photo
 export const zoomCrop = (crop: ImageCrop | null, zoom: number): ImageCrop => {
   const current = cropOrFull(crop);
   const factor = cropZoom(current) / Math.max(1, zoom);
   const width = current.width * factor;
   const height = current.height * factor;
-  return clampCrop({
+  return clampCropShape({
     height,
     width,
     x: current.x + (current.width - width) / 2,

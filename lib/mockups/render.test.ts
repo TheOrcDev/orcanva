@@ -275,7 +275,9 @@ describe("loadDeviceImages", () => {
         ok: !url.includes("broken"),
       })
     );
-    const createImageBitmap = vi.fn(() => Promise.resolve(bitmap()));
+    const createImageBitmap = vi.fn(() =>
+      Promise.resolve({ ...bitmap(), close: vi.fn() } as ImageBitmap)
+    );
     vi.stubGlobal("fetch", fetch);
     vi.stubGlobal("createImageBitmap", createImageBitmap);
 
@@ -335,6 +337,35 @@ const freshRender = async () => {
   );
   return { created, render };
 };
+
+describe("a device whose layers partly fail", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("closes the layers that decoded and loads none", async () => {
+    const { created, render } = await freshRender();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        Promise.resolve({
+          blob: () => Promise.resolve(new Blob([url])),
+          ok: url !== DEVICE.mask,
+        })
+      )
+    );
+
+    await expect(render.loadDeviceImages(DEVICE)).rejects.toThrow(
+      DEVICE_MESSAGE
+    );
+    // The base and the overlay decoded; the mask never got that far
+    expect(created).toHaveLength(2);
+    for (const image of created) {
+      expect(image.close).toHaveBeenCalledOnce();
+    }
+    expect(render.decodedDeviceImages(DEVICE.id)).toBeUndefined();
+  });
+});
 
 describe("device images kept", () => {
   afterEach(() => {

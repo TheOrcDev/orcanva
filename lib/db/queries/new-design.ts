@@ -39,7 +39,7 @@ export const insertNewDesign = async ({
       id,
       name,
       ownerId,
-      version: documentVersionFor(1),
+      version: documentVersionFor(1, document.elements),
       visibility,
       width: document.width,
     }),

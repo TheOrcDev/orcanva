@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { coverCrop } from "@/lib/document/crop";
+import { coverCrop, MIN_CROP_FRACTION } from "@/lib/document/crop";
 import {
   createDocument,
   createImageElement,
@@ -19,13 +19,18 @@ import type {
   ImageElement,
   MockupElement,
 } from "@/lib/document/schema";
-import { imageAdjustmentsSchema } from "@/lib/document/schema";
+import {
+  imageAdjustmentsSchema,
+  mockupElementSchema,
+} from "@/lib/document/schema";
 import { resizeDocument } from "@/lib/editor/document-ops";
 import { magicResize } from "@/lib/editor/magic-resize";
 import {
   bakeMockupTransform,
+  boundEvenSize,
   clearMockup,
   fillMockup,
+  MAX_ELEMENT_LENGTH,
   mockupDropsLook,
   mockupFromImage,
   setMockupCrop,
@@ -183,6 +188,25 @@ describe("switchDevice", () => {
     expect(switched).toMatchObject({ assetId: null, crop: null });
   });
 
+  it("scales down evenly, about its centre, rather than pass the size limit", () => {
+    // A valid 90,000-wide laptop would make a 150,000-tall phone
+    const laptop: MockupElement = {
+      ...createMockupElement(PAGE, TEST_LAPTOP),
+      height: 56_250,
+      rotation: 30,
+      width: 90_000,
+    };
+    expect(mockupElementSchema.safeParse(laptop).success).toBe(true);
+    const phone = only<MockupElement>(
+      switchDevice(documentWith(laptop), laptop.id, TEST_PHONE)
+    );
+    expect(phone.height).toBe(MAX_ELEMENT_LENGTH);
+    expect(phone.width).toBeCloseTo(60_000);
+    expect(centreOf(phone).x).toBeCloseTo(centreOf(laptop).x);
+    expect(centreOf(phone).y).toBeCloseTo(centreOf(laptop).y);
+    expect(mockupElementSchema.safeParse(phone).success).toBe(true);
+  });
+
   it("renames a mockup named after its device, and keeps a typed name", () => {
     const mockup = createMockupElement(PAGE, TEST_PHONE);
     const renamed = { ...mockup, id: "renamed", name: "Hero shot" };
@@ -242,6 +266,23 @@ describe("mockupFromImage", () => {
     expect(centreOf(mockup).y).toBeCloseTo(centreOf(image).y);
   });
 
+  it("scales down evenly rather than pass the size limit", () => {
+    const wide: ImageElement = {
+      ...image,
+      crop: null,
+      height: 50_000,
+      rotation: 0,
+      width: 100_000,
+    };
+    const mockup = mockupFromImage(documentWith(wide), wide.id, TEST_PHONE)
+      .elements[0] as MockupElement;
+    expect(mockup.height).toBe(MAX_ELEMENT_LENGTH);
+    expect(mockup.width).toBeCloseTo(60_000);
+    expect(centreOf(mockup).x).toBeCloseTo(centreOf(wide).x);
+    expect(centreOf(mockup).y).toBeCloseTo(centreOf(wide).y);
+    expect(mockupElementSchema.safeParse(mockup).success).toBe(true);
+  });
+
   it("crops the whole picture to cover the screen", () => {
     const mockup = mockupFromImage(documentWith(image), image.id, TEST_PHONE)
       .elements[0] as MockupElement;
@@ -286,7 +327,7 @@ describe("setMockupCrop", () => {
   const mockup = createMockupElement(PAGE, TEST_PHONE, PHOTO.id, PHOTO);
   const document = documentWith(mockup);
 
-  it("keeps the crop inside the picture", () => {
+  it("keeps the crop inside the picture, scaled evenly", () => {
     const set = only<MockupElement>(
       setMockupCrop(document, mockup.id, {
         height: 2,
@@ -295,7 +336,34 @@ describe("setMockupCrop", () => {
         y: -0.2,
       })
     );
-    expect(set.crop).toEqual({ height: 1, width: 0.5, x: 0.5, y: 0 });
+    expect(set.crop).toEqual({ height: 1, width: 0.25, x: 0.75, y: 0 });
+  });
+
+  it("keeps a panorama's cover crop, though it's thinner than the minimum", () => {
+    // A 4,000 x 50 picture covering the phone's screen shows 0.625% of its
+    // width; widening that to the minimum would stretch the picture
+    const crop = coverCrop(
+      { height: 50, width: 4000 },
+      { height: 1, width: 0.5 }
+    );
+    expect(crop.width).toBeLessThan(MIN_CROP_FRACTION);
+    const set = only<MockupElement>(
+      setMockupCrop(document, mockup.id, { ...crop, x: 0.2 })
+    );
+    expect(set.crop).toEqual({ ...crop, x: 0.2 });
+  });
+
+  it("grows a crop under the minimum evenly", () => {
+    const set = only<MockupElement>(
+      setMockupCrop(document, mockup.id, {
+        height: 0.004,
+        width: 0.002,
+        x: 0.5,
+        y: 0.5,
+      })
+    );
+    expect(set.crop?.width).toBeCloseTo(MIN_CROP_FRACTION);
+    expect(set.crop?.height).toBeCloseTo(2 * MIN_CROP_FRACTION);
   });
 
   it("goes back to cover fit with null", () => {
@@ -320,6 +388,40 @@ describe("keeping a mockup's shape", () => {
     expect(baked.width / baked.height).toBeCloseTo(aspect);
     expect(baked.width).toBeCloseTo(mockup.width);
     expect(baked).toMatchObject({ x: 10, y: 20 });
+  });
+
+  it("stops a handle at the size limit, keeping its shape", () => {
+    const baked = bakeMockupTransform(mockup, {
+      rotation: 0,
+      scaleX: 1000,
+      scaleY: 1000,
+      x: 10,
+      y: 20,
+    });
+    expect(baked.height).toBe(MAX_ELEMENT_LENGTH);
+    expect(baked.width / baked.height).toBeCloseTo(aspect);
+    expect(mockupElementSchema.safeParse(baked).success).toBe(true);
+  });
+
+  it("bounds a typed size with one even scale", () => {
+    // A side typed into the panel, with the other following the shape
+    expect(boundEvenSize({ height: 150_000, width: 90_000 })).toEqual({
+      height: MAX_ELEMENT_LENGTH,
+      width: 60_000,
+    });
+    expect(boundEvenSize({ height: 2, width: 1 })).toEqual({
+      height: 8,
+      width: 4,
+    });
+    expect(boundEvenSize({ height: 300, width: 200 })).toEqual({
+      height: 300,
+      width: 200,
+    });
+    // The upper limit wins when a box can't meet both
+    expect(boundEvenSize({ height: 1, width: 200_000 })).toEqual({
+      height: 0.5,
+      width: MAX_ELEMENT_LENGTH,
+    });
   });
 
   it("keeps its aspect when the design is resized with its content", () => {

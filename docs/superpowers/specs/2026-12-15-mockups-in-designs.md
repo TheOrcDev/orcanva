@@ -9,6 +9,7 @@ Follows `2026-11-05-device-mockups-design.md`. The page moves to `/mockups`, ope
 - All mockups are drawn by Nano Banana 3 through `scripts/generate-device-mockup.ts`. The Blender renders stay in `design/device-mockups/blender/` for reference.
 - In a design, a mockup is a new element type, `"mockup"`. It is not an image with a baked PNG.
 - Device ids are open strings in documents. An id this build doesn't know draws a placeholder, so older and newer clients keep the element.
+- `DOCUMENT_VERSION` is 3. A design that holds a mockup, or ever did, is stored with version 3 (`MOCKUPS_VERSION`; raised by the changes statement, and set by `documentVersionFor` when a design is made or duplicated), so tabs from before mockups stop with a reload prompt instead of deleting a mockup they can't read along with its page. Other designs keep their version, so older tabs still edit them.
 
 ## 1. Catalog as data
 
@@ -122,16 +123,16 @@ In the editor, `MockupNode` (`components/editor/canvas/mockup-node.tsx`) loads t
 
 On the page, "Use in a design" needs an account:
 
-- A guest goes to sign-up and comes back to `/mockups?device=<id>&use=1`, which reopens the dialog.
-- Before leaving the page, the picture is stashed in IndexedDB (`lib/mockups/handoff.ts`): `{ blob, name, deviceId, crop, createdAt }` under one key. It is read back once and deleted; one older than an hour is ignored.
+- Each handoff has a token (`crypto.randomUUID()`). Before leaving the page, the picture is stashed in IndexedDB (`lib/mockups/handoff.ts`) under that token: `{ blob, name, deviceId, crop, createdAt }`. Stashes are keyed by token, so two tabs handing over different pictures, even for the same device, keep their own. Stashing also drops stashes older than an hour (and anything that isn't one). The token rides in the destination URL as `?handoff=<token>` (`HANDOFF_PARAM`); the page that gets it takes that stash and deletes it in one readwrite transaction, so it's used once and two readers can't both get it. One older than an hour, or for another device, is ignored.
+- A guest goes to sign-up with a fresh token and comes back to `/mockups?device=<id>&use=1&handoff=<token>`, which takes the stash back, shows the picture, and reopens the dialog. `?use=` and `?handoff=` leave the URL once the dialog shows. Choosing a design from there stashes the picture again under a new token.
 - The dialog offers "New design" and the signer's recent designs they can edit (a server action, newest twelve, with thumbnails).
-- New design: `/new/mockup/<deviceId>` (a route handler) creates a private design sized to the device art with a white background and an empty mockup filling 90% of the page, and opens it with `?mockup=<deviceId>`.
-- Existing design: `/design/<id>?mockup=<deviceId>`.
-- The editor, given `?mockup=<deviceId>`, takes the stash if it is for that device, uploads the picture into the design (`uploadImages`), and fills the first empty mockup of that device, or inserts one on the current page. Then it removes the parameter. Without a stash it inserts an empty mockup (unless the new design already has one).
+- New design: the Server Action `createMockupDesign({ deviceId, handoff })` (`lib/actions/mockups.ts`), a POST, creates a private design sized to the device art with a white background and an empty mockup filling 90% of the page (`createMockupDocument`, through `insertNewDesign`), and the page then opens `/design/<id>?mockup=<deviceId>&handoff=<token>`. No URL makes a design, so reopening or reloading one doesn't make another. The token is the idempotency key: the design's id is derived from the viewer and the token (`handoffDesignId`, a UUID v8 from SHA-256), so a retry or a second request for the same handoff returns the design the first one made. The page keeps one token per "Use in a design" through retries, and starts a new one after Back from the editor.
+- Existing design: `/design/<id>?mockup=<deviceId>&handoff=<token>`.
+- The editor (`hooks/use-mockup-handoff.ts`), given `?mockup=<deviceId>`, removes both parameters at once, takes the stash named by `?handoff=` if it's for that device, and puts an empty mockup on the page on screen: the first empty, unlocked mockup of that device, or a new one. It remembers that page and mockup, uploads the picture into the design (`uploadImage`), and then puts it in place by them, not by what's on screen by then (`lib/mockups/handoff-target.ts`): on that mockup if it's still on that page, still that device, unlocked and empty; otherwise (deleted, switched to another device, locked, or filled by someone else) on a new mockup on that page, leaving the other one as it is. If that page is gone, the page on screen takes it. Without a stash the empty mockup stays (a new design already has one).
 
 ## Testing
 
-Vitest: the schema accepts a mockup from the factory and an unknown device id; `fillMockup`, `clearMockup`, `switchDevice`, `mockupFromImage`, `setMockupCrop`; `scaleElement` and magic resize keep the aspect; asset references include mockups; the catalog checks above; `composeMockup` against a known-pixel case; the handoff ignores stale and mismatched stashes.
+Vitest: the schema accepts a mockup from the factory and an unknown device id; `fillMockup`, `clearMockup`, `switchDevice`, `mockupFromImage`, `setMockupCrop`; `scaleElement` and magic resize keep the aspect; asset references include mockups; the catalog checks above; `composeMockup` against a known-pixel case; the handoff ignores stale and mismatched stashes, keeps two tabs' stashes apart, gives a stash to one reader, and prunes abandoned ones; the same viewer and token give the same design id; the uploaded picture lands on the mockup and page the handoff started with, and beside a target that changed meanwhile.
 
 The browser checks: the gallery, choosing an image, linking `?device=`, and the editor's mockup panel, drop, adjust, device switch, and PNG/PDF export.
 

@@ -27,9 +27,40 @@ export const WHITE_PAGE_BACKGROUND: Background = {
 // before pages reads and edits as it always did.
 export const PAGES_VERSION = 2;
 
-// The version a new design is stored with
-export const documentVersionFor = (pageCount: number): number =>
-  pageCount > 1 ? PAGES_VERSION : 1;
+// The document version that brought mockup elements. A design that holds a
+// mockup, or did at some point, has at least this version, so editors from
+// before mockups stop writing to it: they can't read a mockup's row, so
+// deleting its page would delete the mockup without their undo knowing it.
+export const MOCKUPS_VERSION = 3;
+
+const MOCKUP_TYPE = "mockup";
+
+// Whether element data (as stored, so possibly unparsed) holds a mockup
+const holdsMockup = (elements: Iterable<unknown>): boolean => {
+  for (const element of elements) {
+    if (
+      typeof element === "object" &&
+      element !== null &&
+      "type" in element &&
+      element.type === MOCKUP_TYPE
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
+// The version a new design is stored with: the oldest code that can edit
+// it, given its page count and its elements
+export const documentVersionFor = (
+  pageCount: number,
+  elements: Iterable<unknown> = []
+): number => {
+  if (holdsMockup(elements)) {
+    return MOCKUPS_VERSION;
+  }
+  return pageCount > 1 ? PAGES_VERSION : 1;
+};
 
 // A design's first page has the design's own id. Rows written by code from
 // before pages (elements and presence without a page, versions without

@@ -50,17 +50,40 @@ export const MOCKUPS_PATH = "/mockups";
 // linked; ?use=1 reopens "Use in a design" after signing up
 export const DEVICE_PARAM = "device";
 export const USE_PARAM = "use";
-export const mockupPagePath = (deviceId: string, use = false): string =>
-  `${MOCKUPS_PATH}?${DEVICE_PARAM}=${encodeURIComponent(deviceId)}${use ? `&${USE_PARAM}=1` : ""}`;
 
-// /new/mockup/<device id> makes a private design sized to that device's art
-// with an empty mockup on it, after signing in; ?mockup=<device id> on a
-// design hands it the picture the mockups page stashed (hooks/
+// ?handoff=<token>: names the picture the mockups page stashed for the page
+// it goes to (lib/mockups/handoff.ts), the mockups page itself across a
+// sign-up or a design in the editor
+export const HANDOFF_PARAM = "handoff";
+
+export const mockupPagePath = (
+  deviceId: string,
+  { handoff, use = false }: { handoff?: string; use?: boolean } = {}
+): string => {
+  const params = new URLSearchParams({ [DEVICE_PARAM]: deviceId });
+  if (use) {
+    params.set(USE_PARAM, "1");
+  }
+  if (handoff) {
+    params.set(HANDOFF_PARAM, handoff);
+  }
+  return `${MOCKUPS_PATH}?${params}`;
+};
+
+// ?mockup=<device id> on a design puts a mockup of that device on it, with
+// the picture stashed under ?handoff= when there is one (hooks/
 // use-mockup-handoff.ts)
 export const MOCKUP_PARAM = "mockup";
-export const newMockupDesignPath = (deviceId: string): string =>
-  `${NEW_DESIGN_PATH}/mockup/${encodeURIComponent(deviceId)}`;
-export const mockupDesignPath = (designId: string, deviceId: string): string =>
-  `/design/${designId}?${MOCKUP_PARAM}=${encodeURIComponent(deviceId)}`;
+export const mockupDesignPath = (
+  designId: string,
+  deviceId: string,
+  handoff?: string
+): string => {
+  const params = new URLSearchParams({ [MOCKUP_PARAM]: deviceId });
+  if (handoff) {
+    params.set(HANDOFF_PARAM, handoff);
+  }
+  return `/design/${designId}?${params}`;
+};
 export const IMAGE_UPSCALER_PATH = "/image-upscaler";
 export const MAGIC_ERASER_PATH = "/magic-eraser";

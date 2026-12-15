@@ -35,6 +35,7 @@ import {
   removeElements,
 } from "@/lib/editor/document-ops";
 import type { ArrangeDirection } from "@/lib/editor/document-ops";
+import { boundEvenSize, MAX_ELEMENT_LENGTH } from "@/lib/editor/mockups";
 
 const TYPE_LABELS: Record<DesignElement["type"], string> = {
   arrow: "Arrow",
@@ -73,7 +74,8 @@ const hasBox = (
   element.type === "mockup";
 
 // A graphic or a mockup keeps its shape when one side is typed in, as its
-// corners do
+// corners do, scaled down evenly when the other side would pass the size
+// limit
 const sizePatch = (
   element: Extract<DesignElement, { width: number; height: number }>,
   side: "width" | "height",
@@ -83,9 +85,11 @@ const sizePatch = (
     return { [side]: value };
   }
   const ratio = element.height / element.width;
-  return side === "width"
-    ? { height: value * ratio, width: value }
-    : { height: value, width: value / ratio };
+  return boundEvenSize(
+    side === "width"
+      ? { height: value * ratio, width: value }
+      : { height: value, width: value / ratio }
+  );
 };
 
 const GeometryFields = ({ element }: { element: DesignElement }) => {
@@ -109,12 +113,14 @@ const GeometryFields = ({ element }: { element: DesignElement }) => {
           <NumberInput
             label="W"
             min={1}
+            max={MAX_ELEMENT_LENGTH}
             value={element.width}
             onCommit={(width) => update(sizePatch(element, "width", width))}
           />
           <NumberInput
             label="H"
             min={1}
+            max={MAX_ELEMENT_LENGTH}
             value={element.height}
             onCommit={(height) => update(sizePatch(element, "height", height))}
           />

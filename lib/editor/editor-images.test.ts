@@ -1,8 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createDocument, createImageElement } from "@/lib/document/factories";
+import {
+  createDocument,
+  createImageElement,
+  createMockupElement,
+} from "@/lib/document/factories";
 import type { DesignDocument } from "@/lib/document/schema";
 import type { EditorAsset } from "@/lib/editor/store";
+import { DEVICES } from "@/lib/mockups/catalog";
 
 // Decoded images kept that nothing pins (lib/editor/image-cache.ts)
 const CLOSED_DESIGN_IMAGES = 16;
@@ -52,16 +57,31 @@ const showing = (assets: readonly EditorAsset[]): DesignDocument => ({
   elements: assets.map((asset) => createImageElement(asset, PAGE)),
 });
 
+// Each photo on the screen of a device
+const onDevices = (assets: readonly EditorAsset[]): DesignDocument => {
+  const [device] = DEVICES;
+  if (!device) {
+    throw new Error("The mockup catalog is empty");
+  }
+  return {
+    ...createDocument(PAGE),
+    elements: assets.map((asset) =>
+      createMockupElement(PAGE, device, asset.id, asset)
+    ),
+  };
+};
+
 // A signed-in viewer's editor: their whole library, then the design's photos
 const openEditor = async (
   library: readonly EditorAsset[],
-  used: readonly EditorAsset[]
+  used: readonly EditorAsset[],
+  document: DesignDocument = showing(used)
 ) => {
   const { cache, createEditorStore, images } = await fresh();
   const store = createEditorStore({
     assets: [...library, ...used],
     designId: "d",
-    document: showing(used),
+    document,
     hasThumbnail: false,
     libraryIds: library.map((asset) => asset.id),
     name: "Design",
@@ -93,6 +113,16 @@ describe("editor images", () => {
 
     expect(kept(cache, used)).toBe(3);
     expect(kept(cache, library)).toBe(CLOSED_DESIGN_IMAGES);
+  });
+
+  it("keeps the photos on mockups' screens decoded", async () => {
+    const used = photos("screen", CLOSED_DESIGN_IMAGES + 1);
+    const { cache } = await openEditor([], used, onDevices(used));
+    await Promise.all(used.map((asset) => cache.loadImage(asset.url)));
+    const others = photos("other", 30);
+    await Promise.all(others.map((asset) => cache.loadImage(asset.url)));
+
+    expect(kept(cache, used)).toBe(used.length);
   });
 
   it("knows every asset's URL for exports, library included", async () => {
@@ -157,5 +187,16 @@ describe("editor images", () => {
     const later = photos("later", CLOSED_DESIGN_IMAGES);
     await Promise.all(later.map((asset) => cache.loadImage(asset.url)));
     expect(kept(cache, old)).toBe(0);
+  });
+
+  it("keeps the photos on a version preview's mockups", async () => {
+    const old = photos("old", 2);
+    const { cache, images } = await openEditor([], []);
+    await Promise.all(old.map((asset) => cache.loadImage(asset.url)));
+    const release = images.holdImages("version:v1", [onDevices(old)], old);
+    const others = photos("other", 30);
+    await Promise.all(others.map((asset) => cache.loadImage(asset.url)));
+    expect(kept(cache, old)).toBe(2);
+    release();
   });
 });

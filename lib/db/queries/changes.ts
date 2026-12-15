@@ -10,7 +10,7 @@ import {
   writerName,
 } from "@/lib/db/queries/versions";
 import type { ChangesWrites } from "@/lib/document/changes-payload";
-import { PAGES_VERSION } from "@/lib/document/pages";
+import { MOCKUPS_VERSION, PAGES_VERSION } from "@/lib/document/pages";
 import { MAX_ELEMENTS, MAX_PAGES } from "@/lib/document/schema";
 
 interface ChangesInput extends ChangesWrites {
@@ -56,7 +56,10 @@ interface ChangesInput extends ChangesWrites {
 // background is also copied into designs.background, which those tabs'
 // page query reads, until 10.10 drops it. A batch that creates a page
 // raises the design's version to PAGES_VERSION, so tabs from before pages
-// stop (G2) rather than show and save only its first page.
+// stop (G2) rather than show and save only its first page. One that writes
+// a mockup raises it to MOCKUPS_VERSION, so tabs from before mockups stop
+// rather than delete a mockup they can't see (with its page) and lose it
+// from their undo.
 //
 // Version history: when an auto version is due (autoVersionDue), the
 // `snapshot` CTE copies the design as it was before this batch into
@@ -164,13 +167,17 @@ export const changesStatement = ({
         width = COALESCE(${size?.width ?? null}::int, width),
         height = COALESCE(${size?.height ?? null}::int, height),
         background = COALESCE((SELECT background FROM first_after), background),
-        version = CASE
-          WHEN EXISTS (
+        version = GREATEST(
+          version,
+          CASE WHEN EXISTS (
             SELECT 1 FROM page_writes
             WHERE id NOT IN (SELECT id FROM before_pages)
-          ) THEN GREATEST(version, ${PAGES_VERSION})
-          ELSE version
-        END
+          ) THEN ${PAGES_VERSION} ELSE 0 END,
+          CASE WHEN EXISTS (
+            SELECT 1 FROM jsonb_array_elements(${elementInput}::jsonb) AS element_write
+            WHERE element_write->'data'->>'type' = 'mockup'
+          ) THEN ${MOCKUPS_VERSION} ELSE 0 END
+        )
       WHERE id = ${id}
         AND ${visibleTo(viewerId)}
       RETURNING id, COALESCE(last_version_at = now(), false) AS snapshot_due

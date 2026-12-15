@@ -4,7 +4,7 @@
 import sharp from "sharp";
 
 import { coverCrop } from "@/lib/document/crop";
-import type { Point } from "@/lib/document/geometry";
+import type { Point, Size } from "@/lib/document/geometry";
 import type { ImageCrop } from "@/lib/document/schema";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
 import { applyHomography, screenHomography } from "@/lib/mockups/homography";
@@ -20,8 +20,6 @@ export interface Rgba {
 
 // What the composite needs of a device
 type MockupGeometry = Pick<DeviceMockup, "corners" | "screenAspect">;
-
-// Where the device art lives on disk; DeviceMockup paths are under it
 
 export const readRgba = async (file: string | Buffer): Promise<Rgba> => {
   const { data, info } = await sharp(file)
@@ -176,36 +174,143 @@ export const fitPhotoToScreen = async (
   return { data, height: info.height, width: info.width };
 };
 
-interface MockupPngOptions {
-  device: DeviceMockup;
-  // Encoded picture bytes (any format sharp reads), or null for an empty
-  // screen
-  photo: Buffer | null;
-  crop: ImageCrop | null;
-  // Reads a device file by its path on the site (/mockup-files/…). The
-  // caller reads it: a path built here at run time makes Next's file
-  // tracing copy the whole project into the server bundle.
-  readDeviceFile: (file: string) => Promise<Uint8Array>;
+// A device's base, mask and overlay, decoded, all one size: the art's own
+// or smaller (readDeviceLayers, resizeLayers)
+export interface DeviceLayers {
+  base: Rgba;
+  mask: Rgba;
+  overlay: Rgba;
 }
 
-// The mockup as a PNG at the device art's pixel size, the same picture the
-// editor draws
+// What reading and drawing a device needs of it
+type DeviceArt = MockupGeometry & Pick<DeviceMockup, "size">;
+type DeviceFiles = Pick<DeviceMockup, "base" | "mask" | "overlay" | "size">;
+
+// Reads a device file by its path on the site (/mockup-files/…). The caller
+// reads it: a path built here at run time makes Next's file tracing copy the
+// whole project into the server bundle.
+type ReadDeviceFile = (file: string) => Promise<Uint8Array>;
+
+const sameSize = (a: Size, b: Size) =>
+  a.width === b.width && a.height === b.height;
+
+// The size to composite a device at when the page draws it `drawn` big: the
+// art's proportions, big enough to cover the drawn box on both axes, and
+// never larger than the art. Memory and time then follow what's drawn, not
+// the art's 1,200-2,000 px.
+export const mockupRasterSize = (art: Size, drawn: Size): Size => {
+  const scale = Math.min(
+    1,
+    Math.max(drawn.width / art.width, drawn.height / art.height)
+  );
+  return {
+    height: Math.max(1, Math.ceil(art.height * scale)),
+    width: Math.max(1, Math.ceil(art.width * scale)),
+  };
+};
+
+// One layer file decoded at `size`. Below the art's size it shrinks as it
+// decodes, so the full-size raster never reaches the JS heap; sharp
+// premultiplies alpha while it resamples, so a clear pixel's colour doesn't
+// bleed into its neighbours.
+const readLayer = async (
+  bytes: Uint8Array,
+  art: Size,
+  size: Size
+): Promise<Rgba> => {
+  if (sameSize(art, size)) {
+    return readRgba(Buffer.from(bytes));
+  }
+  const { data, info } = await sharp(Buffer.from(bytes))
+    .ensureAlpha()
+    .resize({ fit: "fill", height: size.height, width: size.width })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  return { data, height: info.height, width: info.width };
+};
+
+// A device's three layers, read through `readDeviceFile` and decoded at
+// `size`: the art's own size by default, or smaller (mockupRasterSize)
+export const readDeviceLayers = async (
+  device: DeviceFiles,
+  readDeviceFile: ReadDeviceFile,
+  size: Size = device.size
+): Promise<DeviceLayers> => {
+  const [base, mask, overlay] = await Promise.all(
+    [device.base, device.mask, device.overlay].map(async (file) =>
+      readLayer(await readDeviceFile(file), device.size, size)
+    )
+  );
+  return { base, mask, overlay };
+};
+
+const resizeRgba = async (image: Rgba, size: Size): Promise<Rgba> => {
+  const { data, info } = await sharp(image.data, {
+    raw: { channels: 4, height: image.height, width: image.width },
+  })
+    .resize({ fit: "fill", height: size.height, width: size.width })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  return { data, height: info.height, width: info.width };
+};
+
+// Layers shrunk to `size`, for a composite drawn smaller than the layers
+// were decoded at. The same layers when they're that size already.
+export const resizeLayers = async (
+  layers: DeviceLayers,
+  size: Size
+): Promise<DeviceLayers> => {
+  if (sameSize(layers.base, size)) {
+    return layers;
+  }
+  const [base, mask, overlay] = await Promise.all(
+    [layers.base, layers.mask, layers.overlay].map((layer) =>
+      resizeRgba(layer, size)
+    )
+  );
+  return { base, mask, overlay };
+};
+
+// The device's screen corners on layers of `size`; the corners are in the
+// art's pixels
+const geometryAt = (device: DeviceArt, size: Size): MockupGeometry => {
+  if (sameSize(device.size, size)) {
+    return device;
+  }
+  const scaleX = size.width / device.size.width;
+  const scaleY = size.height / device.size.height;
+  const [tl, tr, br, bl] = device.corners.map((corner) => ({
+    x: corner.x * scaleX,
+    y: corner.y * scaleY,
+  }));
+  return { corners: [tl, tr, br, bl], screenAspect: device.screenAspect };
+};
+
+interface MockupPngOptions {
+  device: DeviceArt;
+  // The device's layers (readDeviceLayers), at the art's size or smaller;
+  // the PNG takes their size
+  layers: DeviceLayers;
+  // Encoded picture bytes (any format sharp reads), or null for an empty
+  // screen. One sharp can't read throws.
+  photo: Buffer | null;
+  crop: ImageCrop | null;
+}
+
+// The mockup as a PNG at its layers' size, the same picture the editor draws
 export const renderMockupPng = async ({
   crop,
   device,
+  layers,
   photo,
-  readDeviceFile,
 }: MockupPngOptions): Promise<Buffer> => {
-  const layer = async (file: string) =>
-    readRgba(Buffer.from(await readDeviceFile(file)));
-  const [base, mask, overlay, picture] = await Promise.all([
-    layer(device.base),
-    layer(device.mask),
-    layer(device.overlay),
-    photo ? readPhoto(photo) : null,
-  ]);
-  const fitted = picture ? await fitPhotoToScreen(device, picture, crop) : null;
-  const image = composeMockup(device, base, mask, overlay, fitted, crop);
+  const { base, mask, overlay } = layers;
+  const geometry = geometryAt(device, base);
+  const picture = photo ? await readPhoto(photo) : null;
+  const fitted = picture
+    ? await fitPhotoToScreen(geometry, picture, crop)
+    : null;
+  const image = composeMockup(geometry, base, mask, overlay, fitted, crop);
   return sharp(image.data, {
     raw: { channels: 4, height: image.height, width: image.width },
   })

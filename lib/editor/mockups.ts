@@ -1,4 +1,4 @@
-import { clampCrop } from "@/lib/document/crop";
+import { clampCropShape } from "@/lib/document/crop";
 import { mockupCoverCrop } from "@/lib/document/factories";
 import type { Point, Size } from "@/lib/document/geometry";
 import type {
@@ -25,11 +25,34 @@ const findMockup = (
   return element?.type === "mockup" ? element : undefined;
 };
 
-// The box a device takes at a given width
-const mockupSize = (device: DeviceMockup, width: number): Size => ({
-  height: (width * device.size.height) / device.size.width,
-  width,
-});
+// The longest side a saved element may have (`length` in
+// lib/document/schema.ts)
+export const MAX_ELEMENT_LENGTH = 100_000;
+
+// A box scaled evenly, so it keeps its shape, until neither side is longer
+// than the save route takes and, as far as that allows, neither is shorter
+// than an element may be
+export const boundEvenSize = (size: Size): Size => {
+  if (!(Math.min(size.width, size.height) > 0)) {
+    return size;
+  }
+  const scale = Math.min(
+    MAX_ELEMENT_LENGTH / Math.max(size.width, size.height),
+    Math.max(1, MIN_ELEMENT_SIZE / Math.min(size.width, size.height))
+  );
+  // Rounding can't nudge the longest side past the limit
+  return {
+    height: Math.min(MAX_ELEMENT_LENGTH, size.height * scale),
+    width: Math.min(MAX_ELEMENT_LENGTH, size.width * scale),
+  };
+};
+
+// The box a device takes at a given width, kept within the size limits
+const mockupSize = (device: DeviceMockup, width: number): Size =>
+  boundEvenSize({
+    height: (width * device.size.height) / device.size.width,
+    width,
+  });
 
 // Boxes turn about their top-left corner, so a turned box's centre isn't
 // its unturned one
@@ -93,7 +116,8 @@ export const clearMockup = (
     : document;
 
 // Puts a mockup's picture on another device. The box keeps its centre and
-// width and takes the new device's aspect. The crop goes back to covering
+// width and takes the new device's aspect, scaled down evenly when that
+// makes it taller than an element may be. The crop goes back to covering
 // the new screen: worked out from `photo` when the caller knows its size,
 // cover fit otherwise.
 export const switchDevice = (
@@ -132,7 +156,7 @@ export const mockupDropsLook = (image: ImageElement): boolean =>
   image.outline !== null;
 
 // Turns an image into a mockup showing its picture: centred where the image
-// was, as wide as it, in its place in the stack, with the picture covering
+// was, as wide as it (or as wide as the size limits allow), in its place in the stack, with the picture covering
 // the screen. The mockup keeps the image's id, so whatever pointed at the
 // image (the selection, comments) points at the mockup. A mockup has no
 // mirroring, filter or effects, so the screen shows the picture as uploaded
@@ -176,20 +200,22 @@ export const mockupFromImage = (
   };
 };
 
-// Reframes the picture on a mockup's screen, kept inside the picture;
-// null goes back to cover fit
+// Reframes the picture on a mockup's screen, kept inside the picture and
+// scaled evenly so the picture keeps its proportions; null goes back to
+// cover fit
 export const setMockupCrop = (
   document: DesignDocument,
   id: string,
   crop: ImageCrop | null
 ): DesignDocument =>
   findMockup(document, id)
-    ? updateElement(document, id, { crop: crop ? clampCrop(crop) : null })
+    ? updateElement(document, id, { crop: crop ? clampCropShape(crop) : null })
     : document;
 
 // Konva's gesture written into the box. Mockups only have corner handles,
 // but Shift frees a corner's ratio, so the box scales evenly by the
-// gesture's average scale to keep the device's shape.
+// gesture's average scale to keep the device's shape, within the size
+// limits.
 export const bakeMockupTransform = (
   element: MockupElement,
   transform: NodeTransform
@@ -201,9 +227,11 @@ export const bakeMockupTransform = (
   );
   return {
     ...element,
-    height: element.height * even,
+    ...boundEvenSize({
+      height: element.height * even,
+      width: element.width * even,
+    }),
     rotation: normalizeRotation(transform.rotation),
-    width: element.width * even,
     x: transform.x,
     y: transform.y,
   };

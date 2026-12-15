@@ -22,8 +22,10 @@ import {
 } from "@/components/landing/mockup-gallery";
 import { MockupViewport } from "@/components/landing/mockup-viewport";
 import type { MockupViewportHandle } from "@/components/landing/mockup-viewport";
+import { createLatestRequest } from "@/components/landing/picture-requests";
 import { UseInDesignDialog } from "@/components/landing/use-in-design-dialog";
 import { Button } from "@/components/ui/button";
+import { createMockupDesign } from "@/lib/actions/mockups";
 import { authClient } from "@/lib/auth/client";
 import { signUpUrl } from "@/lib/auth/redirect";
 import type { Size } from "@/lib/document/geometry";
@@ -31,11 +33,23 @@ import type { ImageCrop } from "@/lib/document/schema";
 import { DEFAULT_DEVICE, DEVICES, findDevice } from "@/lib/mockups/catalog";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
 import { mockupDownloadName } from "@/lib/mockups/download-name";
-import { fitsInDesign, stashMockup, takeMockup } from "@/lib/mockups/handoff";
+import {
+  fitsInDesign,
+  isHandoffToken,
+  newHandoffToken,
+  stashMockup,
+  takeMockup,
+} from "@/lib/mockups/handoff";
 import type { MockupHandoff } from "@/lib/mockups/handoff";
 import { DECODE_MESSAGE, DOWNLOAD_MESSAGE } from "@/lib/mockups/messages";
 import { initialCrop } from "@/lib/mockups/placement";
-import { DEVICE_PARAM, USE_PARAM, mockupPagePath } from "@/lib/routes";
+import {
+  DEVICE_PARAM,
+  HANDOFF_PARAM,
+  USE_PARAM,
+  mockupDesignPath,
+  mockupPagePath,
+} from "@/lib/routes";
 import { UPLOAD_MIME_TYPES } from "@/lib/storage/keys";
 
 const ACCEPT = Object.keys(UPLOAD_MIME_TYPES).join(",");
@@ -101,10 +115,12 @@ const deviceInSearch = (search: string): DeviceMockup | undefined => {
 };
 
 // Shows a mockup (null: the gallery). The URL is replaced, not pushed, so
-// Back still leaves the page, and ?use= has done its job by then.
+// Back still leaves the page, and ?use= and ?handoff= have done their job
+// by then.
 const showDevice = (deviceId: string | null) => {
   const url = new URL(window.location.href);
   url.searchParams.delete(USE_PARAM);
+  url.searchParams.delete(HANDOFF_PARAM);
   if (deviceId === null) {
     url.searchParams.delete(DEVICE_PARAM);
   } else {
@@ -181,9 +197,11 @@ export const DeviceMockupTool = () => {
   const search = useSyncExternalStore(subscribeSearch, readSearch, noSearch);
   // An unknown id shows the gallery
   const device = deviceInSearch(search);
-  // Back from signing up: the dialog opens once the session shows up
-  const resumeUse =
-    device !== undefined && new URLSearchParams(search).get(USE_PARAM) === "1";
+  // Back from signing up: the dialog opens once the session shows up, with
+  // the picture stashed under ?handoff=
+  const params = new URLSearchParams(search);
+  const resumeUse = device !== undefined && params.get(USE_PARAM) === "1";
+  const resumeToken = params.get(HANDOFF_PARAM);
 
   // Set by the actions that replace the gallery, the prompt or the mockup,
   // taking the focused button with them: focus moves to the tool rather
@@ -196,6 +214,12 @@ export const DeviceMockupTool = () => {
     }
   });
 
+  // The picture being opened: only the newest choice shows, and none once
+  // the tool is gone
+  // oxlint-disable-next-line react/hook-use-state
+  const [opening] = useState(createLatestRequest);
+  useEffect(() => () => opening.cancel(), [opening]);
+
   // `crop` is the framing to start with, e.g. one handed back after a
   // sign-up; otherwise the picture covers the screen. `follow: false`
   // leaves focus where it is (a picture restored as the page loads).
@@ -207,8 +231,14 @@ export const DeviceMockupTool = () => {
       follow = true,
     }: { crop?: ImageCrop | null; follow?: boolean } = {}
   ) => {
+    const isLatest = opening.start();
     try {
       const size = await readSize(file);
+      // A picture chosen since (or the page left) wins: this one makes no
+      // URL and changes nothing
+      if (!isLatest()) {
+        return;
+      }
       const url = objectUrl(file);
       // A replacement keeps the device that is showing; from the gallery,
       // the picture goes on the first mockup.
@@ -228,6 +258,9 @@ export const DeviceMockupTool = () => {
         photo: { file, name, size, url },
       });
     } catch {
+      if (!isLatest()) {
+        return;
+      }
       // A replacement that will not open leaves the mockup as it was, with
       // the message under its controls.
       const onTool = deviceInSearch(readSearch()) !== undefined;
@@ -248,9 +281,9 @@ export const DeviceMockupTool = () => {
     chooseRef.current = choose;
   });
 
-  // ?use=1 takes back the picture stashed before signing up. Without one
-  // (another browser, no IndexedDB) the dialog still opens, for an empty
-  // mockup.
+  // ?use=1 takes back the picture stashed under ?handoff= before signing
+  // up. Without one (another browser, no IndexedDB, a reload after it was
+  // taken) the dialog still opens, for an empty mockup.
   const resumed = useRef(false);
   // The picture taken back, until it shows: the stash is empty by then, so
   // leaving before it shows still hands this on
@@ -261,8 +294,11 @@ export const DeviceMockupTool = () => {
       return;
     }
     resumed.current = true;
+    if (!isHandoffToken(resumeToken)) {
+      return;
+    }
     const resume = async () => {
-      const handoff = await takeMockup(resumeDeviceId);
+      const handoff = await takeMockup(resumeToken, resumeDeviceId);
       if (!handoff) {
         return;
       }
@@ -275,7 +311,7 @@ export const DeviceMockupTool = () => {
       taken.current = null;
     };
     resume().catch(() => null);
-  }, [resumeDeviceId, taken]);
+  }, [resumeDeviceId, resumeToken, taken]);
 
   // Outside the prompt, pasting a picture takes it the way the prompt's
   // drop zone does: on the gallery it opens the first mockup, and with a
@@ -329,6 +365,7 @@ export const DeviceMockupTool = () => {
 
   // Back to the prompt on the same mockup
   const another = () => {
+    opening.cancel();
     if (state.photo) {
       URL.revokeObjectURL(state.photo.url);
     }
@@ -385,35 +422,84 @@ export const DeviceMockupTool = () => {
     setState((current) => ({ ...current, notice: TOO_LARGE_MESSAGE }));
   };
 
-  // Keeps the picture for the next page, then goes there. Without
-  // IndexedDB the editor still gets an empty mockup. A picture the editor
-  // can't take stays here, with a note (one pasted while the dialog was
-  // open).
-  const leave = async (href: string) => {
+  // The token of the handoff being made (lib/mockups/handoff.ts): one per
+  // "Use in a design", kept through retries so a retried "New design" opens
+  // the design the first try made (createMockupDesign). Back from the
+  // editor starts a new one.
+  const handoffToken = useRef<string | null>(null);
+  useEffect(() => {
+    const reset = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        handoffToken.current = null;
+      }
+    };
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
+
+  // Keeps the picture for the page `token` goes to. False when the editor
+  // couldn't take it: it stays here, with a note (one pasted while the
+  // dialog was open). Without IndexedDB the next page still gets an empty
+  // mockup.
+  const stash = async (token: string): Promise<boolean> => {
     const entry = pictureToHandOn();
     if (entry && !fitsInDesign(entry.blob)) {
       refuseTooLarge();
-      return;
+      return false;
     }
     if (entry) {
-      await stashMockup(entry).catch(() => null);
+      await stashMockup(token, entry).catch(() => null);
+    }
+    return true;
+  };
+
+  // Stashes the picture and goes to the design, `null` for a new one made
+  // for it. A design that can't be made rejects, so the dialog lets the
+  // viewer try again.
+  const leave = async (designId: string | null) => {
+    if (!device) {
+      return;
+    }
+    const token = handoffToken.current ?? newHandoffToken();
+    handoffToken.current = token;
+    if (!(await stash(token))) {
+      return;
+    }
+    let destination = designId;
+    if (destination === null) {
+      const made = await createMockupDesign({
+        deviceId: device.id,
+        handoff: token,
+      });
+      destination = made.id;
     }
     if (resumeUse) {
       keepDialog(true);
     }
-    window.location.assign(href);
+    window.location.assign(mockupDesignPath(destination, device.id, token));
   };
 
-  // Guests sign up first and come back to the dialog with their picture
+  // Guests sign up first and come back to the dialog with their picture,
+  // under a token of its own
+  const signUpFirst = async (shown: DeviceMockup) => {
+    const token = newHandoffToken();
+    if (await stash(token)) {
+      window.location.assign(
+        signUpUrl(mockupPagePath(shown.id, { handoff: token, use: true }))
+      );
+    }
+  };
+
   const openUseInDesign = (shown: DeviceMockup) => {
     if (state.photo && !fitsInDesign(state.photo.file)) {
       refuseTooLarge();
       return;
     }
     if (isGuest) {
-      leave(signUpUrl(mockupPagePath(shown.id, true))).catch(() => null);
+      signUpFirst(shown).catch(() => null);
       return;
     }
+    handoffToken.current = null;
     setDialogOpen(true);
   };
 
@@ -559,7 +645,6 @@ export const DeviceMockupTool = () => {
         )}
       </div>
       <UseInDesignDialog
-        device={device}
         open={dialogOpen || (resumeUse && signedIn)}
         onOpenChange={keepDialog}
         onChoose={leave}

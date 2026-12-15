@@ -187,7 +187,7 @@ describe("design document schema", () => {
     expect(elementSchema.parse(saved)).toMatchObject({ crop: null });
   });
 
-  it("accepts the design /new/mockup makes for every device", () => {
+  it('accepts the design "Use in a design" makes for every device', () => {
     for (const device of [...TEST_DEVICES, ...DEVICES]) {
       const document = createMockupDocument(device);
       expect(designDocumentSchema.parse(document)).toEqual(document);
@@ -254,6 +254,16 @@ describe("parseElement", () => {
 });
 
 describe("migrateDocument", () => {
+  it("upgrades a version 2 document, from before mockups, as it is", () => {
+    const rect = createBoxElement("rect", PAGE);
+    const document = { ...createDocument(PAGE), elements: [rect], version: 2 };
+    expect(migrateDocument(document)).toEqual({
+      ...document,
+      version: DOCUMENT_VERSION,
+    });
+    expect(DOCUMENT_VERSION).toBe(3);
+  });
+
   it("keeps fields newer code added to elements", () => {
     const rect = { ...createBoxElement("rect", PAGE), futureField: "kept" };
     const document = { ...createDocument(PAGE), elements: [rect] };
@@ -289,7 +299,6 @@ describe("migrateDocument", () => {
       ...old,
       version: DOCUMENT_VERSION,
     });
-    expect(DOCUMENT_VERSION).toBe(2);
   });
 
   it("rejects non-objects and future versions", () => {
