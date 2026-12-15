@@ -1,7 +1,9 @@
 // Tailwind v4 finds its own sources: every file in the repo that git doesn't
-// ignore, markdown included. A class name quoted in a plan or a doc would then
-// ship in the stylesheet, so app/globals.css leaves plans/ and docs/ out.
-// Plan 02's ledger quoted 6 deleted classes and brought 3 of them back.
+// ignore, markdown included. A class name quoted in a plan, a doc or a
+// vendored agent skill would then ship in the stylesheet, so app/globals.css
+// leaves plans/, docs/, .agents/, .claude/ and every markdown file out.
+// Plan 02's ledger quoted 6 deleted classes and brought 3 of them back, and
+// the skills' docs alone added 47 classes no page uses.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -62,16 +64,19 @@ const scannedFiles = async (): Promise<string[]> => {
   return scanner.files.map((file) => path.relative(root, file));
 };
 
+const LEFT_OUT = ["plans", "docs", ".agents", ".claude"];
+
 describe("Tailwind's sources", () => {
-  it("scan the app's code but not plans/ or docs/", async () => {
+  it("scan the app's code but no docs, plans or vendored skills", async () => {
     const files = await scannedFiles();
     expect(files).toContain(path.join("components", "ui", "button.tsx"));
     expect(files).toContain(path.join("app", "layout.tsx"));
+    expect(files).toContain(path.join("lib", "utils.ts"));
     expect(
       files.filter(
         (file) =>
-          file.startsWith(`plans${path.sep}`) ||
-          file.startsWith(`docs${path.sep}`)
+          LEFT_OUT.some((folder) => file.startsWith(`${folder}${path.sep}`)) ||
+          file.endsWith(".md")
       )
     ).toEqual([]);
   });
