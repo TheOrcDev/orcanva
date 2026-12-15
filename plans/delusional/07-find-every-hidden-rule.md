@@ -1,6 +1,6 @@
 # 07. find every hidden rule in this project. prove each one, or show me where it breaks
 
-Status: in progress (slice 1: z-order keys)
+Status: in progress (slice 1: z-order keys, PR #15; slice 2: pages and page ids)
 
 Fit: good (high-invariant editor/collab/schema codebase with 0 oracle/property tests on `main`, and prior work in a sibling worktree already proved one oracle found 4 real bugs in tested table code)
 
@@ -23,6 +23,7 @@ Fit: good (high-invariant editor/collab/schema codebase with 0 oracle/property t
   - Audited all 104 `*.test.ts` files via `vitest run`
 - Machine and input: Linux `7.3.6-17-omarchy` x86_64, clean checkout at `4861ae4` + read-only inspection of `/home/orcdev/projects/orcanva-71fae85a`.
 - Date measured: 2026-12-14
+- Re-measured before slice 2 (2026-12-15, `main` at `a91d862`): 4 property/oracle checks from slice 1 (2 suites), **120** test files, **1,103** tests plus 2 expected fails.
 - Re-measured before slice 1 (2026-12-15, `main` at `e6efeba`, `vitest run`): **0** property/oracle suites; **117** test files, **1,083** tests. `fast-check` and `@tanstack/oracles` are still not in `package.json`.
 
 ## Delusional target
@@ -101,7 +102,7 @@ Checks: `lib/collab/positions.oracle.test.ts`, `lib/db/position-order.test.ts`, 
 | 7 | The server stores only keys the editor can build on: after, before and between two of them | **Broken, fixed** | `"b0"`: matched `^[0-9A-Za-z]{2,200}$`, then every editor's next reorder beside it threw `invalid order key`. Also `"a10"`, `"A0"`, `"zz"`. Fix: `positionKey` also requires `isOrderKey`. Now proven over 3,000 seeds of hostile key pairs: random base-62 up to 30 characters, well-formed integer parts with fractions that may end in "0", damaged editor keys, and boundary keys (the smallest integer, the largest, 200 and 201 characters). The test asserts each case turned up: accepted and rejected keys, keys longer than 3 characters, and pairs to build between |
 | 8 | Keys stay under the server's 200-character limit however the user reorders | **Broken, open** | Swap two neighbouring layers back and forth: keys grow about one character per six moves (10 moves: 4, 100: 19, 500: 86, 1,000: 169). After 1,189 moves a key passes 200 and the server rejects that element's saves. Kept as an `it.fails` test. Owner decision: raise the limit, or rebalance keys when one gets long |
 | 9 | `comparePositioned` (JS, code units) sorts like Postgres `COLLATE "C"` (UTF-8 bytes) for ids the app makes | Proven | 300 seeds, every pair, ties included, against `Buffer.compare` |
-| 10 | It does so for any id the schema accepts | **Broken, open** | Page ids `"\u{10000}"` and `"\uE000"` on one position: JS puts the first after, SQL before, so `getFirstPageId` and the editor could disagree on the first page. Only a hand-made request can store such ids (app ids are ASCII). Kept as an `it.fails` test that turns red once `pageIdSchema` refuses these ids. Fix later: limit `pageIdSchema` to the id alphabet |
+| 10 | It does so for any id the schema accepts | **Broken, fixed for new pages (slice 2)** | Page ids `"\u{10000}"` and `"\uE000"` on one position: JS puts the first after, SQL before, so `getFirstPageId` and the editor could disagree on the first page. Fix in slice 2: a page being made (a `create` page write, or a page of a Magic Resize copy) must have an id of letters, digits, `_` and `-` (`newPageIdSchema`), and JS and SQL order is proven over every such id. Pages already stored keep any id (see rule 22) |
 | 11 | Every SQL sort on position is position, then id, both ascending and `COLLATE "C"` | Proven | Static check over every source file in `app`, `components`, `drizzle`, `hooks`, `lib`, `mcp` and `scripts`, with `ORDER BY` in any case and over line breaks: `PAGE_ORDER`, `getFirstPageId`, both backfills in migration 0016, `scripts/export-template.ts` |
 | 12 | The database applies those sorts the same way under real concurrent writes | Unknown | Needs live Postgres; there is no `.env.local` here |
 | 13 | `isOrderKey` accepts a key only if the key built after it sorts after it | **Broken, fixed** | `"a~"`: fractional-indexing reads "~" as "0", so `isOrderKey` passed it and the next key, `"a1"`, sorted before it. `positionKey` was already safe (its pattern runs first); direct callers were not. Fix: `isOrderKey` also requires base-62 |
@@ -129,9 +130,29 @@ Each break was applied to the production code, then the old tests (`393eb56`) an
 | Sort `getFirstPageId` descending | 11 | **Missed** | Caught |
 | `isOrderKey` without the base-62 check (the code at `393eb56`) | 13 | **Missed** | Caught |
 | Remove the `MAX_ELEMENTS` limit on Magic Resize copies | (F4) | **Missed**: the fixture's keys like `"a10"` failed on their own | Caught |
-| Limit `pageIdSchema` to the id alphabet (the planned fix) | 10 | `it.fails` stayed green | `it.fails` turns red, as it should |
+| Limit `pageIdSchema` to the id alphabet (the planned fix) | 10 | `it.fails` stayed green | `it.fails` turns red, as it should (slice 2 made the fix for new pages and replaced this test with proven ones) |
 
-Not yet covered: undo/redo history, schema vs store vs MCP/WebMCP, crop and magic resize, the access matrix, export and metadata removal. `lib/table/` stays out of this effort.
+### Slice 2: pages (`lib/editor/page-actions.ts`, `lib/versions/content.ts`, page ids)
+
+Checks: `lib/editor/page-actions.oracle.test.ts`, `lib/versions/content.oracle.test.ts`, the page-id tests in `lib/collab/positions.oracle.test.ts`, `lib/document/changes-payload.test.ts` and `lib/document/element-input.test.ts`. Hostile page lists: 1 to 8 pages, ties on keys (as concurrent adds make), grouped elements. Hostile versions: no page list, rows on pages the version doesn't list, rows whose data names another id, rows of a newer element type, and rows that aren't objects. The oracle works out the page order a change set leaves with `sortPages` over the result, and the version's order with plain byte order.
+
+| # | Rule | State | Check or smallest counterexample |
+| --: | --- | --- | --- |
+| 14 | Adding a page puts it right after the page asked, with a valid key, and rewrites no other page's key (when keys are distinct) | Proven | 300 seeds |
+| 15 | Moving a page leaves the pages in the order asked and rewrites exactly one key; the action is null only when there's nothing to move | Proven | 300 seeds, more than half of them real moves. A rule I assumed and the code doesn't keep: the key rewritten isn't always the moved page's. One step forward, the page it passes gets the new key (28 of the 168 moves on 2 to 8 pages). It's still one key, the fewest possible, so this isn't a bug |
+| 16 | Deleting a page never deletes the last one, removes exactly that page, and writes out every element on it with its page and key, so undo brings all of them back | Proven | 300 seeds |
+| 17 | Duplicating a page puts the copy right after it, with every element, a fresh id each, the same keys and data, and the same grouping in new groups the source doesn't use | Proven | 300 seeds; groups checked as "which pairs share a group" |
+| 18 | The page shown after a delete is the next page, else the one before, and there is none only for a single page | Proven | 300 seeds, every page |
+| 19 | Every page change in those actions starts from the page as it was (its background and key), so undo restores it | Proven | Checked inside rules 14 to 17 |
+| 20 | A version shows each readable row exactly once: on its own page, or on the first page when its page isn't listed (or it has none); every other row is listed as skipped, none lost | Proven | 300 seeds; the test asserts each case turned up (own page, first page, skipped) |
+| 21 | A version's pages come in byte order, each page's rows in z-order, with keys for exactly the rows shown | Proven | 300 seeds, against `Buffer.compare` |
+| 22 | No page already stored has an id outside the new-page alphabet | Unknown | Needs live Postgres. Every page id the app makes is a UUID (`createId`, `crypto.randomUUID()` in MCP's add page, and the design's own UUID through migrations 0015 and 0016); duplicates, Magic Resize copies and version restores reuse ids already stored. Only a hand-made request could have stored another id. Checking would take `SELECT count(*) FROM design_pages WHERE id !~ '^[A-Za-z0-9_-]{1,64}$'` |
+
+Page id fix, and who it could affect: only a request that makes a page is checked. Updates, deletes, element writes, presence and comments still take any id, so a design that already has such a page keeps loading and saving. Making that page again under its old id (undo of a delete) or copying that design with Magic Resize would now be refused, and only a hand-made request could have given a page such an id.
+
+Seeded breaks for slice 2, each caught by the new checks: a new page placed before the one asked; a move one slot off; deleting the last page; a delete that loses the first element for undo; copies keeping the source's groups; copies losing their keys; `neighbourOf` preferring the page before; version rows on unlisted pages dropped; version rows or pages left unsorted; new page ids allowed any characters again (4 tests fail).
+
+Not yet covered: undo/redo history (`lib/editor/history.ts`), schema vs store vs MCP/WebMCP, crop and magic resize, the access matrix, export and metadata removal. `lib/table/` stays out of this effort.
 
 ## Result (fill in after the run)
 

@@ -12,7 +12,7 @@ import {
 } from "@/lib/collab/positions";
 import type { Positioned } from "@/lib/collab/positions";
 import { positionKey } from "@/lib/document/element-input";
-import { pageIdSchema } from "@/lib/document/schema";
+import { newPageIdSchema, pageIdSchema } from "@/lib/document/schema";
 import { forEachSeed } from "@/lib/testing/random";
 import type { Random } from "@/lib/testing/random";
 
@@ -140,6 +140,10 @@ const buildAround = (key: string, larger?: string) => {
     `between ${key} and ${larger}: ${middle}`
   ).toBe(true);
 };
+
+// Page id characters to attack with: the id alphabet, then characters
+// outside it, in and beyond the Basic Multilingual Plane
+const PAGE_ID_CHARACTERS = `${BASE62}-_ ./\u00E9\uE000\uFFFF\u{10000}\u{1F600}`;
 
 // Ids the app makes: letters, digits, "-" and "_"
 const ID_CHARACTERS = `${BASE62}-_`;
@@ -367,22 +371,49 @@ describe("known broken rules (plan 07 ledger)", () => {
       ).toBe(true);
     }
   });
+});
 
-  // The page id schema takes any string of 1 to 64 characters. JS compares
-  // UTF-16 code units, Postgres COLLATE "C" compares UTF-8 bytes, and the
-  // two disagree once an id leaves the Basic Multilingual Plane. App ids
-  // are ASCII, so only a hand-made request reaches this; tightening the id
-  // schema is a separate change, not part of this slice.
-  it.fails("orders any two valid page ids on one position the same in JS and SQL", () => {
+describe("page ids, JS order against SQL order", () => {
+  // JS compares UTF-16 code units, Postgres COLLATE "C" compares UTF-8
+  // bytes, and the two disagree once an id leaves the Basic Multilingual
+  // Plane. The smallest pair: "\u{10000}" and "\uE000" on one position.
+  it("sorts any two ids a new page may have the same in JS and SQL", () => {
+    let accepted = 0;
+    forEachSeed(RUNS, (random) => {
+      const ids = Array.from({ length: random.int(2, 12) }, () =>
+        randomString(random, PAGE_ID_CHARACTERS, random.int(1, 6))
+      ).filter((id) => newPageIdSchema.safeParse(id).success);
+      accepted += ids.length;
+      const rows = ids.map((id) => ({ id, position: "a0" }));
+      for (const a of rows) {
+        for (const b of rows) {
+          expect(comparePositioned(a, b), `${a.id} ${b.id}`).toBe(
+            byteOrder(a, b)
+          );
+        }
+      }
+    });
+    expect(accepted).toBeGreaterThan(RUNS);
+  });
+
+  it("refuses the smallest pair JS and SQL disagree on, for a new page only", () => {
     const high = { id: "\u{10000}", position: "a0" };
     const private_ = { id: "\uE000", position: "a0" };
-    // Once the schema refuses these ids the rule holds, the body passes,
-    // and it.fails turns red to say so
-    if (
-      pageIdSchema.safeParse(high.id).success &&
-      pageIdSchema.safeParse(private_.id).success
-    ) {
-      expect(comparePositioned(high, private_)).toBe(byteOrder(high, private_));
-    }
+    expect(comparePositioned(high, private_)).not.toBe(
+      byteOrder(high, private_)
+    );
+    expect(newPageIdSchema.safeParse(high.id).success).toBe(false);
+    expect(newPageIdSchema.safeParse(private_.id).success).toBe(false);
+    // A page already stored under such an id can still be named
+    expect(pageIdSchema.safeParse(high.id).success).toBe(true);
+  });
+
+  it("takes every id the app makes for a page", () => {
+    expect(
+      newPageIdSchema.safeParse("6d3f1d2a-7c1e-4a8e-9a37-0b8f6f1c2d3e").success
+    ).toBe(true);
+    expect(newPageIdSchema.safeParse(crypto.randomUUID()).success).toBe(true);
+    expect(newPageIdSchema.safeParse("").success).toBe(false);
+    expect(newPageIdSchema.safeParse("a".repeat(65)).success).toBe(false);
   });
 });

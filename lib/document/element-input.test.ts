@@ -51,6 +51,22 @@ describe("element input", () => {
     expect(parsed.name).toBe("Launch · Story / Shorts");
   });
 
+  // Plan 07: a copy is a new design, so its pages are new pages and their
+  // ids must sort the same in JS and SQL
+  it("refuses a copy with a page id JS and SQL sort differently", () => {
+    for (const id of ["\u{10000}", "\uE000", "page one"]) {
+      expect(
+        resizedCopyInput.safeParse(copy({ pages: [page(id)] })).success,
+        id
+      ).toBe(false);
+    }
+    expect(
+      resizedCopyInput.safeParse(
+        copy({ pages: [page("6d3f1d2a-7c1e-4a8e-9a37-0b8f6f1c2d3e")] })
+      ).success
+    ).toBe(true);
+  });
+
   it("refuses a copy with bad sizes, keys, ids or too many elements", () => {
     expect(resizedCopyInput.safeParse(copy({ width: 8 })).success).toBe(false);
     expect(resizedCopyInput.safeParse(copy({ name: " " })).success).toBe(false);
