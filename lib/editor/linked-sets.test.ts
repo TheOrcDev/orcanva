@@ -45,27 +45,23 @@ const random = (seed: number) => {
   };
 };
 
-const ITEMS = 1500;
+const ITEMS = 1000;
 // A chain should cost about what a star does (both are one comparison per
-// pair). Here the fixed grouping takes 1.0 times as long on the chain, and
-// main's 44 times: its lookups walk the chain for every pair.
-const MOST_CHAIN_OVER_STAR = 8;
+// pair). Here the fixed grouping takes 0.8 to 1.4 times as long on the
+// chain (1.0 under coverage), and main's 25 to 32 times: its lookups walk
+// the chain for every pair.
+const MOST_CHAIN_OVER_STAR = 6;
+const ROUNDS = 3;
 
 // Every item linked to the first: one level deep, whatever the order
 const star = (_: number, other: number) => other === 0;
 // Each item linked to the next: the shape that made chains long
 const chain = (item: number, other: number) => other === item + 1;
 
-// The quicker of two runs (the checks before it warm the code up), so a
-// pause doesn't count
-const quickest = (work: () => unknown): number => {
-  let best = Number.POSITIVE_INFINITY;
-  for (let run = 0; run < 2; run += 1) {
-    const start = performance.now();
-    work();
-    best = Math.min(best, performance.now() - start);
-  }
-  return best;
+const timed = (work: () => unknown): number => {
+  const start = performance.now();
+  work();
+  return performance.now() - start;
 };
 
 describe("linkedSets", () => {
@@ -117,10 +113,21 @@ describe("linkedSets", () => {
 
     expect(linkedSets(items, chain)).toEqual([items]);
     expect(linkedSets(items, star)).toEqual([items]);
-    // Timed against each other, so a slow machine or coverage slows both
-    const ratio =
-      quickest(() => linkedSets(items, chain)) /
-      quickest(() => linkedSets(items, star));
-    expect(ratio).toBeLessThan(MOST_CHAIN_OVER_STAR);
+    // Timed against each other, so a slow machine or coverage slows both.
+    // Taking turns, and keeping each one's quickest run, means a pause hits
+    // one run of one shape, not every run of it.
+    let quickestChain = Number.POSITIVE_INFINITY;
+    let quickestStar = Number.POSITIVE_INFINITY;
+    for (let round = 0; round < ROUNDS; round += 1) {
+      quickestChain = Math.min(
+        quickestChain,
+        timed(() => linkedSets(items, chain))
+      );
+      quickestStar = Math.min(
+        quickestStar,
+        timed(() => linkedSets(items, star))
+      );
+    }
+    expect(quickestChain / quickestStar).toBeLessThan(MOST_CHAIN_OVER_STAR);
   });
 });

@@ -105,7 +105,7 @@ Everything a drag or a keystroke does is well under a frame. Two paths aren't: m
 
 Magic resize runs on every page, synchronously, when a design is resized (`lib/editor/resize-design.ts`), and once per ticked size for the dialog's previews (`hooks/use-resize-previews.ts`).
 
-**Why it was slow.** Timed by function, `linkedSets` took 267 of 268 ms of a 500-element resize. It groups what moves together with a union-find whose lookups never shortened the chains they walked. Linking each item under the root of the next made long chains, and every pair walked them again, so the time grew with the cube of the element count: 0.8, 3.2, 32 and 259 ms for 62, 124, 250 and 500 elements. It also rebuilt each set's array for every item added.
+**Why it was slow.** Timed by function, `linkedSets` took 267 of 268 ms of a 500-element resize. It groups what moves together with a union-find whose lookups never shortened the chains they walked. Linking each item under the root of the next made long chains, and every pair walked them again, so the time grew with the cube of the element count: 0.8, 3.2, 32 and 259 ms for 62, 124, 250 and 500 elements (one sweep, mean of 10). It also rebuilt each set's array for every item added.
 
 **Fix.** `linkedSets` moved to `lib/editor/linked-sets.ts`. Each lookup now points every index it passes straight at the root (path compression), and items are pushed onto their set. Grouping is the same whichever way trees are linked, and sets keep the order of their first item, so the output can't change. Checked: 180 resizes (all 28 templates and 8 generated designs, with and without text, to 5 sizes) hash identically on `main` and here.
 
@@ -116,11 +116,31 @@ Magic resize runs on every page, synchronously, when a design is resized (`lib/e
 | Photos and shapes | 169.1 / 178.0 ms | 3.31 / 3.18 ms | **about 53×** |
 | A third of them text | 132.8 / 137.9 ms | 4.30 / 4.23 ms | **about 31×** |
 
+**One layout, three harnesses.** The 259 ms above and the 169–178 ms in this table are the same 500-element layout (photos at `(37i, 53i)`, shapes at `(41i, 29i)`, wrapped to the page), timed by different scripts in different processes. `scripts/sweep-resize.ts` gets 200–211 ms for it, whether it takes the mean or the median. So on `main` that one layout costs **169–259 ms** depending on the harness and what the process ran before; the fix costs 2.4–3.3 ms in all three.
+
+**Who gains: dense designs, not typical ones.** The 28 templates have 3 to 15 elements (median 7), and there magic resize was already about 0.02 ms. `scripts/sweep-resize.ts` (median per size, same layout):
+
+| Elements                  | `main`   | this branch | faster |
+| ------------------------- | -------- | ----------- | ------ |
+| 7 (a typical template)    | 0.021 ms | 0.020 ms    | 1.0×   |
+| 15 (the largest template) | 0.022 ms | 0.021 ms    | 1.1×   |
+| 50                        | 0.28 ms  | 0.093 ms    | 3.0×   |
+| 100                       | 1.8 ms   | 0.20 ms     | 9.3×   |
+| 250                       | 27 ms    | 0.89 ms     | 31×    |
+| 500 (the limit)           | 211 ms   | 3.1 ms      | 68×    |
+
+Neon's re-measurement, on its own layout, found the same shape: 0.9× at 15, 1.3× at 50, 2.4× at 100, 21.7× at 250 and 45.9× at 500. Typical designs don't get faster. What the fix does is remove the stall on dense ones: from about 100 elements up, and above a frame (16 ms) from about 200, each page and each preview no longer freezes the tab for a tenth to a quarter of a second.
+
 `vitest run` (median of 5): 1.746 s after, 1.790 s before, inside the spread: the new test doesn't slow the suite measurably.
 
-**Test that fails on `main`.** `lib/editor/linked-sets.test.ts` → `groups a long chain about as fast as a star of the same size`. It times 1,500 items linked in a chain against 1,500 linked to the first one. Both are one comparison per pair, so they should cost about the same. Here the chain takes 1.0 times the star's time; on `main`'s `linkedSets` it took 37.3 times and the test fails (limit 8). Timing one shape against the other keeps it steady on a slow machine and under coverage, which slow both alike. A first version used a fixed one-second budget for 3,000 items: it took 665 ms under coverage alone and failed in the full parallel run, so it was replaced.
+**Test that fails on `main`.** `lib/editor/linked-sets.test.ts` → `groups a long chain about as fast as a star of the same size`. It times 1,000 items linked in a chain against 1,000 linked to the first one, taking turns for 3 rounds and keeping each shape's quickest run. Both are one comparison per pair, so they should cost about the same. Here the chain takes 0.8 to 1.4 times the star's time (1.0 under coverage); on `main`'s `linkedSets` it takes 25 to 35 times and the test fails (limit 6, 34.8 on the last run). Timing one shape against the other keeps it steady on a slow machine and under coverage, which slow both alike. It costs about 0.6 s under coverage. A first version used a fixed one-second budget for 3,000 items: it took 665 ms under coverage alone and failed in the full parallel run, so it was replaced.
 
 Guards, passing on both: sets keep the order of their first item; links join through items in between, whichever way they point; the sets match a breadth-first search on 8 seeded random graphs.
+
+After Neon's review of PR #25 (PASS, 2 minor), both were fixed in the same PR:
+
+- **F1:** the timing test ran each shape twice back to back, at 1,500 items, and took 1.36 s under coverage, the slowest test file. It now takes turns, at 1,000 items, in about 0.6 s, and still fails on `main` (34.8, limit 6). Its comment states the measured ratios.
+- **F2:** this section now says who gains (dense designs of about 100 to 500 elements, not the 3 to 15 of a template) and why one layout shows 169 to 259 ms on `main`.
 
 **Not in this slice.** CRC-32 for ZIP export (123–155 ms per 20 MB), the test suite, typecheck, build and the client bundle (steps 2 and 4). Runtime canvas FPS, WebGL, AI and database latency stay **not measurable** here: there's no `.env.local`.
 
