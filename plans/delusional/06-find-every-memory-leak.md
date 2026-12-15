@@ -226,8 +226,10 @@ So the soak does see growth when there is some, and as shipped the store is flat
 | `lib/export/prepare.ts`, 1 frame, 0 cancelled | one frame per export, awaited | not a leak |
 | `lib/photo-effects/scheduler.ts`, 1 frame | one frame per flush while work is queued; owners are dropped when done, held, released (on unmount too) or after 120 tries | not a leak |
 | `comment-pins.tsx`, 2 frames, 1 cancelled | one loop that reassigns its request; the cleanup cancels the current one | not a leak |
-| Object URLs, 7 created, 13 revoked | every one is revoked on replace, on unmount or after a timeout | not a leak |
+| Object URLs, 7 created, 13 revoked | each is revoked on replace, on unmount or after a timeout (one bounded edge below) | not a leak |
 | `lib/ai/worker.ts` `models` | one heavy model stays loaded once used, by design, so the next run is quick | not growth; idle disposal is a product choice, not a leak fix |
+
+One edge, bounded and left as it is (found by Neon's review of PR #24): if the YouTube compare picker unmounts while `createImageBitmap` is still reading files, the blob URLs made after its cleanup ran are never revoked. That's at most the files of one drop, once per unmount.
 
 No measured leak is left that's worth a slice, so plan 06 closes here.
 
@@ -240,7 +242,7 @@ After: 3 caches grew without bound and are capped (font boxes, CSS colours, deco
 Target: zero leaks in every long-running browser and server path. Real gain: every leak a Node soak or a read could find here is fixed or shown bounded; the live browser (Konva, WebGL, Realtime, the AI worker) is not measured
 Why the gap: a live-editor heap soak needs .env.local, a database and storage, which this machine doesn't have, and a stand-in Image is not a browser's decoded bitmap
 Reviewed by: Gemini 4 Neon, findings closed: 5 (PR #22: 2 minor; PR #23: 1 major and 1 minor, then 1 minor on re-review)
-Tests added: 4 fail on main (slice 1: 2; slice 2: 2), 4 more fail on slice 2's first cut, the rest fail on seeded breaks; lib/lru.test.ts, lib/editor/image-cache.test.ts, lib/editor/editor-images.test.ts
+Tests added: 4 fail on main (slice 1: 2; slice 2: 2), 4 more fail on slice 2's first cut, the rest fail on seeded breaks; lib/text/canvas.test.ts and lib/photo-effects/color.test.ts (slice 1's 2), lib/lru.test.ts, lib/editor/image-cache.test.ts, lib/editor/editor-images.test.ts
 ```
 
 - After value: **3 of 7** listed caches grew without bound, and all 3 are capped. The other 4 are bounded by a catalog (graphics in the browser and the MCP server, fonts) or by design (the one resident AI model).
