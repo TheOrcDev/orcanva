@@ -26,6 +26,7 @@
     "token:create": "tsx scripts/create-token.ts",
     "review:check": "node scripts/check-review-meta.ts",
     "review:audit": "node scripts/check-review-meta.ts --audit",
+    "build:check": "node scripts/check-build.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },
