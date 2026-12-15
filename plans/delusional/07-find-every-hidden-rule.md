@@ -84,11 +84,11 @@ Proving/falsifying invariants across all pure-logic domains (collab/sync, undo/r
 
 ## Ledger
 
-A rule is **Proven** only by a check that ran and is kept in the suite. Hostile inputs come from a seeded generator (`lib/testing/random.ts`, Park-Miller, 300 seeds per property, 3,000 for the key check); a failure names its seed. No new dependencies: adding `fast-check` or `@tanstack/oracles` needs the owner's OK, so this slice uses its own generator.
+A rule is **Proven** only by a check that ran, is kept in the suite, and fails on a seeded break of that rule. Hostile inputs come from a seeded generator (`lib/testing/random.ts`, Park-Miller with the seed hashed into its start state, 300 seeds per property, 3,000 for the key checks); a failure names its seed. No new dependencies: adding `fast-check` or `@tanstack/oracles` needs the owner's OK, so this slice uses its own generator.
 
 ### Slice 1: z-order keys (`lib/collab/positions.ts`, the save route's `positionKey`, SQL sorts)
 
-Checks: `lib/collab/positions.oracle.test.ts`, `lib/db/position-order.test.ts`, `lib/document/changes-payload.test.ts`.
+Checks: `lib/collab/positions.oracle.test.ts`, `lib/db/position-order.test.ts`, `lib/document/changes-payload.test.ts`, `lib/testing/random.test.ts`.
 
 | # | Rule | State | Check or smallest counterexample |
 | --: | --- | --- | --- |
@@ -96,16 +96,40 @@ Checks: `lib/collab/positions.oracle.test.ts`, `lib/db/position-order.test.ts`, 
 | 2 | Its keys sort, as strings and with `comparePositioned`, in exactly the order asked for | Proven | 300 seeds |
 | 3 | It keeps as many old keys as any order-preserving choice could | Proven | 300 seeds, against a brute-force O(n²) longest increasing subsequence |
 | 4 | Running it again on its own result changes nothing | Proven | 300 seeds |
-| 5 | An insert rewrites only the inserted id; a removal rewrites nothing | Proven | 300 seeds |
+| 5 | An insert rewrites only the inserted id; a removal rewrites nothing | Proven | 300 seeds, 1 to 30 ids each, and the test asserts it checked more than 3,000 keys. Its first version checked none (see the review note below) |
 | 6 | Every key it makes passes the server's `positionKey` check | Proven | 300 seeds |
-| 7 | The server stores only keys the editor can build on (put a key before and after) | **Broken, fixed** | `"b0"`: matched `^[0-9A-Za-z]{2,200}$`, then every editor's next reorder beside it threw `invalid order key`. Also `"a10"`, `"A0"`, `"zz"`. Fix: `positionKey` also requires `isOrderKey`. Now proven over 3,000 hostile keys |
+| 7 | The server stores only keys the editor can build on: after, before and between two of them | **Broken, fixed** | `"b0"`: matched `^[0-9A-Za-z]{2,200}$`, then every editor's next reorder beside it threw `invalid order key`. Also `"a10"`, `"A0"`, `"zz"`. Fix: `positionKey` also requires `isOrderKey`. Now proven over 3,000 seeds of hostile key pairs: random base-62 up to 30 characters, well-formed integer parts with fractions that may end in "0", damaged editor keys, and boundary keys (the smallest integer, the largest, 200 and 201 characters). The test asserts each case turned up: accepted and rejected keys, keys longer than 3 characters, and pairs to build between |
 | 8 | Keys stay under the server's 200-character limit however the user reorders | **Broken, open** | Swap two neighbouring layers back and forth: keys grow about one character per six moves (10 moves: 4, 100: 19, 500: 86, 1,000: 169). After 1,189 moves a key passes 200 and the server rejects that element's saves. Kept as an `it.fails` test. Owner decision: raise the limit, or rebalance keys when one gets long |
 | 9 | `comparePositioned` (JS, code units) sorts like Postgres `COLLATE "C"` (UTF-8 bytes) for ids the app makes | Proven | 300 seeds, every pair, ties included, against `Buffer.compare` |
-| 10 | It does so for any id the schema accepts | **Broken, open** | Page ids `"\u{10000}"` and `"\uE000"` on one position: JS puts the first after, SQL before, so `getFirstPageId` and the editor could disagree on the first page. Only a hand-made request can store such ids (app ids are ASCII). Kept as an `it.fails` test. Fix later: limit `pageIdSchema` to the id alphabet |
-| 11 | Every SQL sort on position uses `COLLATE "C"` for position and the id tie-break | Proven | Static check over `lib/db/queries/*.ts` and `drizzle/*.sql`: `PAGE_ORDER`, `getFirstPageId`, both backfills in migration 0016. Seeded faults (drop either `COLLATE`) fail it |
+| 10 | It does so for any id the schema accepts | **Broken, open** | Page ids `"\u{10000}"` and `"\uE000"` on one position: JS puts the first after, SQL before, so `getFirstPageId` and the editor could disagree on the first page. Only a hand-made request can store such ids (app ids are ASCII). Kept as an `it.fails` test that turns red once `pageIdSchema` refuses these ids. Fix later: limit `pageIdSchema` to the id alphabet |
+| 11 | Every SQL sort on position is position, then id, both ascending and `COLLATE "C"` | Proven | Static check over every source file in `app`, `components`, `drizzle`, `hooks`, `lib`, `mcp` and `scripts`, with `ORDER BY` in any case and over line breaks: `PAGE_ORDER`, `getFirstPageId`, both backfills in migration 0016, `scripts/export-template.ts` |
 | 12 | The database applies those sorts the same way under real concurrent writes | Unknown | Needs live Postgres; there is no `.env.local` here |
+| 13 | `isOrderKey` accepts a key only if the key built after it sorts after it | **Broken, fixed** | `"a~"`: fractional-indexing reads "~" as "0", so `isOrderKey` passed it and the next key, `"a1"`, sorted before it. `positionKey` was already safe (its pattern runs first); direct callers were not. Fix: `isOrderKey` also requires base-62 |
 
-Seeded faults for this slice, each caught: `comparePositioned` switched to `localeCompare` (rules 2 and 9 fail); `COLLATE "C"` dropped from the id sort in `getFirstPageId`, or from both columns in migration 0016 (rule 11 fails).
+#### Review note: rules 5 and 7 were downgraded, then re-proven
+
+Neon's review of PR #15 (F1) found that the generator's start state was the seed itself. Park-Miller multiplies the state by 48,271 each step, so seeds 1 to 300 all started near 0. As a result, `int(0, 30)` returned 0 for every seed, so Rule 5 ran no assertions, and `int(2, 5)` returned 2 for all 3,000 seeds, so Rule 7 saw only 2-character keys. At `393eb56` both were marked Proven, which was wrong. The seed is now hashed (SHA-256) into the start state. `lib/testing/random.test.ts` checks that the first draw spreads over [0, 1) across seeds 1 to 300, and each property asserts how much it exercised.
+
+#### Seeded breaks: every Proven rule's test fails on a break of that rule
+
+Each break was applied to the production code, then the old tests (`393eb56`) and the new tests were run against it:
+
+| Break | Rule | Old tests | New tests |
+| --- | --: | --- | --- |
+| Drop the first id of each gap | 1 | Caught | Caught |
+| Fill a gap in reverse | 2, 4 | Caught | Caught |
+| Keep one key fewer than possible | 3 | Caught | Caught |
+| Rewrite every existing key on an insert | 5 | Rule 5 missed it (its test ran no assertions); caught by rule 3 | Rule 5 catches it |
+| New keys end in "0" | 6 | Caught | Caught |
+| `isOrderKey` checks only the head and integer length (misses trailing zeros and the smallest integer) | 7 | **Missed** | Caught (rule 7, rule 13 and the boundary test) |
+| Fill a gap as if it had no right side | 7 (between) | Caught by rules 2 to 4 | Caught, by rule 7 as well |
+| `comparePositioned` breaks id ties with `localeCompare` | 9 | Caught | Caught |
+| Drop `COLLATE "C"` in `scripts/export-template.ts` | 11 | **Missed** (not scanned) | Caught |
+| Add a multi-line `ORDER BY` on position without collation | 11 | **Missed** | Caught |
+| Sort `getFirstPageId` descending | 11 | **Missed** | Caught |
+| `isOrderKey` without the base-62 check (the code at `393eb56`) | 13 | **Missed** | Caught |
+| Remove the `MAX_ELEMENTS` limit on Magic Resize copies | (F4) | **Missed**: the fixture's keys like `"a10"` failed on their own | Caught |
+| Limit `pageIdSchema` to the id alphabet (the planned fix) | 10 | `it.fails` stayed green | `it.fails` turns red, as it should |
 
 Not yet covered: undo/redo history, schema vs store vs MCP/WebMCP, crop and magic resize, the access matrix, export and metadata removal. `lib/table/` stays out of this effort.
 

@@ -10,11 +10,19 @@ export interface Positioned {
   position: string;
 }
 
+// Only fractional-indexing's digits. It reads any other character as "0"
+// without complaint, so a key like "a~" would pass and the key built after
+// it ("a1") would sort before it.
+const BASE62_KEY = /^[0-9A-Za-z]+$/u;
+
 // Whether fractional-indexing can build on a key: put one after it, or
 // between it and a neighbour. Not every base-62 string qualifies ("b0" has
 // too short an integer part, "a10" a trailing zero), and assignPositions
 // throws next to one that doesn't, so the server stores only these.
 export const isOrderKey = (key: string): boolean => {
+  if (!BASE62_KEY.test(key)) {
+    return false;
+  }
   try {
     generateKeyBetween(key, null);
     return true;

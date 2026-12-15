@@ -2,6 +2,7 @@
 // the same every time and a failing case can be replayed from its seed.
 // No dependency: the Park-Miller generator, which is plenty for test inputs
 // and needs no bitwise operators (every step is exact in a double).
+import { createHash } from "node:crypto";
 
 export interface Random {
   /** A float in [0, 1) */
@@ -16,9 +17,18 @@ export interface Random {
 const MODULUS = 2_147_483_647;
 const MULTIPLIER = 48_271;
 
-export const seededRandom = (seed: number): Random => {
+// Park-Miller's next state is the last one times 48,271, so seeds 1, 2, 3...
+// used as they are would start every run near 0 (seed 300's first draw is
+// below 0.007), and int(0, 30) would be 0 for all of them. Hashing the seed
+// spreads the starting states over the whole range.
+const startState = (seed: number): number => {
+  const digest = createHash("sha256").update(String(seed)).digest();
   // The state must be in [1, MODULUS - 1]
-  let state = (Math.abs(Math.trunc(seed)) % (MODULUS - 1)) + 1;
+  return (digest.readUInt32BE(0) % (MODULUS - 1)) + 1;
+};
+
+export const seededRandom = (seed: number): Random => {
+  let state = startState(seed);
   const next = () => {
     state = (state * MULTIPLIER) % MODULUS;
     return (state - 1) / (MODULUS - 1);

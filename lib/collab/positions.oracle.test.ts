@@ -59,11 +59,87 @@ const scenario = (random: Random) => {
   return { order, previous };
 };
 
-// Hostile keys: any base-62 string the length the pattern allows
-const anyKey = (random: Random) =>
-  Array.from({ length: random.int(2, 5) }, () => random.pick([...BASE62])).join(
-    ""
+// The characters a key can start with: letters
+const HEADS = [...BASE62].slice(10);
+
+// Characters fractional-indexing doesn't use, which it reads as "0"
+const NOT_BASE62 = "~! -.\u00E9";
+
+const randomString = (random: Random, alphabet: string, length: number) =>
+  Array.from({ length }, () => random.pick([...alphabet])).join("");
+
+// How long the integer part is for a head character: a-z give 2 to 27,
+// Z-A give 2 to 27 as well (fractional-indexing's own rule, restated)
+const LOWER = "abcdefghijklmnopqrstuvwxyz";
+const UPPER_DOWN = "ZYXWVUTSRQPONMLKJIHGFEDCBA";
+const integerLength = (head: string): number =>
+  (head >= "a" ? LOWER.indexOf(head) : UPPER_DOWN.indexOf(head)) + 2;
+
+// Keys at the edges: the smallest integer (which can't be built on), the
+// largest, and the longest the server allows
+const BOUNDARY_KEYS = [
+  `A${"0".repeat(26)}`,
+  `A${"0".repeat(26)}1`,
+  `z${"z".repeat(26)}`,
+  `z${"z".repeat(26)}V`,
+  "Z0",
+  "Zz",
+  "a0",
+  "a0V",
+  `a0${"V".repeat(197)}1`,
+  `a0${"V".repeat(198)}1`,
+];
+
+// Hostile keys, each shape the server might be sent
+const hostileKey = (random: Random): string => {
+  const shape = random.int(0, 4);
+  if (shape === 0) {
+    // Any base-62 string up to 30 characters
+    return randomString(random, BASE62, random.int(2, 30));
+  }
+  if (shape === 1) {
+    // A well-formed integer part, then a fraction that may end in "0"
+    const head = random.pick(HEADS);
+    const digits = randomString(random, BASE62, integerLength(head) - 1);
+    const fraction = randomString(random, BASE62, random.int(0, 4));
+    return `${head}${digits}${fraction}${random.chance(0.3) ? "0" : ""}`;
+  }
+  if (shape === 2) {
+    // A key the editor made, then damaged
+    const key = random.pick(keyPool(random));
+    const cut = random.int(1, key.length);
+    return random.pick([
+      `${key}0`,
+      key.slice(0, cut),
+      `${key.slice(0, cut)}${random.pick([...BASE62])}${key.slice(cut)}`,
+      `${random.pick([...BASE62])}${key.slice(1)}`,
+    ]);
+  }
+  if (shape === 3) {
+    return random.pick(BOUNDARY_KEYS);
+  }
+  return randomString(random, NOT_BASE62 + BASE62, random.int(1, 8));
+};
+
+/** Builds after, before and (given a larger key) between `key`. */
+const buildAround = (key: string, larger?: string) => {
+  const previous = new Map([["stored", key]]);
+  const after = assignPositions(previous, ["stored", "after"]).get("after");
+  const before = assignPositions(previous, ["before", "stored"]).get("before");
+  expect((after ?? "") > key, `after ${key}: ${after}`).toBe(true);
+  expect((before ?? "") < key, `before ${key}: ${before}`).toBe(true);
+  if (larger === undefined) {
+    return;
+  }
+  previous.set("larger", larger);
+  const middle = assignPositions(previous, ["stored", "middle", "larger"]).get(
+    "middle"
   );
+  expect(
+    (middle ?? "") > key && (middle ?? "") < larger,
+    `between ${key} and ${larger}: ${middle}`
+  ).toBe(true);
+};
 
 // Ids the app makes: letters, digits, "-" and "_"
 const ID_CHARACTERS = `${BASE62}-_`;
@@ -142,9 +218,10 @@ describe("assignPositions", () => {
   });
 
   it("rewrites only the inserted id, and nothing on a removal", () => {
+    let checked = 0;
     forEachSeed(RUNS, (random) => {
       const base = Array.from(
-        { length: random.int(0, 30) },
+        { length: random.int(1, 30) },
         (_, index) => `e${index}`
       );
       const settled = assignPositions(new Map(), base);
@@ -152,14 +229,19 @@ describe("assignPositions", () => {
       inserted.splice(random.int(0, base.length), 0, "new");
       const afterInsert = assignPositions(settled, inserted);
       for (const id of base) {
-        expect(afterInsert.get(id)).toBe(settled.get(id));
+        expect(afterInsert.get(id), id).toBe(settled.get(id));
+        checked += 1;
       }
       const remaining = base.filter(() => random.chance(0.7));
       const afterRemoval = assignPositions(settled, remaining);
       for (const id of remaining) {
-        expect(afterRemoval.get(id)).toBe(settled.get(id));
+        expect(afterRemoval.get(id), id).toBe(settled.get(id));
+        checked += 1;
       }
     });
+    // About 300 seeds x 15 ids x 1.7; the first version of this test,
+    // with an unmixed seed, checked none
+    expect(checked).toBeGreaterThan(RUNS * 10);
   });
 
   it("only makes keys the server accepts and can build on", () => {
@@ -174,22 +256,46 @@ describe("assignPositions", () => {
 });
 
 describe("the server's position check", () => {
-  it("accepts only keys assignPositions can build on, beside and between", () => {
+  it("accepts only keys the editor can build on: after, before and between", () => {
+    const seen = { accepted: 0, between: 0, long: 0, rejected: 0 };
     forEachSeed(RUNS * 10, (random) => {
-      const key = anyKey(random);
-      if (!positionKey.safeParse(key).success) {
-        return;
+      const [low, high] = [hostileKey(random), hostileKey(random)].toSorted();
+      const accepted = [low, high].filter(
+        (key): key is string =>
+          key !== undefined && positionKey.safeParse(key).success
+      );
+      seen.accepted += accepted.length;
+      seen.rejected += 2 - accepted.length;
+      seen.long += accepted.filter((key) => key.length > 3).length;
+      for (const key of accepted) {
+        buildAround(key);
       }
-      const previous = new Map([["stored", key]]);
-      expect(
-        () => assignPositions(previous, ["stored", "after"]),
-        key
-      ).not.toThrow();
-      expect(
-        () => assignPositions(previous, ["before", "stored"]),
-        key
-      ).not.toThrow();
+      const bothAccepted = accepted.length === 2;
+      if (
+        bothAccepted &&
+        low !== undefined &&
+        high !== undefined &&
+        low < high
+      ) {
+        buildAround(low, high);
+        seen.between += 1;
+      }
     });
+    // Every kind of key turned up, so the rule was really exercised
+    expect(seen.accepted).toBeGreaterThan(RUNS * 4);
+    expect(seen.rejected).toBeGreaterThan(RUNS * 4);
+    expect(seen.long).toBeGreaterThan(RUNS);
+    expect(seen.between).toBeGreaterThan(RUNS);
+  });
+
+  it("rejects the boundary keys it should, and only those", () => {
+    const accepted = new Set(
+      BOUNDARY_KEYS.filter((key) => positionKey.safeParse(key).success)
+    );
+    expect(BOUNDARY_KEYS.filter((key) => !accepted.has(key))).toEqual([
+      `A${"0".repeat(26)}`,
+      `a0${"V".repeat(198)}1`,
+    ]);
   });
 
   // The smallest key that broke the rule above before positionKey checked
@@ -203,6 +309,22 @@ describe("the server's position check", () => {
   });
 });
 
+describe("isOrderKey", () => {
+  // fractional-indexing reads a character outside its digits as "0", so a
+  // key like "a~" passed and the key built after it sorted before it
+  it("accepts only base-62 keys that the editor's next key sorts after", () => {
+    forEachSeed(RUNS * 10, (random) => {
+      const key = randomString(random, NOT_BASE62 + BASE62, random.int(1, 6));
+      if (isOrderKey(key)) {
+        expect(key, key).toMatch(/^[0-9A-Za-z]+$/u);
+        expect(generateKeyBetween(key, null) > key, key).toBe(true);
+      }
+    });
+    expect(isOrderKey("a~")).toBe(false);
+    expect(isOrderKey("a1")).toBe(true);
+  });
+});
+
 describe("comparePositioned", () => {
   // Pages are ordered in SQL (position, id COLLATE "C") and elements in JS;
   // both must agree or two editors see a different stacking order
@@ -211,7 +333,7 @@ describe("comparePositioned", () => {
       const pool = keyPool(random);
       const rows = Array.from({ length: random.int(0, 30) }, () => ({
         id: anyId(random),
-        position: random.chance(0.3) ? anyKey(random) : random.pick(pool),
+        position: random.chance(0.3) ? hostileKey(random) : random.pick(pool),
       }));
       for (const a of rows) {
         for (const b of rows) {
@@ -254,8 +376,13 @@ describe("known broken rules (plan 07 ledger)", () => {
   it.fails("orders any two valid page ids on one position the same in JS and SQL", () => {
     const high = { id: "\u{10000}", position: "a0" };
     const private_ = { id: "\uE000", position: "a0" };
-    expect(pageIdSchema.safeParse(high.id).success).toBe(true);
-    expect(pageIdSchema.safeParse(private_.id).success).toBe(true);
-    expect(comparePositioned(high, private_)).toBe(byteOrder(high, private_));
+    // Once the schema refuses these ids the rule holds, the body passes,
+    // and it.fails turns red to say so
+    if (
+      pageIdSchema.safeParse(high.id).success &&
+      pageIdSchema.safeParse(private_.id).success
+    ) {
+      expect(comparePositioned(high, private_)).toBe(byteOrder(high, private_));
+    }
   });
 });
