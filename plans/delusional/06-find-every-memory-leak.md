@@ -1,6 +1,6 @@
 # 06. find every memory leak
 
-Status: in progress (slice 1: the font-box and colour caches, PR #22)
+Status: in progress (slice 1: the font-box and colour caches, PR #22, merged; slice 2: the decoded-image cache)
 
 Fit: partial (static leak audit and Node heap soak tests for pure modules & MCP work locally; live-editor browser heap soaks require `.env.local` + Postgres/R2 + Playwright)
 
@@ -133,6 +133,74 @@ After Neon's review of PR #22 (PASS, 2 minor), both findings were fixed in the s
 - Runtime heap in the live editor stays **not measurable** here: there's no `.env.local`, database or storage.
 
 Measured after (this branch): 2 of 7 listed caches fixed, 3 shown bounded, 2 left for later; 129 test files (1,194 tests), all passing; `lib/` lines covered 68.65%.
+
+### Slice 2: the decoded-image cache
+
+Measured at `728e2e2` (latest `main`). `lib/editor/image-cache.ts` keeps one decoded `HTMLImageElement` per image URL, in `cache` (the load's promise) and `loaded` (the image), and never removes one unless its load fails. Every caller (photo node, crop overlay, image filters, photo effects, magic eraser, the export preloader) takes its URL from the editor's `assets`. For a signed-in viewer those are their **whole upload library** plus the design's own (`app/design/[id]/page.tsx`), and version previews and templates add to them. So the editor's assets don't say which images the open design uses; its pages do.
+
+**Soak.** `node --expose-gc --import tsx scripts/soak-images.ts`. A signed-in viewer owns 10 designs of 20 photos each, so the editor's assets are a library of 200. Each round opens the next design in a real editor store, wired as the editor wires it, draws its 20 photos and closes it. Images are a stand-in holding 256 KB, about what a 256×256 decoded bitmap takes (Node has no `Image`). Memory is the JS heap plus array buffers, read after a full GC, compared from round 2 to round 10. Code from before this fix runs with the wiring its hook had (every asset to `setAssetUrls`). Each was run twice with the same numbers.
+
+|  | heap + array buffers, round 2 | round 10 | growth, round 2 → 10 |
+| --- | --- | --- | --- |
+| `main` at `728e2e2` | 23.91 MB | 64.02 MB | **40.11 MB** (160 new photos, all kept) |
+| first cut, `880b643` | 23.89 MB | 64.01 MB | **40.12 MB** (the library was pinned) |
+| this branch | 19.11 MB | 19.17 MB | **0.06 MB** |
+
+**Fix.**
+
+- `setAssetUrls` is only the assetId → URL lookup again, for every asset the editor knows. Exports still find a library photo.
+- Images stay decoded only while something pins them, by owner:
+  - `"editor"`: the URLs of the photos the open design's pages use, every page and hidden ones included (`watchEditorImages` in `lib/editor/editor-images.ts`, re-pinned when assets, pages or the page on screen change, unpinned when the editor closes).
+  - `version:<id>`: a version preview's photos while it's on screen (`holdImages`).
+- Of everything not pinned, the 16 used most recently stay, so going back to the last design is quick; older ones are dropped from both maps. The trim runs when a decode finishes and whenever pins change.
+- Reading an image (`getLoadedImage`, or `loadImage` on a cached URL) marks it as used. Only decoded images are dropped, never a load in flight. Dropping the cache's reference never blanks a picture on screen: a mounted node holds its own element, and a remount decodes again from the browser's HTTP cache.
+
+**Tests.** `lib/editor/image-cache.test.ts` (8) and `lib/editor/editor-images.test.ts` (6, a real editor store).
+
+- On `728e2e2`, the first cut's 6 cache tests gave **2 failed | 4 passed (6)**:
+  - `forgets decoded images of designs no longer open past the limit`: main kept 40, not 16.
+  - `keeps the closed-design images used most recently`: main kept all 20.
+- On `880b643` (with its hook's wiring in place of `editor-images.ts`), these fail on behaviour:
+  - `doesn't keep an image decoded just because its URL is known`: 40 kept, not 16.
+  - `keeps the design's photos decoded, not the viewer's whole library`: 40 library photos kept, not 16.
+  - `lets a photo go once no page uses it`, and `lets the design's photos go when the editor closes`.
+  - 5 more fail only because `pinImages` didn't exist yet.
+- Guards: the open design is kept however many photos it has; a closed design under the limit is kept whole; a load in flight is never dropped; a failed load can be tried again; exports find every asset's URL; another page's photos stay; a version preview's stay until it closes.
+
+Seeded breaks of the fix, each caught (tests failing, of 13; the last two of 14):
+
+| Break                                               | Failing |
+| --------------------------------------------------- | ------- |
+| No pinning                                          | 7       |
+| Dropping in-flight loads                            | 4       |
+| Keeping the promise when dropping the image         | 1       |
+| No refresh on read                                  | 1       |
+| No trim when pins change                            | 1       |
+| Pinning every asset the store knows (the first cut) | 2       |
+| Pinning only the page on screen                     | 1       |
+| Re-pinning only when assets change                  | 1       |
+| No unpin when the editor closes                     | 1       |
+| Lookup holding only what pages use                  | 1       |
+| A preview hold that pins nothing                    | 1       |
+| A new pin keeping the owner's old ones              | 3       |
+| Unpinning one owner with `pins.clear()`             | 1       |
+| Unpinning one owner's URLs from every owner         | 1       |
+
+The guard "a closed design that fits under the limit" was added after a first cut sliced with a negative count and dropped images under the limit; it fails on that cut.
+
+After Neon's review of PR #23 (NOT PASS: 1 major, 1 minor), both findings were fixed in the same PR:
+
+- **F1 (major):** the first cut pinned every asset the editor knows, and for a signed-in viewer that is their whole library, so switching between their own designs evicted nothing (Neon: 40.06 MB on `880b643` with 200 library photos). Pins now come from what the pages use, plus a mounted version preview. The soak now uses the signed-in shape and shows the first cut at 40.12 MB.
+- **F2 (minor):** the first cut's tests on `728e2e2` are 2 failed | 4 passed (6), not "2 failed | 3 passed".
+
+Neon's re-review at `c46efe5` (PASS, 1 minor; it re-ran the soak independently: 40.11, 40.12 and 0.06 MB) found no test for two owners pinning one URL, so `unpinImages` calling `pins.clear()` would have passed every test: closing a version preview would have unpinned photos the editor behind it still draws. `keeps a photo two owners pin when one of them lets go` covers it, and fails on both `pins.clear()` and on dropping the owner's URLs from every owner (1 failed | 13 passed each).
+
+**Not in this slice.**
+
+- How much memory a browser really spends on a decoded image (it can discard decoded data itself) stays **not measurable** here: there's no `.env.local`, database or storage for the live editor.
+- The AI model's idle disposal (step 2); listener, animation-frame, object-URL and WebGL lifecycles (step 3); the store, collab and export soaks (step 1); the browser soak script (step 5).
+
+Measured after (this branch): 3 of 7 listed caches fixed, 3 shown bounded, 1 left (the resident AI model); 131 test files (1,208 tests and 1 expected fail), all passing; `lib/` lines covered 69.21%.
 
 ## Result (fill in after the run)
 
