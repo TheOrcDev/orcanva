@@ -195,6 +195,37 @@ After Neon's review of PR #29 (PASS, 1 minor), fixed in the same PR:
 
 - **F1:** the `lib/auth` and `lib/email` ignores are marked temporary in `knip.jsonc` and above, with the 7 symbols to un-export and the follow-up to drop them.
 
+### Slice 3: what Tailwind reads
+
+Slice 1 kept `plans/` and `docs/` out of Tailwind's scan. It still read 57 other files no page is built from: the vendored skills in `.agents/` and `.claude/` (their docs and showcase files) and every other markdown file (`README.md`, `mcp/README.md`, `AGENTS.md`, `CLAUDE.md`, `DEVELOPMENT.md`, the PR template). `app/globals.css` now leaves those out too (`@source not "../.agents"`, `"../.claude"`, `"../**/*.md"`). Tailwind's scan goes from 943 files to 886.
+
+**What the stylesheet loses.** `pnpm build` on `main` (`b778609`) and on this branch, then the main CSS file compared rule by rule:
+
+|              |  `main` | this branch |                         change |
+| ------------ | ------: | ----------: | -----------------------------: |
+| Bytes        | 180,064 |     167,891 |                −12,173 (−6.8%) |
+| Gzip −9      |  27,562 |      25,599 |                         −1,963 |
+| Brotli −q 11 |  22,326 |      20,757 |                         −1,569 |
+| Rules        |   1,736 |       1,655 | 83 gone, 2 changed, none added |
+
+- **47 utility classes** (the 81 utility rules among the 83). Among them: the shadcn skill's demo colours (`bg-blue-500`, `text-emerald-600` and others), its `scroll-fade` and `shimmer` utilities, `font-bold`, `space-y-4`, `w-10`, `pr-4`, `hover:bg-accent` and `z-[999]`. The slice 2 estimate of 67 counted 20 decimal numbers from CSS values as classes; 47 is the real count.
+- **The keyframes only those utilities used**: 4 `scroll-fade-reveal-*` and `tw-shimmer`.
+- **The 2 changed rules only lose declarations.** The theme `:root` loses 23 variables only those classes referenced, such as `--color-blue-500`, `--radius-md`, `--shadow-sm` and `--font-weight-bold`. The properties layer loses 3 (`--tw-border-spacing-x`, `-y`, `--tw-space-y-reverse`), and their 3 `@property` rules go too.
+
+**No page uses them, checked the way Neon checked `drop-shadow`:**
+
+- **Not written anywhere in the code.** Each of the 47 was searched as a whole token in `app`, `components`, `lib`, `hooks`, `mcp`, `public`, `assets`, `scripts`, `types`, `drizzle`, `proxy.ts` and `next.config.ts`: no hits. That matches Tailwind, which still reads all of those and generates none of the 47.
+- **Not built at runtime.** No `className` is a template literal. No `-${` interpolation in the code makes a class (the 8 there build ids, keys and variant names). No class string is concatenated, and nothing sets `classList` or `className` by hand.
+- **The 23 variables aren't read.** Each is only defined, in `globals.css`'s `@theme inline`, which inlines the values into the utilities that use them. None of them appears in the branch's CSS or any of its JavaScript chunks. On `main`, `--radius-md`, `--shadow-sm` and `--color-warning` appear in no JavaScript either.
+
+**Everything else is the same.** All 103 other files in `.next/static` (56 JS chunks, 44 assets, 3 build-ID manifests) are identical, and so are the other 2 CSS files and all 876 server chunks. In `.next/server/app`, 450 files are byte-identical, 122 differ only in the build ID and the CSS file name, and 22 traces differ only in the hash of a manifest that names the CSS file. The HTML class lists don't change; only the stylesheet does.
+
+**Test that fails on the old code.** `tailwind-sources.test.ts` now also requires that no file in `.agents/` or `.claude/`, and no `.md` file, is among those Tailwind's scanner reads. With `main`'s `globals.css` it fails and lists 57 files; on this branch it passes.
+
+`pnpm lint`, `pnpm knip`, `pnpm typecheck`, `pnpm test:coverage` (134 files, 1,215 passed and 1 expected fail), `pnpm coverage:check`, `pnpm build` (every stage, 46/46 pages) and `pnpm build:check` pass. Lines: 93,605 → 93,614 (+9: 5 in `globals.css`, a net 4 in the test). This slice removes shipped bytes, not source lines.
+
+**Not done.** Exports only tests use (68 and 9 types) stay. Each needs its test looked at, so it isn't cheap, and removing them changes no shipped byte.
+
 ## Result (fill in after the run)
 
 - After value:
