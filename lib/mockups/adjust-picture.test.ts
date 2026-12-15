@@ -167,6 +167,29 @@ describe("preloadOnce", () => {
   });
 });
 
+describe("preloadOnce's value", () => {
+  it("is there once the code arrives, telling who listens, and not after a failure", async () => {
+    let attempt = 0;
+    const code = preloadOnce(() => {
+      attempt += 1;
+      return attempt === 1
+        ? Promise.reject(new Error("chunk failed"))
+        : Promise.resolve("controls");
+    });
+    const heard = vi.fn();
+    const stop = code.subscribe(heard);
+
+    await expect(code.load()).rejects.toThrow("chunk failed");
+    expect(code.value()).toBeUndefined();
+    expect(heard).not.toHaveBeenCalled();
+
+    await code.load();
+    expect(code.value()).toBe("controls");
+    expect(heard).toHaveBeenCalledOnce();
+    stop();
+  });
+});
+
 describe("readiness", () => {
   it("is ready only while every part is mounted", async () => {
     const mounted = readiness(PARTS);

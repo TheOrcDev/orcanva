@@ -457,11 +457,19 @@ export const DeviceMockupTool = () => {
     return restoring === "failed" ? "unreadable" : "lost";
   };
 
+  // Bumped when the dialog closes, so only the latest choice navigates
+  const leaving = useRef(0);
+
   // Opens or closes the dialog on its own state, dropping ?use= (done with
   // once the dialog has shown): closed, it stays closed, and left open as
   // the page goes, Back from the editor doesn't reopen it over a stash
   // that's been taken
   const keepDialog = (open: boolean) => {
+    if (!open) {
+      // A destination still on its way (a new design being made) no longer
+      // takes the viewer anywhere
+      leaving.current += 1;
+    }
     setDialogOpen(open);
     if (resumeUse && device) {
       showDevice(device.id);
@@ -521,6 +529,8 @@ export const DeviceMockupTool = () => {
     if (!device) {
       return;
     }
+    leaving.current += 1;
+    const choice = leaving.current;
     const token = handoffToken.current ?? newHandoffToken();
     handoffToken.current = token;
     if (!(await stash(token, device.id))) {
@@ -533,6 +543,9 @@ export const DeviceMockupTool = () => {
         handoff: token,
       });
       destination = made.id;
+    }
+    if (choice !== leaving.current) {
+      return;
     }
     if (resumeUse) {
       keepDialog(true);

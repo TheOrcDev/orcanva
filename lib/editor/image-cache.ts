@@ -1,5 +1,6 @@
 import type { DesignDocument } from "@/lib/document/schema";
 import type { EditorAsset } from "@/lib/editor/store";
+import { drawnPictureIds } from "@/lib/export/drawn-pictures";
 import {
   IMAGE_PREPARE_TIMEOUT_MS,
   registerRenderPreparer,
@@ -176,17 +177,7 @@ export const setAssetResolver = (
 // The photos the document shows. A hidden element or one at 0% opacity adds
 // no pixels (a download ignores its marks), so an export doesn't wait on
 // its picture.
-const photoIds = (document: DesignDocument): string[] =>
-  document.elements.flatMap((element) =>
-    (element.type === "image" ||
-      element.type === "frame" ||
-      element.type === "mockup") &&
-    element.visible &&
-    element.opacity > 0 &&
-    element.assetId
-      ? [element.assetId]
-      : []
-  );
+const photoIds = drawnPictureIds;
 
 // A collaborator's fresh upload: find its URL before drawing
 const lookUpUnknown = async (ids: readonly string[]): Promise<void> => {

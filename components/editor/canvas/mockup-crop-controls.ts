@@ -6,8 +6,9 @@ import { preloadOnce, startAdjusting } from "@/lib/mockups/adjust-picture";
 const MOUNT_TIMEOUT_MS = 5000;
 
 // The overlay and toolbar shown while a mockup's picture is adjusted, in a
-// chunk of their own (WorkspaceStage shows them with next/dynamic, from the
-// same modules). The editor fetches it as it opens.
+// chunk of their own (WorkspaceStage shows them through mockup-crop-slots,
+// once it has arrived). The editor fetches it as it opens; a failed fetch
+// leaves the editor working and is tried again when adjusting starts.
 export const mockupCropControls = preloadOnce(() =>
   Promise.all([
     import("@/components/editor/canvas/mockup-crop-overlay"),

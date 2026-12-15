@@ -123,6 +123,12 @@ export const uploadImagesToCanvas = async (
   at?: Point,
   targetId?: string
 ): Promise<UploadFailure[]> => {
+  // A picture for the element whose crop or picture is being adjusted keeps
+  // that adjustment first, so the target is recorded as it then is (a
+  // reframe made while adjusting doesn't count as someone else's change)
+  if (targetId && store.getState().cropTargetId === targetId) {
+    store.getState().finishCrop(true);
+  }
   // Before anything waits, so it's where the files were added
   const spot = recordSpot(store, targetId);
   store.getState().adjustUploads(files.length);

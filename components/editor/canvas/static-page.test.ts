@@ -3,11 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createOffscreenRenderer } from "@/components/editor/canvas/static-page";
 import { createDocument, createMockupElement } from "@/lib/document/factories";
-import { TEST_PHONE } from "@/lib/document/mockup-test-devices";
 import { setAssetResolver } from "@/lib/editor/image-cache";
 import { createEditorStore } from "@/lib/editor/store";
 import type { EditorAsset, EditorStoreApi } from "@/lib/editor/store";
 import { renderPage } from "@/lib/export/render-page";
+import { DEFAULT_DEVICE } from "@/lib/mockups/catalog";
 
 vi.mock(import("@/lib/export/render-page"), async (original) => ({
   ...(await original()),
@@ -79,7 +79,9 @@ const drawOffscreen = async (
   });
   const document = {
     ...createDocument(PAGE),
-    elements: [createMockupElement(PAGE, TEST_PHONE, assetId, PAGE)],
+    // A device the catalog knows: an unknown one draws a grey box, so its
+    // picture isn't fetched
+    elements: [createMockupElement(PAGE, DEFAULT_DEVICE, assetId, PAGE)],
   };
   await render(document, { format: "png", pixelRatio: 1 });
   return { drawnWith, store: stores.at(-1) };

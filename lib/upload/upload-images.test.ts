@@ -401,6 +401,26 @@ const adjust = (store: EditorStoreApi, id: string) => {
 const shownOn = (store: EditorStoreApi, pageId: string, id: string) =>
   elementsOn(store, pageId).find((element) => element.id === id);
 
+describe("uploads for the mockup being adjusted", () => {
+  it("replace its picture, keeping the reframe made while adjusting", async () => {
+    const mockup = createMockupElement(
+      PAGE,
+      TEST_PHONE,
+      OTHER_ASSET.id,
+      OTHER_ASSET
+    );
+    const store = twoPagesWith(mockup);
+    store.getState().startCrop(mockup.id);
+    store.getState().change((doc) => setMockupCrop(doc, mockup.id, REFRAMED));
+    await dropWhile(store, mockup.id, () => null);
+    expect(store.getState().cropTargetId).toBeNull();
+    // Filled in place, not a second mockup beside it
+    expect(elementsOn(store, "d")).toMatchObject([
+      { assetId: ASSET.id, id: mockup.id, type: "mockup" },
+    ]);
+  });
+});
+
 describe("uploads finishing while something else is being adjusted", () => {
   it("keep their picture when the adjustment is cancelled", async () => {
     const { cropped, store, target } = twoMockups();

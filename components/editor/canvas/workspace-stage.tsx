@@ -1,7 +1,6 @@
 "use client";
 
 import type Konva from "konva";
-import dynamic from "next/dynamic";
 import {
   Fragment,
   useCallback,
@@ -28,6 +27,10 @@ import {
   mockupCropControls,
   startCropping,
 } from "@/components/editor/canvas/mockup-crop-controls";
+import {
+  MockupCropOverlaySlot,
+  MockupCropToolbarSlot,
+} from "@/components/editor/canvas/mockup-crop-slots";
 import { MockupHint } from "@/components/editor/canvas/mockup-hints";
 import { PageCropOverlay } from "@/components/editor/canvas/page-crop-overlay";
 import { RemoteSelections } from "@/components/editor/canvas/remote-selections";
@@ -115,24 +118,6 @@ import type {
 import { pagePointAt, panToPin } from "@/lib/editor/viewport";
 import { graphicEntrySchema } from "@/lib/graphics/entry";
 import type { GraphicEntry } from "@/lib/graphics/entry";
-
-// Used only while a mockup's picture is being adjusted, so they're split
-// from the editor's main chunk and load after it (mockupCropControls
-// fetches them as the editor opens, and adjusting waits for them)
-const MockupCropOverlay = dynamic(
-  () =>
-    import("@/components/editor/canvas/mockup-crop-overlay").then(
-      (mod) => mod.MockupCropOverlay
-    ),
-  { ssr: false }
-);
-const MockupCropToolbar = dynamic(
-  () =>
-    import("@/components/editor/mockup-crop-toolbar").then(
-      (mod) => mod.MockupCropToolbar
-    ),
-  { ssr: false }
-);
 
 const PINCH_ZOOM_SPEED = 0.01;
 
@@ -878,7 +863,7 @@ export const WorkspaceStage = () => {
     >
       <WorkspaceOverlays />
       {cropping ? <CropToolbar element={cropping} /> : null}
-      <MockupCropToolbar element={croppingMockup} />
+      <MockupCropToolbarSlot element={croppingMockup} />
       {erasing && eraseMode ? <EraseToolbar mode={eraseMode} /> : null}
       {pageCrop ? <PageCropToolbar box={pageCrop} /> : null}
       {commentMode && !pageCrop ? (
@@ -957,7 +942,7 @@ export const WorkspaceStage = () => {
           </Layer>
           <Layer>
             <Group x={origin.x} y={origin.y} scaleX={zoom} scaleY={zoom}>
-              <MockupCropOverlay
+              <MockupCropOverlaySlot
                 element={croppingMockup}
                 pinchRef={mockupPinchRef}
                 zoom={zoom}

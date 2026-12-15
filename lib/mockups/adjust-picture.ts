@@ -6,29 +6,43 @@ import { findDevice } from "@/lib/mockups/catalog";
 
 // Code fetched once, shared by everything waiting for it. A fetch that
 // fails is tried again by the next `load`.
-export interface Preload {
+export interface Preload<T = unknown> {
   done: () => boolean;
   load: () => Promise<void>;
+  // Told once the code has arrived (useSyncExternalStore)
+  subscribe: (listener: () => void) => () => void;
+  // What arrived, or undefined until then
+  value: () => T | undefined;
 }
 
-export const preloadOnce = (fetch: () => Promise<unknown>): Preload => {
+export const preloadOnce = <T>(fetch: () => Promise<T>): Preload<T> => {
   let loading: Promise<void> | undefined;
-  let loaded = false;
+  let value: T | undefined;
+  const listeners = new Set<() => void>();
   const run = async () => {
     try {
-      await fetch();
-      loaded = true;
+      value = await fetch();
     } catch (error) {
       loading = undefined;
       throw error;
     }
+    for (const listener of listeners) {
+      listener();
+    }
   };
   return {
-    done: () => loaded,
+    done: () => value !== undefined,
     load: () => {
       loading ??= run();
       return loading;
     },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    value: () => value,
   };
 };
 
