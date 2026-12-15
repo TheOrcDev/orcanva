@@ -6,12 +6,12 @@ const RGB_COLOR =
 const OPAQUE = 255;
 
 // Opens the browser's eyedropper
-export type OpenEyeDropper = () => Promise<ColorSelectionResult>;
+type OpenEyeDropper = () => Promise<ColorSelectionResult>;
 
 export const eyeDropperSupported = (): boolean =>
   typeof window !== "undefined" && typeof window.EyeDropper === "function";
 
-export const openEyeDropper: OpenEyeDropper = () => {
+const openEyeDropper: OpenEyeDropper = () => {
   const EyeDropperApi = window.EyeDropper;
   if (!EyeDropperApi) {
     return Promise.reject(new Error("This browser has no eyedropper"));

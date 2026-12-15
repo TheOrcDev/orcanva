@@ -2,8 +2,8 @@
 // is. Neighbouring tiles overlap and are blended across the overlap, which
 // hides the model's edge effects and leaves no seams.
 
-export const TILE_SIZE = 256;
-export const TILE_OVERLAP = 16;
+const TILE_SIZE = 256;
+const TILE_OVERLAP = 16;
 
 // A part of the source image, in its pixels
 export interface Tile {
@@ -46,7 +46,7 @@ export const tileGrid = (
 };
 
 // A rectangle of the upscaled image, in its pixels
-export interface OutputRect {
+interface OutputRect {
   x: number;
   y: number;
   width: number;

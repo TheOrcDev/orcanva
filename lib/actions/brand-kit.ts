@@ -19,7 +19,7 @@ import { assets, brandKitItems } from "@/lib/db/schema";
 // that account's rows. None of them call refresh(): from the editor that
 // would load the whole design again. They return the kit instead.
 
-export interface BrandKitResult {
+interface BrandKitResult {
   kit: BrandKit;
   // Why the kit didn't change, for the person; null when it did
   error: string | null;

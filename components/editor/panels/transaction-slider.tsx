@@ -6,7 +6,7 @@ import { useEditorStoreApi } from "@/components/editor/editor-store-context";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Slider } from "@/components/ui/slider";
 
-export interface TransactionSliderProps {
+interface TransactionSliderProps {
   label: string;
   value: number;
   min: number;

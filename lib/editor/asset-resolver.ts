@@ -30,7 +30,7 @@ export const unknownAssetIds = (
   return [...wanted].filter((id) => !(known.has(id) || skip(id)));
 };
 
-export interface AssetResolver {
+interface AssetResolver {
   // Settles once each id was found or reported missing (or the lookup
   // failed, in which case a later call asks again)
   resolve: (ids: readonly string[]) => Promise<void>;

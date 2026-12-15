@@ -1,7 +1,7 @@
 import { UploadError } from "@/lib/upload/prepare-image";
 
 // Shown at 24 to 80 CSS px; 256 stays sharp on 3× screens
-export const AVATAR_SIZE = 256;
+const AVATAR_SIZE = 256;
 const AVATAR_QUALITY = 0.9;
 // JPEG has no transparency: see-through pixels become white, not black
 const AVATAR_BACKDROP = "#ffffff";

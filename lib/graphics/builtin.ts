@@ -8,7 +8,7 @@ import type { GraphicEntry } from "@/lib/graphics/entry";
 // drawn as paths, and nothing copies a platform logo. The catalog lists
 // them as stickers too, with the rest in assets/graphics/stickers/
 // (scripts/build-graphics.ts).
-export interface BuiltinGraphic extends GraphicEntry {
+interface BuiltinGraphic extends GraphicEntry {
   keywords: string[];
 }
 

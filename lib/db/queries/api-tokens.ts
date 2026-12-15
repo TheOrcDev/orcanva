@@ -6,7 +6,7 @@ import { authUsers } from "@/lib/db/auth-schema";
 import { getDb } from "@/lib/db/client";
 import { apiTokens } from "@/lib/db/schema";
 
-export interface ApiTokenListItem {
+interface ApiTokenListItem {
   id: string;
   name: string;
   prefix: string;

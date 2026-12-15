@@ -13,7 +13,7 @@ export const TEXT_EFFECTS = [
   { kind: "lift", label: "Lift" },
 ] as const;
 
-export type TextEffectKind = (typeof TEXT_EFFECTS)[number]["kind"];
+type TextEffectKind = (typeof TEXT_EFFECTS)[number]["kind"];
 
 const DEFAULT_COLORS: Record<TextEffectKind, string> = {
   echo: "#111111",
@@ -46,7 +46,7 @@ const CLEAR = "rgba(0, 0, 0, 0)";
 const GLITCH_MAGENTA = "#ff2bd6";
 
 // Draws the text once with a paint, shifted by dx, dy
-export type DrawText = (paint: TextPaint, dx: number, dy: number) => void;
+type DrawText = (paint: TextPaint, dx: number, dy: number) => void;
 
 // Device pixels per page unit on each axis: the text's absolute scale (zoom
 // included) times the canvas's pixel ratio
@@ -55,7 +55,7 @@ export interface DeviceScale {
   y: number;
 }
 
-export interface Shadow {
+interface Shadow {
   blur: number;
   offsetX: number;
   offsetY: number;

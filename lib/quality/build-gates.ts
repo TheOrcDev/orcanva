@@ -14,7 +14,7 @@ export interface PageFacts {
   scripts: string[];
 }
 
-export interface Gate {
+interface Gate {
   name: string;
   measured: string;
   threshold: string;

@@ -1,4 +1,5 @@
-// Knip finds unused files and dependencies (plan 02). `pnpm knip` runs it in CI.
+// Knip finds unused files, dependencies and exports (plan 02). `pnpm knip`
+// runs it in CI.
 {
   "$schema": "https://unpkg.com/knip@5.88.1/schema.json",
   "entry": [
@@ -17,6 +18,22 @@
   "drizzle": false,
   // Agent skills are vendored from upstream and managed by skills-lock.json
   "ignore": ["**/.agents/skills/**", "**/.claude/skills/**"],
+  "ignoreIssues": {
+    // The shadcn CLI owns components/ui: its files keep every part upstream
+    // exports, so `shadcn add` stays drop-in
+    "components/ui/**": ["exports", "types"],
+    // Owner decisions pending on the tables code (plan 02 leaves it alone)
+    "lib/table/**": ["exports", "types"],
+    // TEMPORARY: auth and email are out of plan 02's scope, so these mute
+    // the export checks for the whole folders, new exports included. Each
+    // flagged symbol is used in its own file and only needs `export` taken
+    // off: API_TOKEN_BYTES, API_TOKEN_DISPLAY_PREFIX_LENGTH (api-token.ts),
+    // GUEST_DESIGNS_PER_HOUR (new-design.ts), DesignAccess (access.ts),
+    // CommentMention, OutgoingEmail, ShareInvite (lib/email). Do that and
+    // drop both lines once auth and email are in scope.
+    "lib/auth/**": ["exports", "types"],
+    "lib/email/**": ["exports", "types"],
+  },
   "ignoreDependencies": [
     // oxlint loads it by name from ultracite/oxlint/shadcn's jsPlugins
     "@shadcn/lint",

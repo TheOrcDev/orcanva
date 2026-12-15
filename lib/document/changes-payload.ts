@@ -74,7 +74,7 @@ export const changesPayload = z.object({
   size: z.object({ height: canvasSize, width: canvasSize }).optional(),
 });
 
-export type ChangesPayload = z.output<typeof changesPayload>;
+type ChangesPayload = z.output<typeof changesPayload>;
 
 export interface ElementWriteInput {
   data: DesignElement;

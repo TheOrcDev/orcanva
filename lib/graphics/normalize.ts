@@ -23,7 +23,7 @@ const refuse = (reason: string): never => {
   throw new UnsupportedSvgError(reason);
 };
 
-export interface NormalizeOptions {
+interface NormalizeOptions {
   // What currentColor paints when the file doesn't set a colour
   currentColor: string;
   // Decimals kept in path data

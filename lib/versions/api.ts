@@ -5,7 +5,7 @@ import type { VersionSummary } from "@/lib/versions/schema";
 // The editor's calls to the version history routes
 // (app/api/designs/[id]/versions)
 
-export class VersionRequestError extends Error {
+class VersionRequestError extends Error {
   // The server's answer; null when it couldn't be reached
   readonly status: number | null;
 
@@ -51,7 +51,7 @@ const send = async (url: string, init?: RequestInit): Promise<Response> => {
 
 const versionsUrl = (designId: string) => `/api/designs/${designId}/versions`;
 
-export interface VersionPage {
+interface VersionPage {
   versions: VersionSummary[];
   // Pass as `before` for the next page; null on the last
   next: string | null;
@@ -91,7 +91,7 @@ export const uploadVersionThumbnail = async (
   });
 };
 
-export interface VersionPreviewData {
+interface VersionPreviewData {
   version: VersionSummary;
   content: VersionContent;
   // The images it shows that the server has

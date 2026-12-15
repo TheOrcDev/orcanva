@@ -5,13 +5,13 @@ const DAY_MS = 24 * HOUR_MS;
 
 // Auto versions: every one from the last day, then the newest of each hour
 // for a week, then the newest of each day for a month
-export const KEEP_ALL_MS = DAY_MS;
-export const KEEP_HOURLY_MS = 7 * DAY_MS;
-export const KEEP_DAILY_MS = 30 * DAY_MS;
+const KEEP_ALL_MS = DAY_MS;
+const KEEP_HOURLY_MS = 7 * DAY_MS;
+const KEEP_DAILY_MS = 30 * DAY_MS;
 // Restore versions, which let a restore be undone
-export const KEEP_RESTORES_MS = 30 * DAY_MS;
+const KEEP_RESTORES_MS = 30 * DAY_MS;
 // What one design's versions may take up, by their size_bytes
-export const VERSION_BUDGET_BYTES = 50 * 1024 * 1024;
+const VERSION_BUDGET_BYTES = 50 * 1024 * 1024;
 
 export interface StoredVersion {
   id: string;

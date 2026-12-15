@@ -62,7 +62,7 @@ export const homeStructuredData = (
 });
 
 // Something a page lists, like a template: its name and a picture of it
-export interface ListedItem {
+interface ListedItem {
   description?: string;
   image: string;
   name: string;

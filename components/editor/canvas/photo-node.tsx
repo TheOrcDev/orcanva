@@ -24,7 +24,7 @@ interface PhotoLook {
   cornerRadius: number;
 }
 
-export interface PhotoNodeProps extends PhotoLook {
+interface PhotoNodeProps extends PhotoLook {
   assetId: string;
 }
 

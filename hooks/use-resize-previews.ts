@@ -13,12 +13,12 @@ import { waitForFonts } from "@/lib/fonts/loader";
 
 // The longer side of a preview, in image px (about 160 CSS px on a 2×
 // screen)
-export const PREVIEW_SIDE = 320;
+const PREVIEW_SIDE = 320;
 const PREVIEW_QUALITY = 0.8;
 // How long the choices must settle before drawing
 const PREVIEW_DELAY_MS = 250;
 
-export interface PreviewSize extends Size {
+interface PreviewSize extends Size {
   id: string;
 }
 

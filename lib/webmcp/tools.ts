@@ -77,7 +77,7 @@ export interface EditorToolDeps {
 }
 
 // MCP's tool result shape, which WebMCP agents and bridges read
-export type ToolResult =
+type ToolResult =
   | { content: { type: "text"; text: string }[]; isError?: boolean }
   | { content: { type: "image"; data: string; mimeType: string }[] };
 

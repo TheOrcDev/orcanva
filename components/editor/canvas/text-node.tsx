@@ -33,12 +33,9 @@ import { fitTextElement } from "@/lib/text/fit";
 import { layoutText } from "@/lib/text/layout";
 import type { StyledRun, TextLayout } from "@/lib/text/layout";
 
-export const displayText = (element: TextElement): string =>
-  element.uppercase ? element.text.toUpperCase() : element.text;
-
 // Konva strokes are centered on the glyph edge and the fill is painted on
 // top, so the visible outline is half the stroke.
-export const textStrokeWidth = (element: TextElement): number =>
+const textStrokeWidth = (element: TextElement): number =>
   element.stroke ? element.stroke.widthEm * element.fontSize * 2 : 0;
 
 export const HIGHLIGHT_NODE_NAME = "text-highlight";
@@ -71,7 +68,7 @@ const textOffsetX = (
 
 // What the text shape draws from. It lives on the node, so a side handle
 // can re-wrap the text live by changing only the node's width.
-export interface TextShapeInput {
+interface TextShapeInput {
   runs: StyledRun<RunStyle>[];
   // The text's own style: every line makes room for it
   strut: RunStyle;
@@ -191,7 +188,7 @@ const curvedLayouts = new WeakMap<
   { input: TextShapeInput; layout: CurvedLayout<RunStyle> }
 >();
 
-export const curvedLayoutOf = (node: Konva.Node): CurvedLayout<RunStyle> => {
+const curvedLayoutOf = (node: Konva.Node): CurvedLayout<RunStyle> => {
   const input = node.getAttr("textInput") as TextShapeInput;
   const cached = curvedLayouts.get(node);
   if (cached?.input === input) {

@@ -6,9 +6,9 @@ import { registerRenderPreparer } from "@/lib/export/prepare";
 
 // Runs one owner's work: true when done, false to try again next frame
 // (its photo node isn't ready)
-export type EffectsWork = () => boolean;
+type EffectsWork = () => boolean;
 
-export interface EffectsScheduler {
+interface EffectsScheduler {
   // Does the owner's latest work on the next frame (earlier requests in
   // the same frame are dropped)
   request: (owner: object, work: EffectsWork) => void;

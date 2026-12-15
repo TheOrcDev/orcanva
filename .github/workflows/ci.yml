@@ -40,7 +40,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
-      # Unused files and dependencies (knip.jsonc)
+      # Unused files, dependencies and exports (knip.jsonc)
       - run: pnpm knip
       - run: pnpm typecheck
       # The tests, with coverage; then lib/ and each of its directories

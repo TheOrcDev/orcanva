@@ -33,14 +33,14 @@ export interface PdfExpectation {
   images: (Size & { components: number })[];
 }
 
-export interface PdfImageRow extends Size {
+interface PdfImageRow extends Size {
   page: number;
   color: string;
   components: number;
   encoding: string;
 }
 
-export interface PdfInfo {
+interface PdfInfo {
   title: string | null;
   pageCount: number;
   pages: Size[];
@@ -54,7 +54,7 @@ export interface ZipEntryExpectation {
   dateTime: number[];
 }
 
-export interface ZipEntryReport {
+interface ZipEntryReport {
   name: string;
   size: number;
   dateTime: number[];
@@ -63,7 +63,7 @@ export interface ZipEntryReport {
 
 // Python's zipfile, run by the script: every entry, and the first entry
 // whose CRC-32 doesn't match its bytes (testzip; null when all match)
-export interface PythonZipReport {
+interface PythonZipReport {
   entries: ZipEntryReport[];
   badCrc: string | null;
 }

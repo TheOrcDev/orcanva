@@ -44,7 +44,7 @@ export interface TextSize extends Size {
 
 // A text's box as laid out: its wrap width × its lines' height, or its
 // arc's box
-export type MeasureText = (text: TextElement) => TextSize;
+type MeasureText = (text: TextElement) => TextSize;
 
 // What a text covers on the page: its longest line rather than its whole
 // wrap width
@@ -141,7 +141,7 @@ const scaleLineStroke = (width: number, factor: number) =>
 // about their top-left corner, so this keeps a turned one's look too.
 // Text and stroke widths in em, graphics' outlines and line weights, and
 // crops are relative, so they need nothing.
-export const scaleElementEvenly = <T extends DesignElement>(
+const scaleElementEvenly = <T extends DesignElement>(
   element: T,
   factor: number,
   origin: Point,

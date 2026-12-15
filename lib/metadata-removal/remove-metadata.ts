@@ -5,7 +5,7 @@ import { cleanWebp, isWebp } from "@/lib/metadata-removal/webp";
 
 export type CleanFormat = "jpg" | "png" | "webp";
 
-export interface CleanImage {
+interface CleanImage {
   blob: Blob;
   // What the file really is, whatever its name says
   format: CleanFormat;

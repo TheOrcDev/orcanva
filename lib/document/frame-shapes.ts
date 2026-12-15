@@ -3,7 +3,7 @@
 // a client that doesn't know a newer shape draws a square instead of
 // dropping the frame.
 
-export interface FrameShape {
+interface FrameShape {
   id: string;
   label: string;
   path: string;

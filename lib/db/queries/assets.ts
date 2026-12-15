@@ -95,6 +95,9 @@ export const listDesignAssets = async (
 // admin's Delete for everyone removes uploaded files yet, on purpose while
 // they're shown (findImageFamily); any cleanup or library delete must check
 // this first.
+// Nothing calls it yet: it's the check DEVELOPMENT.md promises for any
+// cleanup or library delete, kept for that
+/** @public */
 export const isAssetReferenced = async (id: string): Promise<boolean> => {
   const result = await getDb().execute<{ referenced: boolean }>(sql`
     WITH family AS (

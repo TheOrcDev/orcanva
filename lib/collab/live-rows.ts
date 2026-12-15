@@ -95,7 +95,7 @@ export const pageFromRow = (
 export const isNewerDocument = (row: LivePageRow): boolean =>
   row.version > DOCUMENT_VERSION;
 
-export interface RestoreMark {
+interface RestoreMark {
   // designs.restore_seq
   seq: number;
   // Who restored last

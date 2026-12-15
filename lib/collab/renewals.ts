@@ -18,7 +18,7 @@ export const RENEWAL_WINDOW_MS = 250;
 // expire: one kept for up to 20 seconds still has 30 seconds or more left
 export const RENEWAL_REUSE_MS = 20_000;
 
-export interface RenewalBatcher<Sealed extends object> {
+interface RenewalBatcher<Sealed extends object> {
   // A freshly sealed query for one live query
   renew: <Name extends keyof Sealed & string>(
     name: Name

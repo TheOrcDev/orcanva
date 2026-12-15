@@ -12,7 +12,7 @@ const EDITOR = "editor";
 // The URLs of the photos these documents draw, hidden ones included (showing
 // one again shouldn't decode it again). The editor's assets are the viewer's
 // whole library plus the design's, so only what a page uses counts.
-export const imageUrlsOf = (
+const imageUrlsOf = (
   documents: readonly DesignDocument[],
   assets: readonly EditorAsset[]
 ): string[] => {

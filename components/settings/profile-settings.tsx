@@ -28,7 +28,7 @@ import { MAX_PROFILE_NAME } from "@/lib/collab/identity";
 import { prepareAvatar } from "@/lib/upload/prepare-avatar";
 import { UploadError } from "@/lib/upload/prepare-image";
 
-export interface ProfileSettingsViewer {
+interface ProfileSettingsViewer {
   name: string;
   email: string;
   image: string | null;

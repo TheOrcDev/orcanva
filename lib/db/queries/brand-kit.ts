@@ -25,7 +25,7 @@ export const selectBrandKit = (db: NeonHttpDatabase, ownerId: string) =>
     .where(eq(brandKitItems.ownerId, ownerId))
     .orderBy(asc(brandKitItems.createdAt), asc(brandKitItems.id));
 
-export type BrandKitRows = Awaited<ReturnType<typeof selectBrandKit>>;
+type BrandKitRows = Awaited<ReturnType<typeof selectBrandKit>>;
 
 export const brandKitFromRows = (rows: BrandKitRows): BrandKit =>
   kitFromItems(

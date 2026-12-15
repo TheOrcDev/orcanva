@@ -22,7 +22,7 @@ export interface SyncedState extends DesignContent {
 // live result can briefly lag behind the database. `create` marks writes
 // that bring an element or page into existence: those upsert, while updates
 // only touch a row that still exists, so a delete by someone else wins.
-export interface PendingRow<T> {
+interface PendingRow<T> {
   entry: T | null;
   create: boolean;
   seq: number;
@@ -315,7 +315,7 @@ const overlay = <T>(
 
 // The design as this window should show it: the server's state with our
 // unconfirmed writes on top
-export const shownContent = (
+const shownContent = (
   synced: SyncedState,
   pending: PendingWrites
 ): DesignContent => ({

@@ -6,7 +6,7 @@ import type {
   AiTask,
 } from "@/lib/ai/worker";
 
-export type { AiProgress, AiResults, AiTask } from "@/lib/ai/worker";
+export type { AiProgress, AiResults } from "@/lib/ai/worker";
 
 interface Job {
   resolve: (result: AiResults[AiTask["kind"]]) => void;

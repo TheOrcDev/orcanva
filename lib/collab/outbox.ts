@@ -58,7 +58,7 @@ export class SaveError extends Error {
   }
 }
 
-export type SendChanges = (
+type SendChanges = (
   designId: string,
   request: ChangesRequest,
   options: { keepalive: boolean }
@@ -100,7 +100,7 @@ export interface Outbox {
 
 // Often enough that others see slider scrubs and typing live, rarely enough
 // to coalesce a burst of changes into one request
-export const FLUSH_INTERVAL_MS = 100;
+const FLUSH_INTERVAL_MS = 100;
 const RETRY_DELAYS_MS = [1000, 2000, 5000, 10_000];
 
 export const buildBatch = (

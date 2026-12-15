@@ -163,7 +163,7 @@ export const bakeLineTransform = (
   };
 };
 
-export type ImageEdge = "left" | "right" | "top" | "bottom";
+type ImageEdge = "left" | "right" | "top" | "bottom";
 
 const EDGE_OF_ANCHOR: Record<string, ImageEdge> = {
   "bottom-center": "bottom",

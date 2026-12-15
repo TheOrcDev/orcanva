@@ -22,7 +22,7 @@ const envSchema = z.object({
   STORAGE_BUCKET: z.string().min(1),
 });
 
-export type Env = z.infer<typeof envSchema>;
+type Env = z.infer<typeof envSchema>;
 
 let cached: Env | undefined;
 

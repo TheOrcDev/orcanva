@@ -25,7 +25,7 @@ export const sha256Hex = (bytes: Uint8Array): string =>
   createHash("sha256").update(bytes).digest("hex");
 
 // RFC 4122 version 5: SHA-1 of the namespace's bytes and the name
-export const uuidV5 = (name: string, namespace: string): string => {
+const uuidV5 = (name: string, namespace: string): string => {
   const hash = createHash("sha1")
     .update(Buffer.from(namespace.replaceAll("-", ""), "hex"))
     .update(name, "utf-8")

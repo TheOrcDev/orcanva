@@ -9,7 +9,7 @@ import type { GraphicArt } from "@/lib/graphics/entry";
 import { paintedIndexes } from "@/lib/graphics/paint";
 
 // The swatches a graphic's panel shows: one per palette entry it paints with
-export interface PaletteSwatch {
+interface PaletteSwatch {
   index: number;
   color: string;
 }

@@ -142,6 +142,59 @@ After Neon's review of PR #28 (PASS, 2 minor), both were fixed in the same PR:
 - **F1:** `lib/db/schema.ts` is a knip entry, so batch 2 starts from 167 unused exports and 116 types, not 174 and 122.
 - **F2:** Tailwind no longer scans `plans/` or `docs/`, with a test that fails on the old `globals.css`. The CSS numbers above are measured again against `main`: 1,438 bytes and 7 classes, of which 1,012 bytes and 6 classes are `kbd.tsx`'s. The first version said 1,012 bytes, but the ledger it shipped with brought 3 of those classes back (818 bytes really dropped, per Neon), and it called the 100 unchanged static files "JavaScript chunks" when 56 are.
 
+### Slice 2: unused exports and types
+
+`knip` (with `lib/db/schema.ts` as an entry) listed 167 unused exports and 116 unused exported types on `main` (`9f97c31`). Four folders stay as they are, 72 of them:
+
+- `components/ui` (58): the shadcn CLI owns these files, and they keep every part upstream exports so `shadcn add` stays drop-in.
+- `lib/table` (7): owner decisions are pending on the tables code.
+- `lib/auth` (4) and `lib/email` (3): out of this effort's scope. **These two ignores are temporary.** They mute the export checks for the whole folders, so a new dead export there passes knip too (Neon's review of PR #29). All 7 symbols are used in their own file and only need `export` taken off: `API_TOKEN_BYTES` and `API_TOKEN_DISPLAY_PREFIX_LENGTH` (`lib/auth/api-token.ts`), `GUEST_DESIGNS_PER_HOUR` (`lib/auth/new-design.ts`), `DesignAccess` (`lib/auth/access.ts`), `CommentMention` (`lib/email/comment-mention.ts`), `OutgoingEmail` (`lib/email/send.ts`) and `ShareInvite` (`lib/email/share-invite.ts`). Follow-up: un-export them and drop both ignores once auth and email are in scope.
+
+That leaves 211 (102 exports, 109 types). The proof is the compiler's, in two steps:
+
+1. Take `export` off all 211. Whatever another file still uses fails `pnpm typecheck`: one did, `browserToolDeps`, which `hooks/use-webmcp.ts` loads with `import()` inside `Promise.all`, a pattern knip can't follow. It is exported again, tagged `@public` with that reason.
+2. Then `tsc --noUnusedLocals` lists what isn't used in its own file either, so it is used nowhere. It found 8, and a second run after deleting them found nothing more:
+
+| Symbol | Where | Why it was dead |
+| --- | --- | --- |
+| `displayText` | `components/editor/canvas/text-node.tsx` | A copy of the one in `lib/text/fit.ts`, which is used |
+| `downloadSize` | `lib/ai/models.ts` | Never called since it was written (`git log -S "downloadSize("` finds no call) |
+| `isInTransaction` | `lib/editor/history.ts` | Never called (`git log -S` finds no call) |
+| `konvaFontStyle` | `lib/fonts/catalog.ts` | Its last call went when text started using its own layout (`a82d77c`) |
+| `PhotoOutline`, `PhotoGlow`, `PhotoShadow` | `lib/document/schema.ts` | Types nothing names; `PhotoEffects` covers them |
+| `isAssetReferenced` | `lib/db/queries/assets.ts` | **Kept.** Nothing calls it, but `DEVELOPMENT.md` documents it, and its comment makes it the check any cleanup or library delete must run first. It guards against deleting data, so it is exported again with `@public` and that reason. Deleting it is the owner's call. |
+
+Three re-exports nothing imported are gone too: `COPY_SUFFIX` and `copyDesignName` from `lib/db/queries/duplicate.ts` (its test imports them from `lib/document/copy-name` directly), and `AiTask` from `lib/ai/client.ts`. The other 199 are still used in their own file and are no longer exported.
+
+**Same output, checked.** `pnpm build` on `main` and on this branch:
+
+- `.next/static`: all 106 files have the same names and SHA-256, so the JavaScript and CSS browsers get are byte for byte the same.
+- `.next/server/app`: 594 files on each side. 478 are byte-identical, and 100 differ only in the random build ID.
+- The other 16 are 8 server entry files (the studio and settings pages and the MCP route) and their traces. They point at 13 server chunks whose names changed.
+- Compared token by token, those 13 chunks differ only in module IDs and their own file names, with no code changed: production bundling already left the unused exports out.
+
+**Counts after** (same walk):
+
+|  | `main` | this branch | change |
+| --- | --: | --: | --: |
+| Lines | 93,617 | 93,605 | −12 (−18 deleted, +6 of comments on the 2 kept exports) |
+| Unused exports + types (knip) | 283 | 72 | −211, all 72 in the 4 folders above |
+
+The −12 is the honest size of it. Un-exporting removes a keyword, not a line, and only 8 of 283 symbols turned out to be dead code. The rest were helpers and types exported for no reader.
+
+**Test that fails on the old code.** `pnpm knip` now checks every issue type, exports and types included, with the 4 folders above in `ignoreIssues` with their reasons. On `main` it fails with 102 unused exports and 109 types; on this branch it passes. A new unused export now fails CI.
+
+`pnpm lint`, `pnpm typecheck`, `pnpm test:coverage` (134 files, 1,215 passed and 1 expected fail), `pnpm coverage:check`, `pnpm build` (every stage, 46/46 pages) and `pnpm build:check` pass.
+
+**Not in this slice.**
+
+- Exports only tests use. Knip counts tests as users; `knip --production` lists 68 exports and 9 types (12 in `lib/collab`, 9 in `lib/editor`). A helper kept for its test isn't dead until someone has looked at that test.
+- Duplicated code (batch 3).
+
+After Neon's review of PR #29 (PASS, 1 minor), fixed in the same PR:
+
+- **F1:** the `lib/auth` and `lib/email` ignores are marked temporary in `knip.jsonc` and above, with the 7 symbols to un-export and the follow-up to drop them.
+
 ## Result (fill in after the run)
 
 - After value:

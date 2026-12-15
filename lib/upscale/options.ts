@@ -13,7 +13,7 @@ export interface UpscaleOption {
   height: number;
 }
 
-export interface UpscaleLimits {
+interface UpscaleLimits {
   maxSide: number;
   maxPixels: number;
 }
@@ -21,7 +21,7 @@ export interface UpscaleLimits {
 // Uploads keep to 4096px on the long side (prepareImage), and a 4K frame's
 // worth of pixels is more than any page shows; a transparent PNG that big
 // still fits the 25 MB upload limit
-export const UPSCALE_LIMITS: UpscaleLimits = {
+const UPSCALE_LIMITS: UpscaleLimits = {
   maxPixels: 3840 * 2160,
   maxSide: MAX_IMAGE_SIDE,
 };

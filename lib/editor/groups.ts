@@ -28,7 +28,7 @@ export const groupResolver = (
 };
 
 // The group an element is in, or null when it stands alone
-export const groupOf = (
+const groupOf = (
   document: DesignDocument,
   element: DesignElement
 ): string | null => groupResolver(document)(element);

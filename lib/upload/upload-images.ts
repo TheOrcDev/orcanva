@@ -74,7 +74,7 @@ export const uploadImage = async (
   return confirmUpload(result.assetId);
 };
 
-export interface UploadFailure {
+interface UploadFailure {
   file: File;
   message: string;
 }

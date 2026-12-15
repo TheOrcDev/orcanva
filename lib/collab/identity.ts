@@ -45,7 +45,7 @@ const ADJECTIVES = [
   "Sleepy",
 ];
 
-export const PROFILE_KEY = "orcanva:profile";
+const PROFILE_KEY = "orcanva:profile";
 export const MAX_PROFILE_NAME = 40;
 
 const profileSchema = z.object({

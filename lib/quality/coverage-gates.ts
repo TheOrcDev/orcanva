@@ -14,14 +14,14 @@ export interface FileSummary {
   branches: Count;
 }
 
-export type Metric = "lines" | "branches";
+type Metric = "lines" | "branches";
 export const METRICS: readonly Metric[] = ["lines", "branches"];
 
 // Points of slack under the measured percent, so a few untested lines
 // (server-only code the Node runner can't reach) don't fail CI
-export const SLACK = 1;
+const SLACK = 1;
 
-export interface Floor {
+interface Floor {
   // Percent measured at the baseline, to 2 decimals; null when there was
   // nothing to measure (0 of 0 branches), which gets no floor
   measured: number | null;
@@ -44,7 +44,7 @@ export interface CoverageConfig {
   directories: Record<string, Floors>;
 }
 
-export interface Area {
+interface Area {
   files: number;
   // Files with lines but none run by any test
   untested: string[];
@@ -52,7 +52,7 @@ export interface Area {
   branches: Count;
 }
 
-export interface CoverageGate {
+interface CoverageGate {
   name: string;
   measured: string;
   threshold: string;

@@ -4,7 +4,7 @@
 // AbortError), so a caller that moved on doesn't make the queue draw pages
 // nobody will look at. A job that fails doesn't stop the ones after it.
 
-export interface RenderQueue<Job, Result> {
+interface RenderQueue<Job, Result> {
   render: (job: Job, signal?: AbortSignal) => Promise<Result>;
   // Jobs waiting or running
   size: () => number;

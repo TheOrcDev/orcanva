@@ -10,7 +10,7 @@ export interface FilterTone {
 
 // A look is just preset slider values, so the same renderer draws it and
 // the intensity slider scales it
-export interface FilterPreset {
+interface FilterPreset {
   id: string;
   name: string;
   adjust: Partial<ImageAdjustments>;

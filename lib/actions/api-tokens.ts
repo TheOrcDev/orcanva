@@ -18,7 +18,7 @@ import {
 const tokenName = z.string().trim().min(1).max(MAX_API_TOKEN_NAME);
 const tokenId = z.uuid();
 
-export interface CreatedApiToken {
+interface CreatedApiToken {
   id: string;
   name: string;
   prefix: string;

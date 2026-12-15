@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-export interface McpActor {
+interface McpActor {
   id: string;
   name: string;
   // Local stdio may read files from disk; the hosted server may not

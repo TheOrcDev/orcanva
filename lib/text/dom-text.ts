@@ -7,7 +7,7 @@ export interface TextRange {
 }
 
 // Characters before a DOM position, as the text counts them
-export const offsetAt = (root: Node, node: Node, offset: number): number => {
+const offsetAt = (root: Node, node: Node, offset: number): number => {
   const range = document.createRange();
   range.setStart(root, 0);
   range.setEnd(node, offset);
@@ -15,7 +15,7 @@ export const offsetAt = (root: Node, node: Node, offset: number): number => {
 };
 
 // The DOM position of a character offset
-export const pointAt = (
+const pointAt = (
   root: Node,
   offset: number
 ): { node: Node; offset: number } => {

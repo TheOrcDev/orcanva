@@ -50,6 +50,9 @@ const fetchImage = async (url: string): Promise<File> => {
   return new File([blob], fileNameOf(url, blob.type), { type: blob.type });
 };
 
+// hooks/use-webmcp.ts loads it with import() inside Promise.all, which knip
+// can't follow
+/** @public */
 export const browserToolDeps = ({
   notify,
   pageNode,
