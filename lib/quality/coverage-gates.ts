@@ -17,12 +17,22 @@ export interface FileSummary {
 export type Metric = "lines" | "branches";
 export const METRICS: readonly Metric[] = ["lines", "branches"];
 
+// Points of slack under the measured percent, so a few untested lines
+// (server-only code the Node runner can't reach) don't fail CI
+export const SLACK = 1;
+
 export interface Floor {
-  // Percent measured at the baseline, to 2 decimals
-  measured: number;
-  // The lowest percent allowed: the measured value rounded down
-  floor: number;
+  // Percent measured at the baseline, to 2 decimals; null when there was
+  // nothing to measure (0 of 0 branches), which gets no floor
+  measured: number | null;
+  // The lowest percent allowed: the measured value rounded down, less
+  // SLACK, never under 0; null with no measurement
+  floor: number | null;
 }
+
+/** The floor for a measured percent; null measures give none. */
+export const floorFor = (measured: number | null): number | null =>
+  measured === null ? null : Math.max(0, Math.floor(measured) - SLACK);
 
 export type Floors = Record<Metric, Floor>;
 
@@ -58,6 +68,10 @@ export const directoryOf = (file: string): string => {
 export const percent = ({ covered, total }: Count): number =>
   total === 0 ? 100 : Math.round((covered / total) * 10_000) / 100;
 
+/** A percent for the scorecard; 0 of 0 was never measured, so not 100%. */
+export const shown = (count: Count): string =>
+  count.total === 0 ? "none (0 of 0)" : `${percent(count)}%`;
+
 const add = (into: Count, from: Count) => {
   into.covered += from.covered;
   into.total += from.total;
@@ -91,22 +105,25 @@ export const summarize = (
   return { directories, total };
 };
 
-/** A floor for every metric: the measured percent, rounded down. */
+/** A floor for every metric that had something to measure. A metric with
+ * 0 of 0 (a directory without branches) gets none: its first branch,
+ * partly tested, would otherwise fail a 100% floor. */
 export const floorsOf = (area: Area): Floors => {
   const floors = {} as Floors;
   for (const metric of METRICS) {
-    const measured = percent(area[metric]);
-    floors[metric] = { floor: Math.floor(measured), measured };
+    const measured = area[metric].total === 0 ? null : percent(area[metric]);
+    floors[metric] = { floor: floorFor(measured), measured };
   }
   return floors;
 };
 
 const shortfalls = (name: string, area: Area, floors: Floors): string[] =>
   METRICS.flatMap((metric) => {
+    const { floor, measured } = floors[metric];
     const value = percent(area[metric]);
-    return value < floors[metric].floor
+    return floor !== null && value < floor
       ? [
-          `${name}: ${metric} ${value}%, under the ${floors[metric].floor}% floor (measured ${floors[metric].measured}%)`,
+          `${name}: ${metric} ${value}%, under the ${floor}% floor (measured ${measured}%)`,
         ]
       : [];
   });
@@ -125,7 +142,7 @@ export const runCoverageGates = (
     measured: `${describe(total)} (${total.files} files, ${total.untested.length} run by no test)`,
     name: "lib/ coverage, overall",
     threshold: METRICS.map(
-      (metric) => `${metric} ≥ ${config.total[metric].floor}%`
+      (metric) => `${metric} ≥ ${config.total[metric].floor ?? "none"}%`
     ).join(", "),
   };
   if (total.files === 0) {
@@ -188,7 +205,7 @@ export const coverageScorecard = (
     .toSorted(([, a], [, b]) => percent(a.lines) - percent(b.lines))
     .map(
       ([name, area]) =>
-        `| ${name} | ${area.files} | ${area.untested.length} | ${percent(area.lines)}% | ${percent(area.branches)}% |`
+        `| ${name} | ${area.files} | ${area.untested.length} | ${shown(area.lines)} | ${shown(area.branches)} |`
     );
   const results = gates.map(
     (gate) =>

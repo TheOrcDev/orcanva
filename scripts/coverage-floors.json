@@ -3,11 +3,11 @@
   "directories": {
     "lib": {
       "lines": {
-        "floor": 82,
+        "floor": 81,
         "measured": 82.95
       },
       "branches": {
-        "floor": 68,
+        "floor": 67,
         "measured": 68.42
       }
     },
@@ -23,87 +23,87 @@
     },
     "lib/agent": {
       "lines": {
-        "floor": 97,
+        "floor": 96,
         "measured": 97.46
       },
       "branches": {
-        "floor": 87,
+        "floor": 86,
         "measured": 87.33
       }
     },
     "lib/ai": {
       "lines": {
-        "floor": 4,
+        "floor": 3,
         "measured": 4.66
       },
       "branches": {
-        "floor": 10,
+        "floor": 9,
         "measured": 10
       }
     },
     "lib/assets": {
       "lines": {
-        "floor": 100,
+        "floor": 99,
         "measured": 100
       },
       "branches": {
-        "floor": 100,
-        "measured": 100
+        "floor": null,
+        "measured": null
       }
     },
     "lib/auth": {
       "lines": {
-        "floor": 52,
+        "floor": 51,
         "measured": 52.17
       },
       "branches": {
-        "floor": 50,
+        "floor": 49,
         "measured": 50.48
       }
     },
     "lib/background-removal": {
       "lines": {
-        "floor": 85,
+        "floor": 84,
         "measured": 85.71
       },
       "branches": {
-        "floor": 65,
+        "floor": 64,
         "measured": 65
       }
     },
     "lib/brand-kit": {
       "lines": {
-        "floor": 88,
+        "floor": 87,
         "measured": 88.24
       },
       "branches": {
-        "floor": 87,
+        "floor": 86,
         "measured": 87.04
       }
     },
     "lib/collab": {
       "lines": {
-        "floor": 92,
+        "floor": 91,
         "measured": 92.52
       },
       "branches": {
-        "floor": 84,
+        "floor": 83,
         "measured": 84.33
       }
     },
     "lib/comments": {
       "lines": {
-        "floor": 78,
+        "floor": 77,
         "measured": 78.64
       },
       "branches": {
-        "floor": 82,
+        "floor": 81,
         "measured": 82.08
       }
     },
     "lib/db": {
       "lines": {
-        "floor": 5,
+        "floor": 4,
         "measured": 5.74
       },
       "branches": {
@@ -113,132 +113,132 @@
     },
     "lib/document": {
       "lines": {
-        "floor": 97,
+        "floor": 96,
         "measured": 97.71
       },
       "branches": {
-        "floor": 89,
+        "floor": 88,
         "measured": 89.35
       }
     },
     "lib/editor": {
       "lines": {
-        "floor": 81,
+        "floor": 80,
         "measured": 81.98
       },
       "branches": {
-        "floor": 75,
+        "floor": 74,
         "measured": 75.35
       }
     },
     "lib/email": {
       "lines": {
-        "floor": 69,
+        "floor": 68,
         "measured": 69.81
       },
       "branches": {
-        "floor": 62,
+        "floor": 61,
         "measured": 62.07
       }
     },
     "lib/export": {
       "lines": {
-        "floor": 55,
+        "floor": 54,
         "measured": 55.44
       },
       "branches": {
-        "floor": 29,
+        "floor": 28,
         "measured": 29.26
       }
     },
     "lib/fonts": {
       "lines": {
-        "floor": 58,
+        "floor": 57,
         "measured": 58.56
       },
       "branches": {
-        "floor": 37,
+        "floor": 36,
         "measured": 37.5
       }
     },
     "lib/graphics": {
       "lines": {
-        "floor": 75,
+        "floor": 74,
         "measured": 75.29
       },
       "branches": {
-        "floor": 71,
+        "floor": 70,
         "measured": 71.92
       }
     },
     "lib/image-filters": {
       "lines": {
-        "floor": 23,
+        "floor": 22,
         "measured": 23.39
       },
       "branches": {
-        "floor": 32,
+        "floor": 31,
         "measured": 32.71
       }
     },
     "lib/magic-eraser": {
       "lines": {
-        "floor": 72,
+        "floor": 71,
         "measured": 72.41
       },
       "branches": {
-        "floor": 70,
+        "floor": 69,
         "measured": 70.42
       }
     },
     "lib/mcp": {
       "lines": {
-        "floor": 76,
+        "floor": 75,
         "measured": 76.67
       },
       "branches": {
-        "floor": 61,
+        "floor": 60,
         "measured": 61.54
       }
     },
     "lib/metadata-removal": {
       "lines": {
-        "floor": 95,
+        "floor": 94,
         "measured": 95.59
       },
       "branches": {
-        "floor": 90,
+        "floor": 89,
         "measured": 90.07
       }
     },
     "lib/net": {
       "lines": {
-        "floor": 62,
+        "floor": 61,
         "measured": 62.14
       },
       "branches": {
-        "floor": 52,
+        "floor": 51,
         "measured": 52.04
       }
     },
     "lib/photo-effects": {
       "lines": {
-        "floor": 33,
+        "floor": 32,
         "measured": 33.45
       },
       "branches": {
-        "floor": 33,
+        "floor": 32,
         "measured": 33.55
       }
     },
     "lib/quality": {
       "lines": {
-        "floor": 99,
-        "measured": 99.08
+        "floor": 98,
+        "measured": 99.11
       },
       "branches": {
         "floor": 86,
-        "measured": 86.84
+        "measured": 87.1
       }
     },
     "lib/realtime": {
@@ -253,77 +253,77 @@
     },
     "lib/review": {
       "lines": {
-        "floor": 98,
+        "floor": 97,
         "measured": 98.47
       },
       "branches": {
-        "floor": 95,
+        "floor": 94,
         "measured": 95
       }
     },
     "lib/seo": {
       "lines": {
-        "floor": 42,
+        "floor": 41,
         "measured": 42.86
       },
       "branches": {
-        "floor": 42,
+        "floor": 41,
         "measured": 42.86
       }
     },
     "lib/sharing": {
       "lines": {
-        "floor": 100,
+        "floor": 99,
         "measured": 100
       },
       "branches": {
-        "floor": 100,
-        "measured": 100
+        "floor": null,
+        "measured": null
       }
     },
     "lib/storage": {
       "lines": {
-        "floor": 44,
+        "floor": 43,
         "measured": 44.44
       },
       "branches": {
-        "floor": 53,
+        "floor": 52,
         "measured": 53.57
       }
     },
     "lib/table": {
       "lines": {
-        "floor": 96,
+        "floor": 95,
         "measured": 96.54
       },
       "branches": {
-        "floor": 85,
+        "floor": 84,
         "measured": 85.61
       }
     },
     "lib/templates": {
       "lines": {
-        "floor": 72,
+        "floor": 71,
         "measured": 72.39
       },
       "branches": {
-        "floor": 72,
+        "floor": 71,
         "measured": 72.5
       }
     },
     "lib/text": {
       "lines": {
-        "floor": 72,
+        "floor": 71,
         "measured": 72.95
       },
       "branches": {
-        "floor": 66,
+        "floor": 65,
         "measured": 66.67
       }
     },
     "lib/upload": {
       "lines": {
-        "floor": 14,
+        "floor": 13,
         "measured": 14.29
       },
       "branches": {
@@ -333,54 +333,54 @@
     },
     "lib/upscale": {
       "lines": {
-        "floor": 100,
+        "floor": 99,
         "measured": 100
       },
       "branches": {
-        "floor": 83,
+        "floor": 82,
         "measured": 83.64
       }
     },
     "lib/versions": {
       "lines": {
-        "floor": 73,
+        "floor": 72,
         "measured": 73.65
       },
       "branches": {
-        "floor": 75,
+        "floor": 74,
         "measured": 75
       }
     },
     "lib/webmcp": {
       "lines": {
-        "floor": 62,
+        "floor": 61,
         "measured": 62.41
       },
       "branches": {
-        "floor": 57,
+        "floor": 56,
         "measured": 57.14
       }
     },
     "lib/youtube-preview": {
       "lines": {
-        "floor": 81,
+        "floor": 80,
         "measured": 81.38
       },
       "branches": {
-        "floor": 86,
+        "floor": 85,
         "measured": 86.21
       }
     }
   },
-  "rule": "Each floor is the percent measured at the baseline, rounded down to a whole percent. Lower one only in a reviewed PR that says which tests went and why; raise them by measuring again.",
+  "rule": "Each floor is 1 point under the percent measured at the baseline, rounded down to a whole percent and never under 0; a metric with nothing to measure (0 of 0) gets no floor until it is measured again. Lower one only in a reviewed PR that says which tests went and why; raise them by measuring again.",
   "total": {
     "lines": {
-      "floor": 67,
-      "measured": 67.5
+      "floor": 66,
+      "measured": 67.52
     },
     "branches": {
-      "floor": 64,
-      "measured": 64.05
+      "floor": 63,
+      "measured": 64.1
     }
   }
 }

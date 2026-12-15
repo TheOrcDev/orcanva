@@ -24,7 +24,7 @@ const ROOT = path.join(import.meta.dirname, "..");
 const REPORT = path.join(ROOT, "coverage", "coverage-summary.json");
 const CONFIG = path.join(import.meta.dirname, "coverage-floors.json");
 const RULE =
-  "Each floor is the percent measured at the baseline, rounded down to a whole percent. Lower one only in a reviewed PR that says which tests went and why; raise them by measuring again.";
+  "Each floor is 1 point under the percent measured at the baseline, rounded down to a whole percent and never under 0; a metric with nothing to measure (0 of 0) gets no floor until it is measured again. Lower one only in a reviewed PR that says which tests went and why; raise them by measuring again.";
 
 const log = (message: string) => {
   process.stdout.write(`${message}\n`);

@@ -1,6 +1,6 @@
 # 05. be empirical. prove it with numbers
 
-Status: in progress (slice 1: numeric gates on the production build, PR #17; slice 2: coverage floors)
+Status: done (slice 1: numeric gates on the production build, PR #17; slice 2: coverage floors, PR #18)
 
 Fit: good (Orcanva has 975 unit tests, yet 0 CI test/lint/typecheck gates, 0 coverage reporting, 0 bundle/perf budgets, and 0 seeded-fault gate verifications)
 
@@ -131,13 +131,13 @@ The owner approved `@vitest/coverage-v8` as a dev dependency. It is pinned to `5
 
 `pnpm test:coverage && pnpm coverage:check` (`scripts/check-coverage.ts`, evaluator in `lib/quality/coverage-gates.ts`, floors in `scripts/coverage-floors.json`) replaces `pnpm test` in CI's first job and writes the per-directory table to the job summary. Coverage covers `lib/**/*.{ts,tsx}` (not `lib/testing/`, the test helpers).
 
-Each floor is the measured percent rounded down to a whole percent, for lines and branches, for `lib/` overall and for each of its 37 directories. A unit test fails if a floor doesn't follow that rule from its measured value. A directory with no floor fails the gate, and so does a floor whose directory is gone, so no directory is silently ungated.
+Each floor is 1 point under the measured percent, rounded down to a whole percent and never under 0, for lines and branches, for `lib/` overall and for each of its 37 directories. A metric with nothing to measure (0 of 0 branches, in `lib/assets` and `lib/sharing`) has no floor until a later measurement finds some. A unit test fails if a floor doesn't follow that rule from its measured value. (The first version of this slice had no slack and gave 0-of-0 a 100% floor; see the review table below.) A directory with no floor fails the gate, and so does a floor whose directory is gone, so no directory is silently ungated.
 
 Measured (on this branch, `2132d0d` plus slice 2): `lib/` **67.5% lines (6,497 / 9,625), 64.05% branches (3,366 / 5,255)**; 222 files, **69 of them run by no test**. Lowest directories: `lib/actions` 0% (8 server-action files), `lib/realtime` 0%, `lib/ai` 4.66%, `lib/db` 5.74%, `lib/upload` 14.29%, `lib/image-filters` 23.39%, `lib/photo-effects` 33.45%. Highest: `lib/document` 97.71%, `lib/review` 98.47%, `lib/assets`, `lib/sharing`, `lib/upscale` 100%. Most of the 0% files need a database, a browser or a model download, which the Node test runner doesn't have. The full table is in the CI job summary.
 
 Every directory meets its floor, which was set from this same run. The gate's job is to stop it falling.
 
-Seeded faults, each run with `vitest run --coverage` and `pnpm coverage:check`:
+Seeded faults, each run with `vitest run --coverage` and `pnpm coverage:check`, against the floors before review (no slack):
 
 | Fault | Overall floor | Directory floor |
 | --- | --- | --- |
@@ -150,12 +150,53 @@ Seeded faults, each run with `vitest run --coverage` and `pnpm coverage:check`:
 
 The last row is a limit, not a bug in the gate. Other tests also run the lines that plan 07's oracle checks, so line coverage hardly moves when the oracle goes. Coverage measures which lines run, not how hard they are checked. Plan 07's seeded breaks are what show that.
 
-Not yet covered: export validity (PDF/ZIP), and runtime numbers that need `.env.local` (canvas FPS, sync latency).
+After Neon's review of PR #18 (PASS, 2 minor), floors were regenerated with the new rule. Final measurement, the same command on the final branch: `lib/` **67.52% lines (6,503 / 9,631), 64.1% branches (3,375 / 5,265)**, still 222 files and 69 run by no test (the small rise is this PR's own tests in `lib/quality`). Floors: overall 66% lines, 63% branches.
+
+Each finding has a seeded fault, run against the old gate (`e1591b9` code and floors) and the new one:
+
+| Finding | Fault | Old gate | New gate |
+| --- | --- | --- | --- |
+| F1: 0 of 0 branches measured as 100% and got a 100% floor | A helper in `lib/assets` (a ternary inside a ternary) with a test; every line runs, 3 of 4 branches | **fail**: `lib/assets: branches 75%, under the 100% floor` | pass |
+| F2: no slack at whole-number percents | One untested line in `lib/upscale` (106 lines at 100%) | **fail**: `lib/upscale: lines 99.07%, under the 100% floor` | pass |
+| F2: 0.05 points of slack on overall branches | An untested `server-only` module in `lib/editor`, 8 `if`s (16 branches, 18 lines) | **fail**: `lib/: branches 63.91%, under the 64% floor`; `lib/editor: branches 74.36%, under the 75% floor` | pass for both |
+| Guard kept | `lib/review/meta.test.ts` deleted | fail | **fail**: `lib/: lines 65.52%, under the 66% floor`; `lib/review: lines 0%, under the 97% floor` |
+| Guard kept | `lib/review` lines floor lowered by hand from 97 to 90 | (no such test before) | **fail**: the rule test, `lib/review lines: expected 90 to be 97` |
+
+What 1 point does not absorb, run the same way: 2 untested lines in `lib/upscale` (1.85 points) still fail, and so does Neon's original `lib/assets` example when the helper has an untested line (lines 88.89%: the directory has 3 lines, so 1 line is 11 points). Small directories still fail on every untested line; that is the floor working, and the fix is a test or a reviewed floor change.
+
+The new unit tests (`floorFor`, "lets a directory at 100% take a few untested lines", "gives a metric with nothing to measure no floor", the rule test) fail on the old `coverage-gates.ts`: 5 of 10 tests fail there.
 
 ## Result (fill in after the run)
 
-- After value:
-- Real gain vs target:
-- Why the gap:
-- Review findings closed:
+```
+Prompt: be empirical. prove it with numbers
+Baseline: 0 numeric gates in CI, 0 coverage measured, 0 seeded-fault proofs (re-measured at 7c93105; ci.yml ran lint, typecheck and tests with no limits)
+After: 8 numeric gates in CI (6 on the production build, 2 coverage floors over lib/ and its 37 directories); lib/ coverage measured at 67.52% lines, 64.1% branches; 23 seeded faults run: 17 caught by the gate they target, 1 a documented limit, 3 false alarms of the first coverage floors (fixed after review), 2 small-directory cases the final rule still fails
+Target: every quality claim guarded by a numeric gate proven on a seeded fault. Real gain: 0 to 8 gates, each proven; not every claim (export validity, runtime and database numbers, hooks/ and components/ coverage are not gated)
+Why the gap: no .env.local, database, storage or browser harness on this machine, so runtime numbers are not measurable; export checks and coverage outside lib/ were not reached in two slices
+Reviewed by: Gemini 4 Neon, findings closed: 5 (PR #17: 3 minor; PR #18: 2 minor)
+Tests added: lib/quality/build-gates.test.ts (18), lib/quality/coverage-gates.test.ts (10); fail on old code: yes (the gates did not exist; the review fixes fail 5 of 10 on the PR #18 code before review)
+```
+
+- After value: **8** numeric gates run in CI on every pull request and on `main` (from 0): sitemap pages, metadata, JSON-LD, client JS total, largest chunk, page first-load JS, and coverage floors for `lib/` overall and for each of its 37 directories. Every limit comes from a measurement, and a unit test fails if a limit or floor in the config doesn't follow its rule from the measured value. Coverage was measured for the first time: `lib/` **67.52% lines, 64.1% branches**, 69 of 222 files run by no test.
+- Seeded faults: **23** run, each with the real build or the real coverage run.
+  - **17** were caught by the gate they target. Slice 1: 6, plus 4 that the gate before PR #17's review passed. Slice 2: 5 before review, plus 2 after it (a dropped test file, a hand-lowered floor).
+  - **1** is a documented limit: deleting plan 07's oracle test leaves coverage almost unchanged, because coverage measures which lines run, not how hard they are checked.
+  - **3** were false alarms of the first coverage floors that PR #18's review pointed to (a 0-of-0 branch floor, no slack). The old gate failed them; the new one passes them (table above).
+  - **2** still fail under the final 1-point rule, in small directories: 2 untested lines in `lib/upscale` (1.85 points) and a helper with an untested line in 3-line `lib/assets` (11 points). Whether that is too strict is a judgment call; the fix for either is a test or a reviewed floor change.
+- Real gain vs target: the target was every claim. Real: 8 gates, each proven, from 0. Not every claim.
+- Not measured or not gated, stated plainly:
+  - Runtime numbers: canvas FPS, live-query sync latency, database query time and production error rates. **Not measurable here**: they need `.env.local`, a database, storage and a browser harness (Playwright traces).
+  - Export validity (PDF and ZIP structure checks): not gated. It can be done without credentials; it was not reached.
+  - Coverage outside `lib/`: `hooks/` (37 files), `components/` and `app/` aren't in the coverage run. The plan's step 2 named `hooks/`; it was left out because most hooks need a DOM and the runner is Node-only.
+  - The plan's "no AI/ONNX chunk on marketing pages" check isn't a gate of its own. The page first-load budget would catch a large chunk added to every page, but not a small one.
+  - Test-duration budget: not gated.
+  - The plan's single `pnpm verify` command wasn't added. CI runs the gates as separate steps (`pnpm test:coverage && pnpm coverage:check`; `pnpm build && pnpm build:check`).
+  - Template and graphics-shard checks were already unit tests before this plan (`lib/templates/templates.test.ts`, `lib/graphics/catalog-data.test.ts`), so they aren't counted as new gates.
+- Why the gap: no credentials or live services on this machine, by rule, so the runtime half of the target can't be measured. The two slices went to the build and to coverage, which can be measured here and in CI.
+- Review findings closed: PR #17: PASS with 3 minor (og:image origin and image; wording; checks that could pass without checking), each fixed with a seeded fault the old gate passed. PR #18: PASS with 2 minor (0 of 0 got a 100% floor; slack too tight), fixed in the same PR with seeded faults the old gate failed wrongly, and the guard kept.
 - Follow-ups:
+  - Export validity gate for PDF and ZIP output, run on fixture documents (no credentials needed).
+  - Coverage for `hooks/` and `components/` needs a DOM test environment (happy-dom or jsdom). That adds a dependency, so it needs the owner's OK.
+  - Runtime numbers once a staging `.env.local` and a Playwright trace suite exist.
+  - Raise the floors by re-running `node scripts/check-coverage.ts --print-floors <commit>` when tests are added; the rule test keeps a floor from moving without its measurement.
