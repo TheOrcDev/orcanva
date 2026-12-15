@@ -1,4 +1,4 @@
-import { generateNKeysBetween } from "fractional-indexing";
+import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
 // Z-order is stored as a fractional index per element: a string key that
 // sorts in stacking order and can always fit another key between two others,
@@ -9,6 +9,19 @@ export interface Positioned {
   id: string;
   position: string;
 }
+
+// Whether fractional-indexing can build on a key: put one after it, or
+// between it and a neighbour. Not every base-62 string qualifies ("b0" has
+// too short an integer part, "a10" a trailing zero), and assignPositions
+// throws next to one that doesn't, so the server stores only these.
+export const isOrderKey = (key: string): boolean => {
+  try {
+    generateKeyBetween(key, null);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 // Code-unit order, matching the keys' base-62 digits. Two people inserting at
 // the same spot can produce equal keys; the id breaks the tie.

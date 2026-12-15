@@ -1,6 +1,6 @@
 # 07. find every hidden rule in this project. prove each one, or show me where it breaks
 
-Status: planned
+Status: in progress (slice 1: z-order keys)
 
 Fit: good (high-invariant editor/collab/schema codebase with 0 oracle/property tests on `main`, and prior work in a sibling worktree already proved one oracle found 4 real bugs in tested table code)
 
@@ -23,6 +23,7 @@ Fit: good (high-invariant editor/collab/schema codebase with 0 oracle/property t
   - Audited all 104 `*.test.ts` files via `vitest run`
 - Machine and input: Linux `7.3.6-17-omarchy` x86_64, clean checkout at `4861ae4` + read-only inspection of `/home/orcdev/projects/orcanva-71fae85a`.
 - Date measured: 2026-12-14
+- Re-measured before slice 1 (2026-12-15, `main` at `e6efeba`, `vitest run`): **0** property/oracle suites; **117** test files, **1,083** tests. `fast-check` and `@tanstack/oracles` are still not in `package.json`.
 
 ## Delusional target
 
@@ -80,6 +81,33 @@ Proving/falsifying invariants across all pure-logic domains (collab/sync, undo/r
 - After: Complete rule ledger (`Proven` / `Broken` / `Unknown`) with 40–60 stated rules, 5–6 passing oracle/property test suites in `vitest run`, and minimal counterexamples + fixes for every broken rule found.
 - Test that fails on the old code: Every shrunk counterexample converted into a deterministic regression test proven to fail on `4861ae4` and pass on the fix.
 - Reviewer (different model) and findings: Opposite model family (Claude Opus 5.5 ↔ Gemini 4 Neon) reviews every oracle model for tautologies (testing the implementation against itself) and re-runs all oracle suites.
+
+## Ledger
+
+A rule is **Proven** only by a check that ran and is kept in the suite. Hostile inputs come from a seeded generator (`lib/testing/random.ts`, Park-Miller, 300 seeds per property, 3,000 for the key check); a failure names its seed. No new dependencies: adding `fast-check` or `@tanstack/oracles` needs the owner's OK, so this slice uses its own generator.
+
+### Slice 1: z-order keys (`lib/collab/positions.ts`, the save route's `positionKey`, SQL sorts)
+
+Checks: `lib/collab/positions.oracle.test.ts`, `lib/db/position-order.test.ts`, `lib/document/changes-payload.test.ts`.
+
+| # | Rule | State | Check or smallest counterexample |
+| --: | --- | --- | --- |
+| 1 | `assignPositions` gives a key to exactly the ids in the order, no more and no fewer | Proven | 300 seeds: ties, ids with no key, ids no longer in the order |
+| 2 | Its keys sort, as strings and with `comparePositioned`, in exactly the order asked for | Proven | 300 seeds |
+| 3 | It keeps as many old keys as any order-preserving choice could | Proven | 300 seeds, against a brute-force O(n²) longest increasing subsequence |
+| 4 | Running it again on its own result changes nothing | Proven | 300 seeds |
+| 5 | An insert rewrites only the inserted id; a removal rewrites nothing | Proven | 300 seeds |
+| 6 | Every key it makes passes the server's `positionKey` check | Proven | 300 seeds |
+| 7 | The server stores only keys the editor can build on (put a key before and after) | **Broken, fixed** | `"b0"`: matched `^[0-9A-Za-z]{2,200}$`, then every editor's next reorder beside it threw `invalid order key`. Also `"a10"`, `"A0"`, `"zz"`. Fix: `positionKey` also requires `isOrderKey`. Now proven over 3,000 hostile keys |
+| 8 | Keys stay under the server's 200-character limit however the user reorders | **Broken, open** | Swap two neighbouring layers back and forth: keys grow about one character per six moves (10 moves: 4, 100: 19, 500: 86, 1,000: 169). After 1,189 moves a key passes 200 and the server rejects that element's saves. Kept as an `it.fails` test. Owner decision: raise the limit, or rebalance keys when one gets long |
+| 9 | `comparePositioned` (JS, code units) sorts like Postgres `COLLATE "C"` (UTF-8 bytes) for ids the app makes | Proven | 300 seeds, every pair, ties included, against `Buffer.compare` |
+| 10 | It does so for any id the schema accepts | **Broken, open** | Page ids `"\u{10000}"` and `"\uE000"` on one position: JS puts the first after, SQL before, so `getFirstPageId` and the editor could disagree on the first page. Only a hand-made request can store such ids (app ids are ASCII). Kept as an `it.fails` test. Fix later: limit `pageIdSchema` to the id alphabet |
+| 11 | Every SQL sort on position uses `COLLATE "C"` for position and the id tie-break | Proven | Static check over `lib/db/queries/*.ts` and `drizzle/*.sql`: `PAGE_ORDER`, `getFirstPageId`, both backfills in migration 0016. Seeded faults (drop either `COLLATE`) fail it |
+| 12 | The database applies those sorts the same way under real concurrent writes | Unknown | Needs live Postgres; there is no `.env.local` here |
+
+Seeded faults for this slice, each caught: `comparePositioned` switched to `localeCompare` (rules 2 and 9 fail); `COLLATE "C"` dropped from the id sort in `getFirstPageId`, or from both columns in migration 0016 (rule 11 fails).
+
+Not yet covered: undo/redo history, schema vs store vs MCP/WebMCP, crop and magic resize, the access matrix, export and metadata removal. `lib/table/` stays out of this effort.
 
 ## Result (fill in after the run)
 

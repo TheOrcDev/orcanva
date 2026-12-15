@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { isOrderKey } from "@/lib/collab/positions";
 import {
   MAX_CANVAS_SIZE,
   MAX_ELEMENTS,
@@ -49,7 +50,12 @@ export const elementData = z
     return keepUnknownFields(raw, parsed.data);
   });
 
-export const positionKey = z.string().regex(POSITION_KEY);
+// A z-order key the editor can build on (see isOrderKey): one that only
+// matched the pattern would make every later reorder next to it throw
+export const positionKey = z
+  .string()
+  .regex(POSITION_KEY)
+  .refine(isOrderKey, { message: "Not a valid position key" });
 
 // One page of a copy: its id, place and background, and its elements
 const copyPage = z.object({
