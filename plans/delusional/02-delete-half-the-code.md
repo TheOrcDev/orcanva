@@ -148,7 +148,7 @@ After Neon's review of PR #28 (PASS, 2 minor), both were fixed in the same PR:
 
 - `components/ui` (58): the shadcn CLI owns these files, and they keep every part upstream exports so `shadcn add` stays drop-in.
 - `lib/table` (7): owner decisions are pending on the tables code.
-- `lib/auth` (4) and `lib/email` (3): out of this effort's scope.
+- `lib/auth` (4) and `lib/email` (3): out of this effort's scope. **These two ignores are temporary.** They mute the export checks for the whole folders, so a new dead export there passes knip too (Neon's review of PR #29). All 7 symbols are used in their own file and only need `export` taken off: `API_TOKEN_BYTES` and `API_TOKEN_DISPLAY_PREFIX_LENGTH` (`lib/auth/api-token.ts`), `GUEST_DESIGNS_PER_HOUR` (`lib/auth/new-design.ts`), `DesignAccess` (`lib/auth/access.ts`), `CommentMention` (`lib/email/comment-mention.ts`), `OutgoingEmail` (`lib/email/send.ts`) and `ShareInvite` (`lib/email/share-invite.ts`). Follow-up: un-export them and drop both ignores once auth and email are in scope.
 
 That leaves 211 (102 exports, 109 types). The proof is the compiler's, in two steps:
 
@@ -190,6 +190,10 @@ The −12 is the honest size of it. Un-exporting removes a keyword, not a line, 
 
 - Exports only tests use. Knip counts tests as users; `knip --production` lists 68 exports and 9 types (12 in `lib/collab`, 9 in `lib/editor`). A helper kept for its test isn't dead until someone has looked at that test.
 - Duplicated code (batch 3).
+
+After Neon's review of PR #29 (PASS, 1 minor), fixed in the same PR:
+
+- **F1:** the `lib/auth` and `lib/email` ignores are marked temporary in `knip.jsonc` and above, with the 7 symbols to un-export and the follow-up to drop them.
 
 ## Result (fill in after the run)
 

@@ -24,7 +24,13 @@
     "components/ui/**": ["exports", "types"],
     // Owner decisions pending on the tables code (plan 02 leaves it alone)
     "lib/table/**": ["exports", "types"],
-    // Auth and email are out of plan 02's scope
+    // TEMPORARY: auth and email are out of plan 02's scope, so these mute
+    // the export checks for the whole folders, new exports included. Each
+    // flagged symbol is used in its own file and only needs `export` taken
+    // off: API_TOKEN_BYTES, API_TOKEN_DISPLAY_PREFIX_LENGTH (api-token.ts),
+    // GUEST_DESIGNS_PER_HOUR (new-design.ts), DesignAccess (access.ts),
+    // CommentMention, OutgoingEmail, ShareInvite (lib/email). Do that and
+    // drop both lines once auth and email are in scope.
     "lib/auth/**": ["exports", "types"],
     "lib/email/**": ["exports", "types"],
   },
