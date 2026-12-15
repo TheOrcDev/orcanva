@@ -9,7 +9,11 @@ import {
 import Image from "next/image";
 import { useMemo, useRef } from "react";
 
-import { useEditor } from "@/components/editor/editor-store-context";
+import {
+  useEditor,
+  useEditorStoreApi,
+} from "@/components/editor/editor-store-context";
+import { useMockupPictureTarget } from "@/components/editor/panels/mockup-properties";
 import { PanelSection } from "@/components/editor/panels/panel-section";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,6 +30,7 @@ import { useUpload } from "@/hooks/use-upload";
 import { isBrandKitFull } from "@/lib/brand-kit/schema";
 import { createImageElement } from "@/lib/document/factories";
 import { ASSET_DRAG_TYPE } from "@/lib/editor/drag-data";
+import { fillMockup } from "@/lib/editor/mockups";
 import type { EditorAsset } from "@/lib/editor/store";
 import { UPLOAD_MIME_TYPES } from "@/lib/storage/keys";
 
@@ -39,15 +44,20 @@ interface LogoStar {
   onToggle: () => void;
 }
 
-// A picture to click or drag onto the canvas. The star sits beside the
-// tile's button, not in it, so no button nests in another.
+// A picture to click or drag onto the canvas. While Uploads picks a picture
+// for a mockup (its "Replace picture"), a click puts it on that mockup
+// instead. The star sits beside the tile's button, not in it, so no button
+// nests in another.
 const AssetTile = ({
   asset,
+  mockupId,
   star,
 }: {
   asset: EditorAsset;
+  mockupId?: string;
   star?: LogoStar;
 }) => {
+  const store = useEditorStoreApi();
   const insert = useInsertElement();
   let starLabel = `Add ${asset.name} to your brand logos`;
   if (star?.starred) {
@@ -63,9 +73,21 @@ const AssetTile = ({
         type="button"
         draggable
         className="bg-muted hover:ring-ring focus-visible:ring-ring relative block aspect-square w-full overflow-hidden rounded-xl transition-shadow outline-none hover:ring-2 focus-visible:ring-2"
-        aria-label={`Add ${asset.name} to the canvas`}
+        aria-label={
+          mockupId
+            ? `Put ${asset.name} on the mockup`
+            : `Add ${asset.name} to the canvas`
+        }
         title={asset.name}
-        onClick={() => insert((page) => createImageElement(asset, page))}
+        onClick={() => {
+          if (mockupId) {
+            store
+              .getState()
+              .change((doc) => fillMockup(doc, mockupId, asset.id, asset));
+            return;
+          }
+          insert((page) => createImageElement(asset, page));
+        }}
         onDragStart={(event) => {
           event.dataTransfer.setData(ASSET_DRAG_TYPE, asset.id);
           event.dataTransfer.effectAllowed = "copy";
@@ -116,6 +138,9 @@ export const UploadsPanel = () => {
   const uploading = useEditor((state) => state.uploadsInFlight);
   const upload = useUpload();
   const inputRef = useRef<HTMLInputElement>(null);
+  // A click fills the mockup Uploads was opened for, unless it's locked
+  const target = useMockupPictureTarget();
+  const mockupId = target && !target.locked ? target.id : undefined;
 
   const starFor = (asset: EditorAsset): LogoStar | undefined => {
     if (!brandKit) {
@@ -141,7 +166,12 @@ export const UploadsPanel = () => {
         <PanelSection title="Brand logos">
           <ul className="grid grid-cols-2 gap-2" aria-label="Brand logos">
             {brandKit.logos.map((logo) => (
-              <AssetTile key={logo.id} asset={logo} star={starFor(logo)} />
+              <AssetTile
+                key={logo.id}
+                asset={logo}
+                mockupId={mockupId}
+                star={starFor(logo)}
+              />
             ))}
           </ul>
         </PanelSection>
@@ -194,7 +224,12 @@ export const UploadsPanel = () => {
         ) : (
           <ul className="grid grid-cols-2 gap-2" aria-label="Uploads">
             {assets.map((asset) => (
-              <AssetTile key={asset.id} asset={asset} star={starFor(asset)} />
+              <AssetTile
+                key={asset.id}
+                asset={asset}
+                mockupId={mockupId}
+                star={starFor(asset)}
+              />
             ))}
           </ul>
         )}

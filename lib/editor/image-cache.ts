@@ -103,7 +103,9 @@ export const setAssetResolver = (
 
 const waitForImages = async (document: DesignDocument): Promise<void> => {
   const ids = document.elements.flatMap((element) =>
-    (element.type === "image" || element.type === "frame") &&
+    (element.type === "image" ||
+      element.type === "frame" ||
+      element.type === "mockup") &&
     element.visible &&
     element.assetId
       ? [element.assetId]

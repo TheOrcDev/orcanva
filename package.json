@@ -20,6 +20,8 @@
     "claim-designs": "tsx scripts/claim-designs.ts",
     "make-admin": "tsx scripts/make-admin.ts",
     "graphics:build": "tsx scripts/build-graphics.ts",
+    "mockups:build": "tsx scripts/build-device-mockups.ts",
+    "mockups:generate": "tsx scripts/generate-device-mockup.ts",
     "template:export": "tsx scripts/export-template.ts",
     "template:open": "tsx scripts/open-template.ts",
     "mcp": "tsx --conditions=react-server mcp/server.ts",

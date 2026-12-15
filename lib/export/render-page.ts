@@ -1,7 +1,10 @@
 import Konva from "konva";
 
 import type { Size } from "@/lib/document/geometry";
-import { BACKGROUND_NODE_NAME } from "@/lib/editor/node-names";
+import {
+  BACKGROUND_NODE_NAME,
+  EDITOR_HINT_NAME,
+} from "@/lib/editor/node-names";
 
 export type ExportFormat = "png" | "jpeg" | "webp";
 
@@ -54,6 +57,9 @@ export const renderPage = async (
       x: 0,
       y: 0,
     });
+    for (const node of clone.find(`.${EDITOR_HINT_NAME}`)) {
+      node.destroy();
+    }
     if (options.transparent && options.format !== "jpeg") {
       for (const node of clone.find(`.${BACKGROUND_NODE_NAME}`)) {
         node.visible(false);

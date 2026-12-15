@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { createDocument, createImageElement } from "@/lib/document/factories";
+import {
+  createDocument,
+  createFrameElement,
+  createImageElement,
+  createMockupElement,
+} from "@/lib/document/factories";
+import { TEST_PHONE } from "@/lib/document/mockup-test-devices";
 import type { DesignDocument } from "@/lib/document/schema";
 import {
   createAssetResolver,
@@ -32,6 +38,19 @@ describe("unknownAssetIds", () => {
   it("lists images whose asset the editor hasn't seen", () => {
     const document = withImages("a", "b", "b");
     expect(unknownAssetIds(document, [asset("a")], never)).toEqual(["b"]);
+  });
+
+  it("lists the pictures in frames and on mockups too", () => {
+    const frame = { ...createFrameElement(PAGE), assetId: "framed" };
+    const mockup = createMockupElement(PAGE, TEST_PHONE, "on-screen");
+    const document = {
+      ...createDocument(PAGE),
+      elements: [frame, mockup, createMockupElement(PAGE, TEST_PHONE)],
+    };
+    expect(unknownAssetIds(document, [], never)).toEqual([
+      "framed",
+      "on-screen",
+    ]);
   });
 
   it("asks for the originals behind known cutouts", () => {

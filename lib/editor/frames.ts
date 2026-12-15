@@ -23,7 +23,7 @@ const EMPTY_FRAME = {
 } as const;
 
 // Takes these photos off the page, as an admin's Delete for everyone does:
-// images showing one go, and frames showing one are emptied
+// images showing one go, and frames and mockups showing one are emptied
 export const removePhotos = (
   document: DesignDocument,
   assetIds: readonly string[]
@@ -42,6 +42,14 @@ export const removePhotos = (
     ) {
       changed = true;
       return [{ ...element, ...EMPTY_FRAME }];
+    }
+    if (
+      element.type === "mockup" &&
+      element.assetId &&
+      gone.has(element.assetId)
+    ) {
+      changed = true;
+      return [{ ...element, assetId: null, crop: null }];
     }
     return [element];
   });

@@ -51,8 +51,9 @@ export const proxy = async (request: NextRequest) => {
 export const config = {
   // Pages only: API routes check sessions themselves, and the proxy would
   // cap request bodies (uploads) at 10 MB. Static files, icons, share images,
-  // the graphics catalog and template files skip it without a call.
+  // the graphics catalog, template files and device mockup art skip it
+  // without a call.
   matcher: [
-    "/((?!api|_next/static|_next/image|graphics/|template-files/|favicon.ico|icon|apple-icon|opengraph-image).*)",
+    "/((?!api|_next/static|_next/image|graphics/|template-files/|mockup-files/|favicon.ico|icon|apple-icon|opengraph-image).*)",
   ],
 };

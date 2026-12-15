@@ -174,6 +174,22 @@ export const frameElementSchema = z.object({
   width: length,
 });
 
+// A device (phone, laptop) showing a picture on its screen, drawn live from
+// the mockup catalog. The box keeps the device art's aspect. The device id
+// is a plain string so a client that doesn't know a newer device still
+// keeps the element (it draws a placeholder).
+export const mockupElementSchema = z.object({
+  ...baseElement,
+  // The picture on the screen; null = empty
+  assetId: z.uuid().nullable(),
+  // The part of the picture on the screen; null = cover fit
+  crop: imageCropSchema.nullable().default(null),
+  deviceId: z.string().min(1).max(64),
+  height: length,
+  type: z.literal("mockup"),
+  width: length,
+});
+
 // Effect sizes are stored in em (relative to fontSize) so scaling keeps the look
 export const textStrokeSchema = z.object({
   color,
@@ -445,6 +461,7 @@ export const elementSchema = z.discriminatedUnion("type", [
   arrowElementSchema,
   graphicElementSchema,
   tableElementSchema,
+  mockupElementSchema,
 ]);
 
 export const designDocumentSchema = z.object({
@@ -463,6 +480,7 @@ export type ImageAdjustments = z.infer<typeof imageAdjustmentsSchema>;
 export type ImageFilter = z.infer<typeof imageFilterSchema>;
 export type ImageCrop = z.infer<typeof imageCropSchema>;
 export type FrameElement = z.infer<typeof frameElementSchema>;
+export type MockupElement = z.infer<typeof mockupElementSchema>;
 // Elements that show a photo
 export type PhotoElement = ImageElement | FrameElement;
 export type PhotoEffects = Pick<PhotoElement, "glow" | "outline" | "shadow">;

@@ -1,5 +1,6 @@
+import { coverCrop } from "@/lib/document/crop";
 import { DEFAULT_FRAME_SHAPE } from "@/lib/document/frame-shapes";
-import { centerIn, fitWithin } from "@/lib/document/geometry";
+import { centerIn, clampCanvasSize, fitWithin } from "@/lib/document/geometry";
 import type { Point, Size } from "@/lib/document/geometry";
 import {
   DOCUMENT_VERSION,
@@ -14,12 +15,14 @@ import type {
   GraphicElement,
   ImageElement,
   LinearElement,
+  MockupElement,
   RectElement,
   TableElement,
   TextElement,
 } from "@/lib/document/schema";
 import { DEFAULT_FONT_ID } from "@/lib/fonts/catalog";
 import type { GraphicEntry } from "@/lib/graphics/entry";
+import type { DeviceMockup } from "@/lib/mockups/catalog";
 import { sizeNewText } from "@/lib/text/fit";
 
 const HEX_BYTE = Array.from({ length: 256 }, (_, byte) =>
@@ -296,6 +299,63 @@ export const createFrameElement = (
     x: origin.x,
     y: origin.y,
   };
+};
+
+// Mockups land as large as fits in this share of the page
+const MOCKUP_PAGE_RATIO = 0.7;
+
+// The part of a picture a device's screen shows when it covers the screen
+export const mockupCoverCrop = (photo: Size, device: DeviceMockup) =>
+  coverCrop(photo, { height: 1, width: device.screenAspect });
+
+// A device in the middle of the page, empty or showing a picture cropped to
+// cover its screen. The box takes the device art's aspect.
+export const createMockupElement = (
+  page: Size,
+  device: DeviceMockup,
+  assetId: string | null = null,
+  photo?: Size
+): MockupElement => {
+  const size = fitWithin(device.size, {
+    height: page.height * MOCKUP_PAGE_RATIO,
+    width: page.width * MOCKUP_PAGE_RATIO,
+  });
+  const origin = centerIn(size, page);
+  return {
+    ...baseFields(device.label),
+    assetId,
+    crop: assetId && photo ? mockupCoverCrop(photo, device) : null,
+    deviceId: device.id,
+    height: size.height,
+    type: "mockup",
+    width: size.width,
+    x: origin.x,
+    y: origin.y,
+  };
+};
+
+// A new design's mockup takes this much of its page, leaving a margin round
+// the device
+const MOCKUP_DESIGN_FILL = 0.9;
+
+// "Use in a design" → "New design": a white page the size of the device's
+// art (within the canvas limits) with an empty mockup of it, centred and
+// filling 90% of the page
+export const createMockupDocument = (device: DeviceMockup): DesignDocument => {
+  const page = {
+    height: clampCanvasSize(device.size.height),
+    width: clampCanvasSize(device.size.width),
+  };
+  const size = fitWithin(device.size, {
+    height: page.height * MOCKUP_DESIGN_FILL,
+    width: page.width * MOCKUP_DESIGN_FILL,
+  });
+  const mockup: MockupElement = {
+    ...createMockupElement(page, device),
+    ...size,
+    ...centerIn(size, page),
+  };
+  return { ...createDocument(page), elements: [mockup] };
 };
 
 export const createLinearElement = (

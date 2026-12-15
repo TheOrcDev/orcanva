@@ -1,0 +1,141 @@
+# Mockups in designs
+
+Follows `2026-11-05-device-mockups-design.md`. The page moves to `/mockups`, opens on a gallery, and hands a mockup to the editor, where a mockup is a live element: its picture, device, and framing can change at any time, and every export draws it.
+
+## Decisions
+
+- The route is `/mockups` (`MOCKUPS_PATH`); device art is served from `public/mockup-files/<id>/` so the page and the files don't share a path.
+- The catalog is data. Adding a mockup is a prompt, the generator, one line in `design/device-mockups/catalog.json`, and the build; no TypeScript edit.
+- All mockups are drawn by Nano Banana 3 through `scripts/generate-device-mockup.ts`. The Blender renders stay in `design/device-mockups/blender/` for reference.
+- In a design, a mockup is a new element type, `"mockup"`. It is not an image with a baked PNG.
+- Device ids are open strings in documents. An id this build doesn't know draws a placeholder, so older and newer clients keep the element.
+
+## 1. Catalog as data
+
+`design/device-mockups/catalog.json` lists the mockups the site ships, in order:
+
+```json
+[{ "id": "phone-front", "label": "Phone, front" }, …]
+```
+
+`scripts/build-device-mockups.ts` (`pnpm mockups:build [ids]`) reads it, and for each entry reads `renders/<id>/metadata.json` and the passes. It writes `public/mockup-files/<id>/{base,mask,overlay,preview}.webp` (`preview.webp` is `mockup.png`, the sample composite, at 640 px on its long side, quality 85) and `lib/mockups/devices.json`:
+
+```json
+[{ "corners": [...4 points], "id": "phone-front", "kind": "phone", "label": "Phone, front", "screenAspect": 0.4706, "size": { "height": 1600, "width": 1200 } }, …]
+```
+
+`kind` is the id's prefix. The build no longer compares against hand-pasted corners: the render is the source of truth. `pnpm mockups:generate <id> [flags]` runs the generator.
+
+`lib/mockups/catalog.ts` imports `devices.json` and exports:
+
+```ts
+export interface DeviceMockup {
+  id: string;
+  kind: "phone" | "laptop";
+  label: string;
+  screenAspect: number;
+  size: Size;
+  corners: readonly [Point, Point, Point, Point];
+  base: string;    // /mockup-files/<id>/base.webp
+  mask: string;
+  overlay: string;
+  preview: string; // /mockup-files/<id>/preview.webp
+}
+export const DEVICES: readonly DeviceMockup[];
+export const DEFAULT_DEVICE: DeviceMockup; // DEVICES[0]
+export const findDevice: (id: string) => DeviceMockup | undefined;
+```
+
+`DeviceId` is gone; ids are `string`. The catalog test checks `devices.json` against the files as before, and that `catalog.json` and `devices.json` list the same ids in the same order.
+
+## 2. The page
+
+`/mockups` opens on a gallery: every mockup's `preview.webp`, grouped under "Phones" and "Laptops", each a button with its label. Choosing one opens the tool on that mockup with a prompt to choose an image: the device is drawn with its sample screen, and a drop zone over the controls says "Choose your image" (button, drop, or paste). A picture dropped or pasted on the gallery opens the tool on the first mockup with it.
+
+With a picture, the tool is as before (device strip, drag and zoom, download), plus "Use in a design". "All mockups" returns to the gallery and keeps the picture, so choosing another mockup shows it at once.
+
+The selected device is in the URL as `?device=<id>` (replaced, not pushed), so a mockup can be linked; an unknown id shows the gallery.
+
+## 3. The mockup element
+
+`lib/document/schema.ts`:
+
+```ts
+export const mockupElementSchema = z.object({
+  ...baseElement,
+  assetId: z.uuid().nullable(), // the picture on the screen; null = empty
+  crop: imageCropSchema.nullable().default(null), // the part of the picture on the screen; null = cover fit
+  deviceId: z.string().min(1).max(64),
+  height: length,
+  type: z.literal("mockup"),
+  width: length,
+});
+```
+
+It joins `elementSchema`; `MockupElement` is exported. The box keeps the device's aspect: resizing scales both sides, and switching device keeps the box's centre and width. The picture field is `assetId`, so asset reference tracking (`isAssetReferenced`, version `asset_ids`, `findImageFamily`) covers it; every hard-coded `"image" | "frame"` photo list adds `"mockup"` (`listDesignAssets`, `image-cache`, `asset-resolver`, `selection-view`, `mcp/store.ts` `photoAssetIds`, `lib/templates/export.ts`). Derived-image tools (background removal, upscale) and `bake` don't apply to mockups.
+
+`lib/document/factories.ts`: `createMockupElement(page: Size, device: DeviceMockup, assetId: string | null = null, photo?: Size)` makes a mockup centred on the page, as large as fits in 70% of it, with a cover crop when a photo is given.
+
+`lib/editor/mockups.ts` (pure document operations, unit-tested):
+
+- `fillMockup(doc, id, assetId, photo: Size)`: sets the picture and a cover crop for the device's screen aspect.
+- `clearMockup(doc, id)`: empties it.
+- `switchDevice(doc, id, device)`: new device, same centre and width, height from the new aspect, crop reset to cover (kept null when empty).
+- `mockupFromImage(doc, imageId, device)`: replaces an image element with a mockup of its picture, centred where the image was and as wide as it, in the same place in the z-order. A mockup has no mirroring, filter or effects, so those are not carried over; the Mockups tab says so when the selected image is mirrored, filtered or has effects (`mockupDropsLook`).
+- `setMockupCrop(doc, id, crop)`: clamped with `clampCrop`.
+
+Every other switch on `element.type` handles `"mockup"`: rendering, `bakeTransform`, `scaleElement`, magic resize (scale like an image, keep aspect), palette (none), comment anchors, labels and icons, the server PNG renderer.
+
+## 4. Drawing
+
+`lib/mockups/shader.ts` holds the vertex and fragment shader source and the uniform layout, shared by both renderers.
+
+`lib/mockups/render.ts` draws a mockup on the editor's shared WebGL2 context (`sharedGl()` in `lib/image-filters/renderer.ts`) into a caller-owned canvas, the way `renderFilter` does:
+
+```ts
+export interface MockupSources {
+  device: DeviceMockup;
+  base: ImageBitmap; mask: ImageBitmap; overlay: ImageBitmap;
+  photo: CanvasImageSource | null; // null: the screen shows EMPTY_SCREEN (a light grey)
+  crop: ImageCrop | null;          // null: cover fit
+}
+export const renderMockup: (sources: MockupSources, target: HTMLCanvasElement) => boolean;
+export const loadDeviceImages: (device: DeviceMockup) => Promise<{ base; mask; overlay }>; // cached per id
+```
+
+The target is the device's pixel size. It sets all the GL state it relies on, since filters and effects share the context; device textures are cached per id and the photo texture per source object. `false` means no WebGL2.
+
+The landing viewport keeps its own `MockupWarp` (the page has no other GL user) but takes its shaders from `shader.ts`.
+
+`lib/mockups/raster.ts` (server and scripts): `composeMockup(device, base, mask, overlay, photo, crop)` on raw RGBA, moved from `scripts/mockup-raster.ts` with the crop added, and `renderMockupPng({ device, photo: Buffer | null, crop }): Promise<Buffer>`, which reads the device files from `public/mockup-files`. The server PNG renderer (`lib/export/server-png.ts`, MCP `export_png`) embeds that PNG with the element's affine transform.
+
+In the editor, `MockupNode` (`components/editor/canvas/mockup-node.tsx`) loads the device images and the picture (through the asset store), draws into its own canvas whenever the device, picture, or crop changes, and shows it as a Konva image scaled to the box. An unknown device draws a grey box with the id. It registers with `registerRenderPreparer` so exports wait for its first draw.
+
+## 5. Editing
+
+- Sidebar: a "Mockups" tab after Templates, the same previews as the gallery. Clicking inserts an empty mockup. With one image selected, clicking puts that picture on the device instead (`mockupFromImage`), and the panel says so.
+- An empty mockup's screen reads "Drop an image" until filled. Dropping an upload or library image on a mockup fills it, as on a frame; uploads dropped there fill it when they finish.
+- Properties: a device picker (the previews), "Adjust picture" (also double-click), "Replace picture" (opens Uploads with a hint to drop or click), "Remove picture", opacity, and the common box controls.
+- Adjust picture: crop mode (`store.startCrop`) on the mockup. Dragging on the screen pans and the wheel or pinch zooms, with `panCrop` and `zoomCropAt` through the inverse homography in the element's own coordinates (pointer → element-local → device pixel → screen UV). Escape, Enter, or a click outside ends it; it's one undo step.
+
+## 6. Use in a design
+
+On the page, "Use in a design" needs an account:
+
+- A guest goes to sign-up and comes back to `/mockups?device=<id>&use=1`, which reopens the dialog.
+- Before leaving the page, the picture is stashed in IndexedDB (`lib/mockups/handoff.ts`): `{ blob, name, deviceId, crop, createdAt }` under one key. It is read back once and deleted; one older than an hour is ignored.
+- The dialog offers "New design" and the signer's recent designs they can edit (a server action, newest twelve, with thumbnails).
+- New design: `/new/mockup/<deviceId>` (a route handler) creates a private design sized to the device art with a white background and an empty mockup filling 90% of the page, and opens it with `?mockup=<deviceId>`.
+- Existing design: `/design/<id>?mockup=<deviceId>`.
+- The editor, given `?mockup=<deviceId>`, takes the stash if it is for that device, uploads the picture into the design (`uploadImages`), and fills the first empty mockup of that device, or inserts one on the current page. Then it removes the parameter. Without a stash it inserts an empty mockup (unless the new design already has one).
+
+## Testing
+
+Vitest: the schema accepts a mockup from the factory and an unknown device id; `fillMockup`, `clearMockup`, `switchDevice`, `mockupFromImage`, `setMockupCrop`; `scaleElement` and magic resize keep the aspect; asset references include mockups; the catalog checks above; `composeMockup` against a known-pixel case; the handoff ignores stale and mismatched stashes.
+
+The browser checks: the gallery, choosing an image, linking `?device=`, and the editor's mockup panel, drop, adjust, device switch, and PNG/PDF export.
+
+## Out of scope
+
+- Curved or textured surfaces, and mockups users make from their own photos (answered separately).
+- Friendly agent and MCP specs for mockups; `update_elements` already sets raw fields.

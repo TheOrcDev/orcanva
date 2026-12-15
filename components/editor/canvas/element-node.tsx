@@ -9,6 +9,7 @@ import { FrameNode } from "@/components/editor/canvas/frame-node";
 import { GraphicNode } from "@/components/editor/canvas/graphic-node";
 import { ImageNode } from "@/components/editor/canvas/image-node";
 import { LineNode } from "@/components/editor/canvas/line-node";
+import { MockupNode } from "@/components/editor/canvas/mockup-node";
 import { SELECTION_HANDLES_NAME } from "@/components/editor/canvas/selection-transformer";
 import {
   TABLE_BODY_NAME,
@@ -34,6 +35,7 @@ import {
   PHOTO_EFFECTS_NAME,
   photoNodeOf,
 } from "@/lib/editor/node-names";
+import { findDevice } from "@/lib/mockups/catalog";
 
 interface Position {
   x: number;
@@ -85,6 +87,9 @@ const ElementContent = ({ element }: { element: DesignElement }) => {
     }
     case "table": {
       return <TableNode element={element} />;
+    }
+    case "mockup": {
+      return <MockupNode element={element} />;
     }
     default: {
       return null;
@@ -241,8 +246,12 @@ export const ElementNode = ({
       onEditText(element.id);
     } else if (
       element.type === "image" ||
-      (element.type === "frame" && element.assetId)
+      (element.type === "frame" && element.assetId) ||
+      (element.type === "mockup" &&
+        element.assetId &&
+        findDevice(element.deviceId))
     ) {
+      // A mockup's crop mode adjusts the picture on its screen
       onCrop(element.id);
     }
   };

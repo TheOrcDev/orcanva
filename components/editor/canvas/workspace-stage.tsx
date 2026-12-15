@@ -2,6 +2,7 @@
 
 import type Konva from "konva";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -22,6 +23,8 @@ import { ElementNode } from "@/components/editor/canvas/element-node";
 import type { LiveCrop } from "@/components/editor/canvas/element-node";
 import { EraseOverlay } from "@/components/editor/canvas/erase-overlay";
 import { LineHandles } from "@/components/editor/canvas/line-handles";
+import { MockupCropOverlay } from "@/components/editor/canvas/mockup-crop-overlay";
+import { MockupHint } from "@/components/editor/canvas/mockup-hints";
 import { PageCropOverlay } from "@/components/editor/canvas/page-crop-overlay";
 import { RemoteSelections } from "@/components/editor/canvas/remote-selections";
 import { SelectionOutline } from "@/components/editor/canvas/selection-outline";
@@ -42,6 +45,7 @@ import {
   useEditorStoreApi,
 } from "@/components/editor/editor-store-context";
 import { EraseToolbar } from "@/components/editor/erase-toolbar";
+import { MockupCropToolbar } from "@/components/editor/mockup-crop-toolbar";
 import { PageCropToolbar } from "@/components/editor/page-crop-toolbar";
 import {
   BadgeGuide,
@@ -54,6 +58,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { usePeersHere } from "@/hooks/use-peers-here";
 import { useSelectionBox } from "@/hooks/use-selection-box";
 import { useTouchViewport } from "@/hooks/use-touch-viewport";
+import type { ContentPinch } from "@/hooks/use-touch-viewport";
 import { useUpload } from "@/hooks/use-upload";
 import { anchorFor, pinPoint } from "@/lib/comments/anchor";
 import { refitFrameCrop } from "@/lib/document/crop";
@@ -63,7 +68,12 @@ import {
 } from "@/lib/document/factories";
 import { fitZoom } from "@/lib/document/geometry";
 import type { Point } from "@/lib/document/geometry";
-import type { DesignElement, TableElement } from "@/lib/document/schema";
+import type {
+  DesignElement,
+  FrameElement,
+  MockupElement,
+  TableElement,
+} from "@/lib/document/schema";
 import {
   bakeBoxTransform,
   bakeLineTransform,
@@ -79,6 +89,7 @@ import {
 import { ASSET_DRAG_TYPE, GRAPHIC_DRAG_TYPE } from "@/lib/editor/drag-data";
 import { fillFrame } from "@/lib/editor/frames";
 import { unitOf } from "@/lib/editor/groups";
+import { bakeMockupTransform, fillMockup } from "@/lib/editor/mockups";
 import {
   BACKGROUND_NODE_NAME,
   ELEMENT_NODE_NAME,
@@ -246,6 +257,9 @@ const bakeTransform = (
     case "table": {
       return bakeTable(element, transform, node);
     }
+    case "mockup": {
+      return bakeMockupTransform(element, transform);
+    }
     default: {
       return element;
     }
@@ -360,12 +374,14 @@ export const WorkspaceStage = () => {
     }
   }, [editingTextId, selectedIds, store]);
 
-  // Someone deleted the image being cropped: close the crop's undo step
+  // Someone deleted the image being cropped (or emptied the mockup whose
+  // picture is being adjusted): close the crop's undo step
   useEffect(() => {
-    if (
-      cropTargetId &&
-      !document.elements.some((element) => element.id === cropTargetId)
-    ) {
+    if (!cropTargetId) {
+      return;
+    }
+    const target = findElement(document, cropTargetId);
+    if (!target || (target.type === "mockup" && !target.assetId)) {
       store.getState().finishCrop(true);
     }
   }, [cropTargetId, document, store]);
@@ -398,6 +414,9 @@ export const WorkspaceStage = () => {
     useElementDrag();
   const { box: selectionBox, startBox } = useSelectionBox();
 
+  // Two fingers on a mockup's screen while its picture is adjusted zoom the
+  // picture (MockupCropOverlay sets this)
+  const mockupPinchRef = useRef<ContentPinch | null>(null);
   // Fingers move the view: two pinch, one drags empty canvas
   const { startPan } = useTouchViewport(containerRef, {
     // Whatever a finger was moving or resizing stays where it is
@@ -428,6 +447,7 @@ export const WorkspaceStage = () => {
       );
       store.getState().setZoom(clamped);
     },
+    pinchContent: (a, b) => mockupPinchRef.current?.(a, b) ?? null,
     // A tap on empty canvas clears the selection (a press would, but a
     // finger pressing there may be about to pan)
     tap: () => store.getState().clearSelection(),
@@ -604,6 +624,7 @@ export const WorkspaceStage = () => {
 
   const {
     cropping,
+    croppingMockup,
     editingText,
     erasing,
     line: selectedLine,
@@ -655,11 +676,17 @@ export const WorkspaceStage = () => {
       : undefined;
   };
 
-  // The unlocked frame under a point in the window, if any: photos dropped
-  // there fill it
-  const frameAt = (clientX: number, clientY: number): string | null => {
+  // The unlocked frame or mockup under a point in the window, if any:
+  // pictures dropped there fill it
+  const fillTargetAt = (
+    clientX: number,
+    clientY: number
+  ): FrameElement | MockupElement | null => {
     const element = elementAt(clientX, clientY);
-    return element?.type === "frame" && !element.locked ? element.id : null;
+    return (element?.type === "frame" || element?.type === "mockup") &&
+      !element.locked
+      ? element
+      : null;
   };
 
   // A thread picked in the Comments tab (or a link to one): bring its pin
@@ -800,14 +827,18 @@ export const WorkspaceStage = () => {
       return;
     }
 
-    const frameId = frameAt(event.clientX, event.clientY);
+    const target = fillTargetAt(event.clientX, event.clientY);
     const assetId = event.dataTransfer.getData(ASSET_DRAG_TYPE);
     if (assetId) {
       const state = store.getState();
       const asset = state.assets.find((item) => item.id === assetId);
-      if (asset && frameId) {
-        state.change((doc) => fillFrame(doc, frameId, asset));
-        state.select([frameId]);
+      if (asset && target) {
+        state.change((doc) =>
+          target.type === "frame"
+            ? fillFrame(doc, target.id, asset)
+            : fillMockup(doc, target.id, asset.id, asset)
+        );
+        state.select([target.id]);
       } else if (asset) {
         const element = createImageElement(
           asset,
@@ -819,9 +850,7 @@ export const WorkspaceStage = () => {
       }
       return;
     }
-    upload([...event.dataTransfer.files], at, frameId ?? undefined).catch(
-      () => null
-    );
+    upload([...event.dataTransfer.files], at, target?.id).catch(() => null);
   };
 
   return (
@@ -835,6 +864,7 @@ export const WorkspaceStage = () => {
     >
       <WorkspaceOverlays />
       {cropping ? <CropToolbar element={cropping} /> : null}
+      <MockupCropToolbar element={croppingMockup} />
       {erasing && eraseMode ? <EraseToolbar mode={eraseMode} /> : null}
       {pageCrop ? <PageCropToolbar box={pageCrop} /> : null}
       {commentMode && !pageCrop ? (
@@ -888,23 +918,37 @@ export const WorkspaceStage = () => {
                 height={pageHeight}
               />
               {document.elements.map((element) => (
-                <ElementNode
-                  key={element.id}
-                  element={element}
-                  onPress={pressElement}
-                  onClick={clickElement}
-                  onEditText={editText}
-                  onCrop={cropImage}
-                  onDragStart={startDrag}
-                  onDragMove={moveDrag}
-                  onDragEnd={endDrag}
-                  onDragBound={boundDrag}
-                  preview={previews.get(element.id) ?? null}
-                />
+                <Fragment key={element.id}>
+                  <ElementNode
+                    element={element}
+                    onPress={pressElement}
+                    onClick={clickElement}
+                    onEditText={editText}
+                    onCrop={cropImage}
+                    onDragStart={startDrag}
+                    onDragMove={moveDrag}
+                    onDragEnd={endDrag}
+                    onDragBound={boundDrag}
+                    preview={previews.get(element.id) ?? null}
+                  />
+                  {element.type === "mockup" ? (
+                    <MockupHint
+                      element={element}
+                      moving={previews.has(element.id)}
+                    />
+                  ) : null}
+                </Fragment>
               ))}
             </Group>
           </Layer>
           <Layer>
+            <Group x={origin.x} y={origin.y} scaleX={zoom} scaleY={zoom}>
+              <MockupCropOverlay
+                element={croppingMockup}
+                pinchRef={mockupPinchRef}
+                zoom={zoom}
+              />
+            </Group>
             {selectedLine ? (
               <Group x={origin.x} y={origin.y} scaleX={zoom} scaleY={zoom}>
                 <LineHandles element={selectedLine} zoom={zoom} />
@@ -943,7 +987,7 @@ export const WorkspaceStage = () => {
             <RemoteSelections />
             <SnapGuides origin={origin} zoom={zoom} />
             <SelectionOutline ids={outlinedIds} />
-            {/* The frame a dragged photo would fill */}
+            {/* The frame or mockup a dragged photo would fill */}
             <SelectionOutline ids={dropTargetId ? [dropTargetId] : []} />
             <SelectionTransformer
               elements={transformTargets}

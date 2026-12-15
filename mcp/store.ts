@@ -451,7 +451,9 @@ const photoAssetIds = (document: DesignDocument): string[] => {
   const ids: string[] = [];
   for (const element of document.elements) {
     if (
-      (element.type === "image" || element.type === "frame") &&
+      (element.type === "image" ||
+        element.type === "frame" ||
+        element.type === "mockup") &&
       element.assetId
     ) {
       ids.push(element.assetId);
@@ -529,7 +531,8 @@ export const exportPage = async (
   height: number;
 }> => {
   const images = await loadPageImages(document);
-  const png = await renderPagePng(document, images);
+  // Mockup art comes from public/, which the hosted server fetches
+  const png = await renderPagePng(document, images, readPublicBytes);
   let downloadUrl: string | null = null;
   try {
     const key = `exports/${crypto.randomUUID()}.png`;

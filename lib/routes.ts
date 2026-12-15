@@ -44,5 +44,23 @@ export const REMOVE_BG_ALTERNATIVE_PATH = "/remove-bg-alternative";
 export const IMAGE_SIZES_PATH = "/social-media-image-sizes";
 export const REMOVE_AI_METADATA_PATH = "/remove-ai-metadata";
 export const YOUTUBE_PREVIEW_PATH = "/youtube-thumbnail-preview";
+export const MOCKUPS_PATH = "/mockups";
+
+// ?device=<id> on the mockups page: the mockup it shows, so one can be
+// linked; ?use=1 reopens "Use in a design" after signing up
+export const DEVICE_PARAM = "device";
+export const USE_PARAM = "use";
+export const mockupPagePath = (deviceId: string, use = false): string =>
+  `${MOCKUPS_PATH}?${DEVICE_PARAM}=${encodeURIComponent(deviceId)}${use ? `&${USE_PARAM}=1` : ""}`;
+
+// /new/mockup/<device id> makes a private design sized to that device's art
+// with an empty mockup on it, after signing in; ?mockup=<device id> on a
+// design hands it the picture the mockups page stashed (hooks/
+// use-mockup-handoff.ts)
+export const MOCKUP_PARAM = "mockup";
+export const newMockupDesignPath = (deviceId: string): string =>
+  `${NEW_DESIGN_PATH}/mockup/${encodeURIComponent(deviceId)}`;
+export const mockupDesignPath = (designId: string, deviceId: string): string =>
+  `/design/${designId}?${MOCKUP_PARAM}=${encodeURIComponent(deviceId)}`;
 export const IMAGE_UPSCALER_PATH = "/image-upscaler";
 export const MAGIC_ERASER_PATH = "/magic-eraser";

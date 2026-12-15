@@ -300,8 +300,10 @@ const scaleElement = (
         width: element.width * sx,
       };
     }
-    case "graphic": {
-      // Art keeps its shape: it scales evenly about its moved centre
+    case "graphic":
+    case "mockup": {
+      // Art and devices keep their shape: they scale evenly about their
+      // moved centre
       const width = element.width * uniform;
       const height = element.height * uniform;
       return {

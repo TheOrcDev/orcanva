@@ -9,12 +9,15 @@ import type {
   GraphicElement,
   ImageElement,
   LinearElement,
+  MockupElement,
   TableElement,
   TextElement,
 } from "@/lib/document/schema";
 import { FALLBACK_FAMILIES, cssFamily, getFont } from "@/lib/fonts/catalog";
 import { artTransform, outlineReach } from "@/lib/graphics/draw";
 import { paletteColor } from "@/lib/graphics/paint";
+import { findDevice } from "@/lib/mockups/catalog";
+import { renderMockupPng } from "@/lib/mockups/raster";
 
 export interface PageImage {
   bytes: Uint8Array;
@@ -53,11 +56,9 @@ const backgroundSvg = (background: Background, size: Size): string => {
   return `<defs><linearGradient id="${id}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stops}</linearGradient></defs><rect width="${size.width}" height="${size.height}" fill="url(#${id})"/>`;
 };
 
+// Turns the box about its top-left corner, as the editor's Konva group does
 const wrapGroup = (element: DesignElement, inner: string): string => {
-  const rotate =
-    element.rotation === 0
-      ? ""
-      : ` rotate(${element.rotation} ${element.x} ${element.y})`;
+  const rotate = element.rotation === 0 ? "" : ` rotate(${element.rotation})`;
   const opacity = element.opacity === 1 ? "" : ` opacity="${element.opacity}"`;
   return `<g transform="translate(${element.x} ${element.y})${rotate}"${opacity}>${inner}</g>`;
 };
@@ -238,6 +239,20 @@ const graphicSvg = (element: GraphicElement): string => {
   return `<g transform="matrix(${a} ${b} ${c} ${d} ${e} ${f})">${outline}${layers}</g>`;
 };
 
+// A mockup drawn ahead (rendering it is async), stretched over its box; the
+// group around it turns and places it. A device this build doesn't know,
+// or one whose files failed to load, is a grey box.
+const mockupSvg = (
+  element: MockupElement,
+  mockups: ReadonlyMap<string, PageImage>
+): string => {
+  const drawn = mockups.get(element.id);
+  if (!drawn) {
+    return `<rect width="${element.width}" height="${element.height}" fill="#e5e5e5"/>`;
+  }
+  return `<image href="${dataUri(drawn)}" width="${element.width}" height="${element.height}" preserveAspectRatio="none"/>`;
+};
+
 const tableCellFill = (
   element: TableElement,
   cell: TableElement["cells"][number][number] | undefined,
@@ -302,7 +317,8 @@ const tableSvg = (element: TableElement): string => {
 
 const elementSvg = (
   element: DesignElement,
-  images: ReadonlyMap<string, PageImage>
+  images: ReadonlyMap<string, PageImage>,
+  mockups: ReadonlyMap<string, PageImage>
 ): string => {
   if (!element.visible) {
     return "";
@@ -345,6 +361,10 @@ const elementSvg = (
       inner = tableSvg(element);
       break;
     }
+    case "mockup": {
+      inner = mockupSvg(element, mockups);
+      break;
+    }
     default: {
       inner = "";
     }
@@ -352,23 +372,75 @@ const elementSvg = (
   return wrapGroup(element, inner);
 };
 
+// `mockups` holds each mockup drawn as a PNG, by element id
+// (renderPageMockups)
 const pageDocumentSvg = (
   document: DesignDocument,
-  images: ReadonlyMap<string, PageImage> = new Map()
+  images: ReadonlyMap<string, PageImage> = new Map(),
+  mockups: ReadonlyMap<string, PageImage> = new Map()
 ): string => {
   const size = { height: document.height, width: document.width };
   const body = [
     backgroundSvg(document.background, size),
-    ...document.elements.map((element) => elementSvg(element, images)),
+    ...document.elements.map((element) => elementSvg(element, images, mockups)),
   ].join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}">${body}</svg>`;
 };
 
+// Reads a device's art by its path on the site (/mockup-files/…)
+type ReadDeviceFile = (file: string) => Promise<Uint8Array>;
+
+// Draws the page's visible mockups with their pictures, as the editor does.
+// A picture that can't be read leaves the screen empty; a device that can't
+// be drawn is left out and shows as a grey box, as are all of them when no
+// `readDeviceFile` is given.
+const renderPageMockups = async (
+  document: DesignDocument,
+  images: ReadonlyMap<string, PageImage>,
+  readDeviceFile?: ReadDeviceFile
+): Promise<Map<string, PageImage>> => {
+  const drawn = new Map<string, PageImage>();
+  const shown = document.elements.filter(
+    (element): element is MockupElement =>
+      element.type === "mockup" && element.visible
+  );
+  await Promise.all(
+    shown.map(async (element) => {
+      const device = findDevice(element.deviceId);
+      if (!(device && readDeviceFile)) {
+        return;
+      }
+      const picture = element.assetId ? images.get(element.assetId) : null;
+      const render = (photo: Buffer | null) =>
+        renderMockupPng({ crop: element.crop, device, photo, readDeviceFile });
+      try {
+        let png: Buffer;
+        try {
+          png = await render(picture ? Buffer.from(picture.bytes) : null);
+        } catch (error) {
+          if (!picture) {
+            throw error;
+          }
+          // A picture sharp can't read shows an empty screen, as in the
+          // editor
+          png = await render(null);
+        }
+        drawn.set(element.id, { bytes: png, mimeType: "image/png" });
+      } catch {
+        // Missing or unreadable device files: a grey box
+      }
+    })
+  );
+  return drawn;
+};
+
 export const renderPagePng = async (
   document: DesignDocument,
-  images: ReadonlyMap<string, PageImage> = new Map()
+  images: ReadonlyMap<string, PageImage> = new Map(),
+  readDeviceFile?: ReadDeviceFile
 ): Promise<Uint8Array> => {
-  const svg = pageDocumentSvg(document, images);
+  const mockups = await renderPageMockups(document, images, readDeviceFile);
+  const svg = pageDocumentSvg(document, images, mockups);
   return new Uint8Array(
     await sharp(Buffer.from(svg))
       .resize(document.width, document.height, { fit: "fill" })

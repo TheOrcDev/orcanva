@@ -4,6 +4,7 @@ import { createImageElement } from "@/lib/document/factories";
 import type { Point } from "@/lib/document/geometry";
 import { findElement, insertElement } from "@/lib/editor/document-ops";
 import { fillFrame } from "@/lib/editor/frames";
+import { fillMockup } from "@/lib/editor/mockups";
 import { stopIfOutdated } from "@/lib/editor/outdated";
 import type { EditorAsset, EditorStoreApi } from "@/lib/editor/store";
 import { selectDocument } from "@/lib/editor/store";
@@ -83,7 +84,7 @@ const uploadAndPlace = async (
   store: EditorStoreApi,
   file: File,
   at: Point | undefined,
-  frameId: string | undefined
+  targetId: string | undefined
 ): Promise<UploadFailure | null> => {
   try {
     const prepared = await prepareImage(file);
@@ -92,10 +93,16 @@ const uploadAndPlace = async (
     state.addAsset(asset);
 
     const document = selectDocument(state);
-    // Dropped on a frame that's still there: the photo fills it
-    if (frameId && findElement(document, frameId)?.type === "frame") {
-      state.change((doc) => fillFrame(doc, frameId, asset));
-      state.select([frameId]);
+    // Dropped on a frame or a mockup that's still there: the picture
+    // fills it
+    const target = targetId ? findElement(document, targetId) : undefined;
+    if (target?.type === "frame" || target?.type === "mockup") {
+      state.change((doc) =>
+        target.type === "frame"
+          ? fillFrame(doc, target.id, asset)
+          : fillMockup(doc, target.id, asset.id, asset)
+      );
+      state.select([target.id]);
       return null;
     }
     const element = createImageElement(
@@ -124,13 +131,13 @@ const uploadAndPlace = async (
 };
 
 // Uploads images to the library and places each on the canvas, centered on
-// `at` (page coordinates) or the page center; the first fills `frameId`
-// instead when given. Resolves with any failures.
+// `at` (page coordinates) or the page center; the first fills `targetId`
+// (a frame or a mockup) instead when given. Resolves with any failures.
 export const uploadImagesToCanvas = async (
   store: EditorStoreApi,
   files: readonly File[],
   at?: Point,
-  frameId?: string
+  targetId?: string
 ): Promise<UploadFailure[]> => {
   store.getState().adjustUploads(files.length);
   const results = await Promise.all(
@@ -142,7 +149,7 @@ export const uploadImagesToCanvas = async (
           x: at.x + index * STACK_OFFSET,
           y: at.y + index * STACK_OFFSET,
         },
-        index === 0 ? frameId : undefined
+        index === 0 ? targetId : undefined
       )
     )
   );

@@ -184,7 +184,8 @@ const scaleElementEvenly = <T extends DesignElement>(
         y,
       } as T;
     }
-    case "graphic": {
+    case "graphic":
+    case "mockup": {
       return {
         ...next,
         height: clampLength(next.height * factor),
@@ -491,7 +492,8 @@ const isLinear = (element: DesignElement): element is LinearElement =>
 
 // Whether an element is part of the page's structure, which stretches with
 // the page rather than keeping its shape: a full-bleed photo, a backdrop, a
-// band or panel across a whole axis, or a divider
+// band or panel across a whole axis, or a divider. A mockup never is: a
+// device keeps its shape.
 const isStructure = (
   element: DesignElement,
   spans: Record<Axis, boolean>

@@ -4,7 +4,13 @@ import { coverCrop, fullPhotoSize } from "@/lib/document/crop";
 import type { Size } from "@/lib/document/geometry";
 import { SIZE_PRESETS, findPresetById } from "@/lib/document/presets";
 import type { PresetId } from "@/lib/document/presets";
-import type { DesignDocument, DesignElement } from "@/lib/document/schema";
+import type {
+  DesignDocument,
+  DesignElement,
+  FrameElement,
+  ImageElement,
+  MockupElement,
+} from "@/lib/document/schema";
 import { templatePreviewUrl } from "@/lib/templates/assets";
 import type {
   Template,
@@ -43,6 +49,14 @@ export const templateAssetId = (sha256: string): string =>
 export const templateImageFile = (sha256: string, extension: string): string =>
   `${sha256.slice(0, 16)}.${extension}`;
 
+// Elements that show an uploaded picture, so the export ships their photos
+export const showsPicture = (
+  element: DesignElement
+): element is ImageElement | FrameElement | MockupElement =>
+  element.type === "image" ||
+  element.type === "frame" ||
+  element.type === "mockup";
+
 // How wide a template keeps a photo: twice the widest it's shown on the
 // page (crisp on retina screens and in 2× downloads), never wider than the
 // file itself
@@ -53,13 +67,11 @@ export const exportedImageWidth = (
 ): number => {
   let shown = 0;
   for (const element of document.elements) {
-    if (
-      (element.type === "image" || element.type === "frame") &&
-      element.assetId === assetId
-    ) {
+    if (showsPicture(element) && element.assetId === assetId) {
+      // A mockup's screen is smaller than its box, so it errs wide
       const crop =
         element.crop ??
-        (element.type === "frame" ? coverCrop(image, element) : null);
+        (element.type === "image" ? null : coverCrop(image, element));
       shown = Math.max(shown, fullPhotoSize(element, crop).width);
     }
   }
@@ -103,10 +115,7 @@ const renumber = (
       groups.set(element.groupId, groupId);
     }
     const renamed = { ...element, groupId, id: `el-${index + 1}` };
-    if (
-      (renamed.type === "image" || renamed.type === "frame") &&
-      renamed.assetId
-    ) {
+    if (showsPicture(renamed) && renamed.assetId) {
       return { ...renamed, assetId: assetIds.get(renamed.assetId) ?? "" };
     }
     return renamed;
@@ -127,7 +136,7 @@ export const designToTemplate = (
   const files = new Map<string, Uint8Array>();
   for (const element of document.elements) {
     if (
-      (element.type === "image" || element.type === "frame") &&
+      showsPicture(element) &&
       element.assetId &&
       !assetIds.has(element.assetId)
     ) {

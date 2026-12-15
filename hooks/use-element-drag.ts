@@ -13,8 +13,13 @@ import { useEditorStoreApi } from "@/components/editor/editor-store-context";
 import { MAX_DRAG_MOVES } from "@/lib/collab/presence";
 import type { Point, Rect } from "@/lib/document/geometry";
 import type { DesignDocument } from "@/lib/document/schema";
-import { findElement, updateElement } from "@/lib/editor/document-ops";
+import {
+  findElement,
+  removeElements,
+  updateElement,
+} from "@/lib/editor/document-ops";
 import { photoIntoFrame } from "@/lib/editor/frames";
+import { fillMockup } from "@/lib/editor/mockups";
 import { editableSelection } from "@/lib/editor/selection";
 import {
   NO_SNAP,
@@ -44,13 +49,14 @@ interface DragGesture {
   targets: Rect[];
   // Drop positions, collected as Konva ends each node's drag
   dropped: Map<string, Point>;
-  // A lone image being dragged: dropped on a frame, its photo fills it
+  // A lone image being dragged: dropped on a frame or a mockup, its photo
+  // fills it
   photoId: string | null;
 }
 
-// The topmost unlocked frame under a point in stage pixels, other than the
-// dragged element itself
-const frameUnder = (
+// The topmost unlocked frame or mockup under a point in stage pixels, other
+// than the dragged element itself
+const fillTargetUnder = (
   page: Konva.Group,
   document: DesignDocument,
   point: Point,
@@ -58,7 +64,7 @@ const frameUnder = (
 ): string | null => {
   for (const element of document.elements.toReversed()) {
     if (
-      element.type !== "frame" ||
+      (element.type !== "frame" && element.type !== "mockup") ||
       element.locked ||
       !element.visible ||
       element.id === exclude
@@ -192,7 +198,7 @@ export const useElementDrag = () => {
         store
           .getState()
           .setDropTarget(
-            frameUnder(
+            fillTargetUnder(
               page,
               selectDocument(store.getState()),
               pointer,
@@ -210,7 +216,10 @@ export const useElementDrag = () => {
         gestureRef.current = null;
       }
       const state = store.getState();
-      const frameId = gesture.photoId ? state.dropTargetId : null;
+      const targetId = gesture.photoId ? state.dropTargetId : null;
+      const target = targetId
+        ? findElement(selectDocument(state), targetId)
+        : undefined;
       const image = gesture.photoId
         ? findElement(selectDocument(state), gesture.photoId)
         : undefined;
@@ -218,10 +227,17 @@ export const useElementDrag = () => {
         image?.type === "image"
           ? state.assets.find((asset) => asset.id === image.assetId)
           : undefined;
-      if (frameId && image && photo) {
-        // Into the frame: one change, one undo step
-        state.change((doc) => photoIntoFrame(doc, image.id, frameId, photo));
-        state.select([frameId]);
+      if (target && image?.type === "image" && photo) {
+        // Into the frame or onto the mockup's screen: one change, one undo
+        // step
+        state.change((doc) =>
+          target.type === "mockup"
+            ? removeElements(fillMockup(doc, target.id, image.assetId, photo), [
+                image.id,
+              ])
+            : photoIntoFrame(doc, image.id, target.id, photo)
+        );
+        state.select([target.id]);
       } else {
         state.change((doc) => {
           let next = doc;
