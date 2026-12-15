@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  LEGACY_CLIENT_VERSION,
   changesPayload,
   changesWritesOf,
 } from "@/lib/document/changes-payload";
 import { createBoxElement } from "@/lib/document/factories";
-import { MAX_PAGES } from "@/lib/document/schema";
+import { DOCUMENT_VERSION, MAX_PAGES } from "@/lib/document/schema";
 
 const PAGE = { height: 720, width: 1280 };
 const CLIENT = "6d3f1d2a-7c1e-4a8e-9a37-0b8f6f1c2d3e";
@@ -21,6 +22,7 @@ describe("changesPayload", () => {
       page: { background: blue, height: 1080, width: 1920 },
     });
     expect(changesWritesOf(parsed)).toEqual({
+      clientVersion: LEGACY_CLIENT_VERSION,
       deletes: ["gone"],
       firstPageBackground: blue,
       name: null,
@@ -35,6 +37,7 @@ describe("changesPayload", () => {
     const parsed = changesPayload.parse({
       clientId: CLIENT,
       deletes: [],
+      documentVersion: DOCUMENT_VERSION,
       elements: [{ data: rect, mode: "create", pageId: "p2", position: "a0" }],
       name: "Carousel",
       pageDeletes: ["p3"],
@@ -42,6 +45,7 @@ describe("changesPayload", () => {
       size: { height: 1350, width: 1080 },
     });
     expect(changesWritesOf(parsed)).toEqual({
+      clientVersion: DOCUMENT_VERSION,
       deletes: [],
       firstPageBackground: null,
       name: "Carousel",
@@ -50,6 +54,16 @@ describe("changesPayload", () => {
       size: { height: 1350, width: 1080 },
       writes: [{ data: rect, mode: "create", pageId: "p2", position: "a0" }],
     });
+  });
+
+  it("takes a batch without a document version as from code before mockups", () => {
+    const parsed = changesPayload.parse({
+      clientId: CLIENT,
+      deletes: [],
+      elements: [],
+    });
+    expect(changesWritesOf(parsed).clientVersion).toBe(2);
+    expect(LEGACY_CLIENT_VERSION).toBeLessThan(DOCUMENT_VERSION);
   });
 
   // Plan 07: a key that only matched the base-62 pattern was stored, and

@@ -1,7 +1,7 @@
 import sharp from "sharp";
 
 import { isNonePaint } from "@/lib/document/color";
-import type { Size } from "@/lib/document/geometry";
+import type { Rect, Size } from "@/lib/document/geometry";
 import type {
   Background,
   DesignDocument,
@@ -14,6 +14,7 @@ import type {
   TableElement,
   TextElement,
 } from "@/lib/document/schema";
+import { pngSize } from "@/lib/export/png-size";
 import { FALLBACK_FAMILIES, cssFamily, getFont } from "@/lib/fonts/catalog";
 import { artTransform, outlineReach } from "@/lib/graphics/draw";
 import { paletteColor } from "@/lib/graphics/paint";
@@ -174,39 +175,96 @@ const textSvg = (element: TextElement): string => {
   return `${highlight}<text fill="${svgAttr(element.fill)}" text-anchor="${anchor}" style="${svgAttr(style)}"${stroke}${shadow}>${tspans}</text>`;
 };
 
+// A picture the page's SVG holds once, in <defs>, however many elements
+// draw it: drawn at `size` there, and scaled from it by each <use>
+interface SharedPicture {
+  id: string;
+  image: PageImage;
+  size: Size;
+}
+
+// Where an image element draws its whole photo, in its box's space: the
+// box itself, or larger and shifted so the crop fills the box
+const photoBox = (element: ImageElement): Rect => {
+  if (!element.crop) {
+    return { height: element.height, width: element.width, x: 0, y: 0 };
+  }
+  const width = element.width / element.crop.width;
+  const height = element.height / element.crop.height;
+  return {
+    height,
+    width,
+    x: -element.crop.x * width,
+    y: -element.crop.y * height,
+  };
+};
+
+// An image or frame's photo as an image element: frames share its drawing
+const framedImage = (element: DesignElement): ImageElement | null => {
+  if (element.type === "image") {
+    return element;
+  }
+  if (element.type === "frame" && element.assetId) {
+    return {
+      ...element,
+      assetId: element.assetId,
+      cornerRadius: 0,
+      type: "image",
+    };
+  }
+  return null;
+};
+
+// The pictures the page's visible images and frames draw, by asset id,
+// each at the size its first element draws it
+const pagePictures = (
+  document: DesignDocument,
+  images: ReadonlyMap<string, PageImage>
+): Map<string, SharedPicture> => {
+  const pictures = new Map<string, SharedPicture>();
+  for (const element of document.elements) {
+    const image = element.visible ? framedImage(element) : null;
+    const picture = image ? images.get(image.assetId) : undefined;
+    if (!(image && picture) || pictures.has(image.assetId)) {
+      continue;
+    }
+    const { height, width } = photoBox(image);
+    pictures.set(image.assetId, {
+      id: `picture-${pictures.size}`,
+      image: picture,
+      size: { height, width },
+    });
+  }
+  return pictures;
+};
+
+// Draws a shared picture over `box`
+const pictureUseSvg = (picture: SharedPicture, box: Rect): string =>
+  `<use href="#${picture.id}" transform="translate(${box.x} ${box.y}) scale(${box.width / picture.size.width} ${box.height / picture.size.height})"/>`;
+
 const imageSvg = (
   element: ImageElement,
-  images: ReadonlyMap<string, PageImage>
+  pictures: ReadonlyMap<string, SharedPicture>
 ): string => {
-  const image = images.get(element.assetId);
-  if (!image) {
+  const picture = pictures.get(element.assetId);
+  if (!picture) {
     return `<rect width="${element.width}" height="${element.height}" fill="#e5e5e5"/>`;
   }
-  const href = dataUri(image);
   const radius =
     element.cornerRadius > 0
       ? ` clip-path="inset(0 round ${element.cornerRadius})"`
       : "";
-  let x = 0;
-  let y = 0;
-  let { width } = element;
-  let { height } = element;
-  if (element.crop) {
-    width = element.width / element.crop.width;
-    height = element.height / element.crop.height;
-    x = -element.crop.x * width;
-    y = -element.crop.y * height;
-  }
   const scaleX = element.flipX ? -1 : 1;
   const scaleY = element.flipY ? -1 : 1;
   const flip =
     scaleX === 1 && scaleY === 1
       ? ""
       : ` transform="translate(${element.flipX ? element.width : 0} ${element.flipY ? element.height : 0}) scale(${scaleX} ${scaleY})"`;
+  const photo = pictureUseSvg(picture, photoBox(element));
   if (element.crop) {
-    return `<svg width="${element.width}" height="${element.height}"${radius}${flip}><image href="${href}" x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="none"/></svg>`;
+    return `<svg width="${element.width}" height="${element.height}"${radius}${flip}>${photo}</svg>`;
   }
-  return `<image href="${href}" width="${element.width}" height="${element.height}" preserveAspectRatio="none"${radius}${flip}/>`;
+  return radius || flip ? `<g${radius}${flip}>${photo}</g>` : photo;
 };
 
 const graphicSvg = (element: GraphicElement): string => {
@@ -247,18 +305,55 @@ const graphicSvg = (element: GraphicElement): string => {
   return `<g transform="matrix(${a} ${b} ${c} ${d} ${e} ${f})">${outline}${layers}</g>`;
 };
 
-// A mockup drawn ahead (rendering it is async), stretched over its box; the
-// group around it turns and places it. A device this build doesn't know,
-// or one whose files failed to load, is a grey box.
+// A mockup composite drawn ahead (rendering it is async), shared by every
+// mockup of the same device, picture and crop. The page's SVG holds its PNG
+// once, in <defs> at its own pixel size, and each mockup draws it with <use>
+// scaled to its box: 64 copies of one laptop are one PNG, not 64.
+interface MockupComposite {
+  // Its id in the SVG's <defs>
+  id: string;
+  png: Buffer;
+  size: Size;
+}
+
+// Every picture and composite the page draws, once each
+const pageDefs = (
+  pictures: Iterable<SharedPicture>,
+  composites: Iterable<MockupComposite>
+): string => {
+  const shared = new Map<string, SharedPicture>();
+  for (const picture of pictures) {
+    shared.set(picture.id, picture);
+  }
+  for (const { id, png, size } of composites) {
+    shared.set(id, { id, image: { bytes: png, mimeType: "image/png" }, size });
+  }
+  if (shared.size === 0) {
+    return "";
+  }
+  const images = [...shared.values()]
+    .map(
+      ({ id, image, size }) =>
+        `<image id="${id}" href="${dataUri(image)}" width="${size.width}" height="${size.height}" preserveAspectRatio="none"/>`
+    )
+    .join("");
+  return `<defs>${images}</defs>`;
+};
+
+// A mockup's composite stretched over its box; the group around it turns
+// and places it. A device this build doesn't know, or one whose files failed
+// to load, is a grey box.
 const mockupSvg = (
   element: MockupElement,
-  mockups: ReadonlyMap<string, PageImage>
+  mockups: ReadonlyMap<string, MockupComposite>
 ): string => {
   const drawn = mockups.get(element.id);
   if (!drawn) {
     return `<rect width="${element.width}" height="${element.height}" fill="#e5e5e5"/>`;
   }
-  return `<image href="${dataUri(drawn)}" width="${element.width}" height="${element.height}" preserveAspectRatio="none"/>`;
+  const sx = element.width / drawn.size.width;
+  const sy = element.height / drawn.size.height;
+  return `<use href="#${drawn.id}" transform="scale(${sx} ${sy})"/>`;
 };
 
 const tableCellFill = (
@@ -325,8 +420,8 @@ const tableSvg = (element: TableElement): string => {
 
 const elementSvg = (
   element: DesignElement,
-  images: ReadonlyMap<string, PageImage>,
-  mockups: ReadonlyMap<string, PageImage>
+  pictures: ReadonlyMap<string, SharedPicture>,
+  mockups: ReadonlyMap<string, MockupComposite>
 ): string => {
   if (!element.visible) {
     return "";
@@ -347,17 +442,11 @@ const elementSvg = (
       inner = textSvg(element);
       break;
     }
-    case "image": {
-      inner = imageSvg(element, images);
-      break;
-    }
+    case "image":
     case "frame": {
-      const { assetId } = element;
-      inner = assetId
-        ? imageSvg(
-            { ...element, assetId, cornerRadius: 0, type: "image" },
-            images
-          )
+      const image = framedImage(element);
+      inner = image
+        ? imageSvg(image, pictures)
         : `<rect width="${element.width}" height="${element.height}" fill="none" stroke="#999" stroke-dasharray="8 6"/>`;
       break;
     }
@@ -380,17 +469,21 @@ const elementSvg = (
   return wrapGroup(element, inner);
 };
 
-// `mockups` holds each mockup drawn as a PNG, by element id
+// `mockups` holds each visible mockup's composite, by element id
 // (renderPageMockups)
 const pageDocumentSvg = (
   document: DesignDocument,
-  images: ReadonlyMap<string, PageImage> = new Map(),
-  mockups: ReadonlyMap<string, PageImage> = new Map()
+  images: ReadonlyMap<string, PageImage>,
+  mockups: ReadonlyMap<string, MockupComposite>
 ): string => {
   const size = { height: document.height, width: document.width };
+  const pictures = pagePictures(document, images);
   const body = [
+    pageDefs(pictures.values(), mockups.values()),
     backgroundSvg(document.background, size),
-    ...document.elements.map((element) => elementSvg(element, images, mockups)),
+    ...document.elements.map((element) =>
+      elementSvg(element, pictures, mockups)
+    ),
   ].join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}">${body}</svg>`;
 };
@@ -406,6 +499,8 @@ const MOCKUP_CONCURRENCY = 2;
 // One composite the page needs, shared by every mockup that shows the same
 // device, picture and crop
 interface MockupJob {
+  // Its composite's id in the page's SVG
+  id: string;
   device: DeviceMockup;
   picture: PageImage | null;
   crop: ImageCrop | null;
@@ -446,6 +541,7 @@ const mockupJobs = (
       crop: element.crop,
       device,
       elementIds: [element.id],
+      id: `mockup-${jobs.size}`,
       picture: element.assetId ? (images.get(element.assetId) ?? null) : null,
       size,
     });
@@ -531,8 +627,8 @@ const renderPageMockups = async (
   document: DesignDocument,
   images: ReadonlyMap<string, PageImage>,
   readDeviceFile?: ReadDeviceFile
-): Promise<Map<string, PageImage>> => {
-  const drawn = new Map<string, PageImage>();
+): Promise<Map<string, MockupComposite>> => {
+  const drawn = new Map<string, MockupComposite>();
   if (!readDeviceFile) {
     return drawn;
   }
@@ -554,8 +650,13 @@ const renderPageMockups = async (
         // editor
         png = await render(null);
       }
+      const composite: MockupComposite = {
+        id: job.id,
+        png,
+        size: pngSize(png),
+      };
       for (const id of job.elementIds) {
-        drawn.set(id, { bytes: png, mimeType: "image/png" });
+        drawn.set(id, composite);
       }
     } catch {
       // Missing or unreadable device files: a grey box

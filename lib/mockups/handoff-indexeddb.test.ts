@@ -57,6 +57,19 @@ describe("the IndexedDB handoff store", () => {
     expect(await takeMockup(token, "laptop-front", { now: NOW })).toBeNull();
   });
 
+  it("keeps another tab's newer stash when an older write commits after it", async () => {
+    // Tab A read the clock first, but tab B's write got to IndexedDB first:
+    // A sees B's stash as a little in the future, which isn't stale
+    const tabA = newHandoffToken();
+    const tabB = newHandoffToken();
+    await stashMockup(tabB, entry("b"), { now: NOW + 5 });
+    await stashMockup(tabA, entry("a"), { now: NOW });
+    const takenB = await takeMockup(tabB, "phone-front", { now: NOW + 6 });
+    const takenA = await takeMockup(tabA, "phone-front", { now: NOW + 6 });
+    expect(takenB?.name).toBe("b.png");
+    expect(takenA?.name).toBe("a.png");
+  });
+
   it("drops stashes older than an hour when it stashes another", async () => {
     const stale = newHandoffToken();
     const fresh = newHandoffToken();

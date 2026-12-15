@@ -20,6 +20,36 @@ export const createLatestRequest = () => {
   };
 };
 
+type LatestRequest = ReturnType<typeof createLatestRequest>;
+
+// How taking back a stashed picture ended: it shows, it's gone (nothing
+// was stashed, it couldn't be read, or it won't open), or a picture chosen
+// meanwhile (or the tool going away) overtook it
+type Restored = "shown" | "missing" | "superseded";
+
+// Takes back a stashed picture as one of `requests`, registered before the
+// stash is read, so a picture chosen while it's read wins and the restored
+// one doesn't replace it. `take` reads it (null: none); `show` opens it,
+// checking `isLatest` before it lands, and says whether it showed.
+export const restorePicture = async <Picture>(
+  requests: LatestRequest,
+  take: () => Promise<Picture | null>,
+  show: (picture: Picture, isLatest: () => boolean) => Promise<boolean>
+): Promise<Restored> => {
+  const isLatest = requests.start();
+  const picture = await take().catch(() => null);
+  if (!isLatest()) {
+    return "superseded";
+  }
+  if (picture === null) {
+    return "missing";
+  }
+  if (await show(picture, isLatest)) {
+    return "shown";
+  }
+  return isLatest() ? "missing" : "superseded";
+};
+
 // One blob URL alive at a time: showing the next revokes the last, and
 // closing revokes it too. A picture shown after closing (a decode that
 // finished as the page went) gets a URL that's revoked at once, since

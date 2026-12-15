@@ -20,6 +20,7 @@ import type {
   SyncedState,
 } from "@/lib/collab/sync-state";
 import { createBoxElement, createDocument } from "@/lib/document/factories";
+import { DOCUMENT_VERSION } from "@/lib/document/schema";
 
 const PAGE = { height: 720, width: 1280 };
 const { background } = createDocument(PAGE);
@@ -138,8 +139,10 @@ describe("buildBatch", () => {
     expect(Object.keys(request).toSorted()).toEqual([
       "clientId",
       "deletes",
+      "documentVersion",
       "elements",
     ]);
+    expect(request.documentVersion).toBe(DOCUMENT_VERSION);
   });
 });
 

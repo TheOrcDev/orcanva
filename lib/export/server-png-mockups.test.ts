@@ -36,6 +36,21 @@ vi.mock("@/lib/mockups/catalog", () => ({
   findDevice: (id: string) => DEVICES.get(id),
 }));
 
+// sharp, watched for the page's SVG: what renderPagePng rasterizes
+const pageSvgs = vi.hoisted((): string[] => []);
+vi.mock(import("sharp"), async (importOriginal) => {
+  const original = await importOriginal();
+  const real = original.default;
+  const watched = (...args: Parameters<typeof real>) => {
+    const [input] = args;
+    if (Buffer.isBuffer(input) && input.subarray(0, 5).toString() === "<svg ") {
+      pageSvgs.push(input.toString());
+    }
+    return real(...args);
+  };
+  return { default: Object.assign(watched, real) };
+});
+
 // The real raster, watched: how often layers are decoded and composites
 // drawn, and how many composites run at once
 const watch = vi.hoisted(() => ({ peak: 0, running: 0 }));
@@ -142,7 +157,21 @@ const pixelAt = async (png: Uint8Array, x: number, y: number) => {
 const ASSET = "8a5b3f4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b";
 const GREY = [229, 229, 229];
 
+// How many times `part` is in `text`
+const countOf = (text: string, part: string) => text.split(part).length - 1;
+
+// Channels within 2 of `expected` (blending rounds)
+const expectNear = (actual: number[], expected: number[]) => {
+  expect(actual).toHaveLength(expected.length);
+  for (const [index, value] of expected.entries()) {
+    expect(Math.abs((actual[index] ?? Number.NaN) - value)).toBeLessThanOrEqual(
+      2
+    );
+  }
+};
+
 beforeEach(() => {
+  pageSvgs.length = 0;
   vi.mocked(readDeviceLayers).mockClear();
   vi.mocked(renderMockupPng).mockClear();
   watch.peak = 0;
@@ -167,6 +196,51 @@ describe("renderPagePng's mockups", () => {
       document.elements.map((element) => pixelAt(png, element.x + 2, 2))
     );
     expect(corners).toEqual(document.elements.map(() => [0, 0, 0]));
+  });
+
+  it("puts a composite in the page's SVG once however many mockups show it", async () => {
+    const photo = await solid({ height: 20, width: 10 }, [255, 0, 0, 255]);
+    const [mockup] = mockupRow(1, PHONE, 60, ASSET);
+    if (!mockup) {
+      throw new Error("No mockup");
+    }
+    const document = createDocument(PAGE);
+    // The same device, picture and crop at three sizes, turned and faded
+    document.elements = [
+      mockup,
+      { ...mockup, height: 200, id: "twice", width: 120, x: 100 },
+      { ...mockup, height: 50, id: "half", width: 30, x: 300 },
+      { ...mockup, id: "turned", rotation: 90, x: 500 },
+      { ...mockup, id: "faded", opacity: 0.5, x: 600 },
+    ];
+    const { read } = countingReader(await deviceFiles());
+    const png = await renderPagePng(
+      document,
+      new Map([[ASSET, { bytes: photo, mimeType: "image/png" }]]),
+      read
+    );
+    expect(renderMockupPng).toHaveBeenCalledTimes(1);
+    const [svg = ""] = pageSvgs;
+    expect(countOf(svg, "data:image/png;base64,")).toBe(1);
+    expect(countOf(svg, "<use ")).toBe(5);
+    // Each copy at its own size: the red screen inset by a black body
+    expect(await pixelAt(png, 30, 50)).toEqual([255, 0, 0]);
+    expect(await pixelAt(png, 5, 5)).toEqual([0, 0, 0]);
+    expect(await pixelAt(png, 160, 100)).toEqual([255, 0, 0]);
+    expect(await pixelAt(png, 105, 190)).toEqual([0, 0, 0]);
+    // Twice as big, so its body is 20 px thick
+    expect(await pixelAt(png, 115, 25)).toEqual([0, 0, 0]);
+    expect(await pixelAt(png, 125, 25)).toEqual([255, 0, 0]);
+    expect(await pixelAt(png, 315, 25)).toEqual([255, 0, 0]);
+    expect(await pixelAt(png, 302, 2)).toEqual([0, 0, 0]);
+    expect(await pixelAt(png, 302, 60)).toEqual([255, 255, 255]);
+    // Turned 90° about its top-left corner: x 400..500, y 0..60
+    expect(await pixelAt(png, 450, 30)).toEqual([255, 0, 0]);
+    expect(await pixelAt(png, 495, 5)).toEqual([0, 0, 0]);
+    expect(await pixelAt(png, 450, 80)).toEqual([255, 255, 255]);
+    // Half see-through over the white page
+    expectNear(await pixelAt(png, 630, 50), [255, 128, 128]);
+    expectNear(await pixelAt(png, 605, 5), [128, 128, 128]);
   });
 
   it("draws one composite per device, picture and crop", async () => {

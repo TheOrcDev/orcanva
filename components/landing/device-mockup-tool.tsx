@@ -22,8 +22,12 @@ import {
 } from "@/components/landing/mockup-gallery";
 import { MockupViewport } from "@/components/landing/mockup-viewport";
 import type { MockupViewportHandle } from "@/components/landing/mockup-viewport";
-import { createLatestRequest } from "@/components/landing/picture-requests";
+import {
+  createLatestRequest,
+  restorePicture,
+} from "@/components/landing/picture-requests";
 import { UseInDesignDialog } from "@/components/landing/use-in-design-dialog";
+import type { HandoffPicture } from "@/components/landing/use-in-design-dialog";
 import { Button } from "@/components/ui/button";
 import { createMockupDesign } from "@/lib/actions/mockups";
 import { authClient } from "@/lib/auth/client";
@@ -223,21 +227,29 @@ export const DeviceMockupTool = () => {
   // `crop` is the framing to start with, e.g. one handed back after a
   // sign-up; otherwise the picture covers the screen. `follow: false`
   // leaves focus where it is (a picture restored as the page loads).
+  // `isLatest` is a request started earlier (a restoration, registered
+  // before its stash was read); otherwise this one starts now. Resolves to
+  // whether the picture shows.
   const choose = async (
     file: Blob,
     name: string,
     {
       crop = null,
       follow = true,
-    }: { crop?: ImageCrop | null; follow?: boolean } = {}
-  ) => {
-    const isLatest = opening.start();
+      isLatest: started,
+    }: {
+      crop?: ImageCrop | null;
+      follow?: boolean;
+      isLatest?: () => boolean;
+    } = {}
+  ): Promise<boolean> => {
+    const isLatest = started ?? opening.start();
     try {
       const size = await readSize(file);
       // A picture chosen since (or the page left) wins: this one makes no
       // URL and changes nothing
       if (!isLatest()) {
-        return;
+        return false;
       }
       const url = objectUrl(file);
       // A replacement keeps the device that is showing; from the gallery,
@@ -257,9 +269,10 @@ export const DeviceMockupTool = () => {
         notice: null,
         photo: { file, name, size, url },
       });
+      return true;
     } catch {
       if (!isLatest()) {
-        return;
+        return false;
       }
       // A replacement that will not open leaves the mockup as it was, with
       // the message under its controls.
@@ -269,6 +282,7 @@ export const DeviceMockupTool = () => {
           ? { ...current, notice: DECODE_MESSAGE }
           : { ...current, error: DECODE_MESSAGE }
       );
+      return false;
     }
   };
 
@@ -282,36 +296,49 @@ export const DeviceMockupTool = () => {
   });
 
   // ?use=1 takes back the picture stashed under ?handoff= before signing
-  // up. Without one (another browser, no IndexedDB, a reload after it was
-  // taken) the dialog still opens, for an empty mockup.
-  const resumed = useRef(false);
-  // The picture taken back, until it shows: the stash is empty by then, so
-  // leaving before it shows still hands this on
-  const taken = useRef<MockupHandoff | null>(null);
+  // up, and the dialog waits for it ("waiting") so a choice made meanwhile
+  // can't leave with an empty mockup. Without one (another browser, no
+  // IndexedDB, a reload after it was taken, a picture that won't open) the
+  // dialog says so ("lost"), and the viewer can choose it again.
+  const [restoring, setRestoring] = useState<"waiting" | "lost" | "done">(
+    "waiting"
+  );
+  // The stash is read once, as reading empties it; Strict Mode runs the
+  // effect again, and that run waits on the same read
+  const takeBack = useRef<Promise<MockupHandoff | null> | null>(null);
+  const restored = useRef(false);
   const resumeDeviceId = resumeUse ? device.id : null;
   useEffect(() => {
-    if (resumeDeviceId === null || resumed.current) {
+    if (resumeDeviceId === null || restored.current) {
       return;
     }
-    resumed.current = true;
-    if (!isHandoffToken(resumeToken)) {
-      return;
+    if (takeBack.current === null) {
+      takeBack.current = isHandoffToken(resumeToken)
+        ? takeMockup(resumeToken, resumeDeviceId)
+        : Promise.resolve(null);
     }
+    const reading = takeBack.current;
+    // Registered with the pictures being opened before the read finishes,
+    // so a picture chosen meanwhile wins. Overtaken, it changes nothing: the
+    // newer picture, or the next run of this effect, decides.
     const resume = async () => {
-      const handoff = await takeMockup(resumeToken, resumeDeviceId);
-      if (!handoff) {
-        return;
+      const result = await restorePicture(
+        opening,
+        () => reading,
+        (handoff, isLatest) =>
+          chooseRef.current(handoff.blob, handoff.name, {
+            crop: handoff.crop,
+            follow: false,
+            isLatest,
+          })
+      );
+      if (result !== "superseded") {
+        restored.current = true;
+        setRestoring(result === "shown" ? "done" : "lost");
       }
-      taken.current = handoff;
-      // It doesn't reject: a picture that won't open becomes a message
-      await chooseRef.current(handoff.blob, handoff.name, {
-        crop: handoff.crop,
-        follow: false,
-      });
-      taken.current = null;
     };
-    resume().catch(() => null);
-  }, [resumeDeviceId, resumeToken, taken]);
+    resume().catch(() => setRestoring("lost"));
+  }, [opening, resumeDeviceId, resumeToken, takeBack]);
 
   // Outside the prompt, pasting a picture takes it the way the prompt's
   // drop zone does: on the gallery it opens the first mockup, and with a
@@ -389,21 +416,22 @@ export const DeviceMockupTool = () => {
     setState((current) => ({ ...current, notice: null }));
   };
 
-  // The picture to hand on: the one showing, or one still being restored
+  // The picture to hand on: the one showing. The dialog waits for one
+  // being restored, so there's none only when the viewer goes on without.
   const pictureToHandOn = (): Omit<MockupHandoff, "createdAt"> | null => {
     const { photo } = state;
-    if (device && photo) {
-      return { blob: photo.file, crop, deviceId: device.id, name: photo.name };
-    }
-    const pending = taken.current;
-    return pending
-      ? {
-          blob: pending.blob,
-          crop: pending.crop,
-          deviceId: pending.deviceId,
-          name: pending.name,
-        }
+    return device && photo
+      ? { blob: photo.file, crop, deviceId: device.id, name: photo.name }
       : null;
+  };
+
+  // What the dialog has to hand on. It opens without a picture only back
+  // from signing up, while the stashed one is taken back or once it's gone.
+  const handoffPicture = (): HandoffPicture => {
+    if (state.photo) {
+      return "ready";
+    }
+    return restoring === "waiting" ? "waiting" : "lost";
   };
 
   // Opens or closes the dialog on its own state, dropping ?use= (done with
@@ -420,6 +448,13 @@ export const DeviceMockupTool = () => {
   const refuseTooLarge = () => {
     keepDialog(false);
     setState((current) => ({ ...current, notice: TOO_LARGE_MESSAGE }));
+  };
+
+  // From the dialog, when the picture didn't come back: closes it and
+  // opens the file picker, for "Use in a design" again once it shows
+  const choosePictureAgain = () => {
+    keepDialog(false);
+    dropZone.current?.choose();
   };
 
   // The token of the handoff being made (lib/mockups/handoff.ts): one per
@@ -439,7 +474,8 @@ export const DeviceMockupTool = () => {
 
   // Keeps the picture for the page `token` goes to. False when the editor
   // couldn't take it: it stays here, with a note (one pasted while the
-  // dialog was open). Without IndexedDB the next page still gets an empty
+  // dialog was open). Without IndexedDB, or without a picture (one that
+  // didn't come back, which the dialog said), the next page gets an empty
   // mockup.
   const stash = async (token: string): Promise<boolean> => {
     const entry = pictureToHandOn();
@@ -646,8 +682,10 @@ export const DeviceMockupTool = () => {
       </div>
       <UseInDesignDialog
         open={dialogOpen || (resumeUse && signedIn)}
+        picture={handoffPicture()}
         onOpenChange={keepDialog}
         onChoose={leave}
+        onChoosePicture={choosePictureAgain}
       />
     </div>
   );

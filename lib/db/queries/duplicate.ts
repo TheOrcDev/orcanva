@@ -5,7 +5,7 @@ import { getDb } from "@/lib/db/client";
 import { pagesOrLegacy, visibleTo } from "@/lib/db/queries/designs";
 import { designElements, designPages, designs } from "@/lib/db/schema";
 import { copyDesignName } from "@/lib/document/copy-name";
-import { firstPageIdOf } from "@/lib/document/pages";
+import { MOCKUPS_VERSION, firstPageIdOf } from "@/lib/document/pages";
 import { thumbnailKey } from "@/lib/storage/keys";
 import { copyObject } from "@/lib/storage/s3";
 
@@ -79,6 +79,22 @@ export const duplicateDesignForViewer = async (input: {
         .from(designElements)
         .where(eq(designElements.designId, input.sourceId))
     ),
+    // The source's version was read before the batch, so a mockup someone
+    // added since can be in the copy: raise the copy's version from the rows
+    // it got, in the same transaction (MOCKUPS_VERSION)
+    db
+      .update(designs)
+      .set({ version: sql`GREATEST(${designs.version}, ${MOCKUPS_VERSION})` })
+      .where(
+        and(
+          eq(designs.id, copy.id),
+          sql`EXISTS (
+            SELECT 1 FROM ${designElements}
+            WHERE ${designElements.designId} = ${copy.id}::uuid
+              AND ${designElements.data}->>'type' = 'mockup'
+          )`
+        )
+      ),
   ]);
 
   if (source.thumbnailKey) {

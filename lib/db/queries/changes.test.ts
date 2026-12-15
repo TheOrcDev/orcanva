@@ -1,0 +1,135 @@
+// The save statement on a real Postgres (PGlite) with the app's migrations:
+// a design that holds a mockup refuses batches from code that can't read it
+import type { PGlite } from "@electric-sql/pglite";
+import { sql } from "drizzle-orm";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { changesStatement } from "@/lib/db/queries/changes";
+import {
+  createBoxElement,
+  createMockupElement,
+} from "@/lib/document/factories";
+import { TEST_PHONE } from "@/lib/document/mockup-test-devices";
+import { MOCKUPS_VERSION } from "@/lib/document/pages";
+import { migratedDatabase, runSql } from "@/lib/testing/pglite";
+
+vi.mock("server-only", () => ({}));
+
+const DESIGN = "11111111-1111-4111-8111-111111111111";
+const CLIENT = "22222222-2222-4222-8222-222222222222";
+const PAGE = { height: 800, width: 800 };
+const LEGACY = 2;
+const CURRENT = MOCKUPS_VERSION;
+
+interface Saved {
+  found: number;
+  outdated: boolean;
+}
+
+let db: PGlite;
+
+const save = async (
+  clientVersion: number,
+  changes: Partial<Parameters<typeof changesStatement>[0]>
+): Promise<Saved> => {
+  const [row] = await runSql<Saved>(
+    db,
+    changesStatement({
+      clientId: CLIENT,
+      clientVersion,
+      deletes: [],
+      designId: DESIGN,
+      firstPageBackground: null,
+      name: null,
+      pageDeletes: [],
+      pages: [],
+      size: null,
+      viewer: null,
+      writes: [],
+      ...changes,
+    })
+  );
+  if (!row) {
+    throw new Error("The statement returned no row");
+  }
+  return row;
+};
+
+const versionOf = async () => {
+  const [row] = await runSql<{ version: number }>(
+    db,
+    sql`SELECT version FROM designs WHERE id = ${DESIGN}::uuid`
+  );
+  return row?.version;
+};
+
+const elementIds = async () => {
+  const rows = await runSql<{ id: string }>(
+    db,
+    sql`SELECT id FROM design_elements ORDER BY id`
+  );
+  return rows.map((row) => row.id);
+};
+
+beforeEach(async () => {
+  db = await migratedDatabase();
+  await db.exec(`
+    INSERT INTO designs (id, name, width, height, background, version, visibility)
+    VALUES ('${DESIGN}', 'Design', 800, 800, '{"type":"solid","color":"#ffffff"}', 1, 'public');
+    INSERT INTO design_pages (design_id, id, position, background)
+    VALUES ('${DESIGN}', '${DESIGN}', 'a0', '{"type":"solid","color":"#ffffff"}');
+  `);
+}, 30_000);
+
+describe("changesStatement and document versions", () => {
+  const rect = { ...createBoxElement("rect", PAGE), id: "rect" };
+  const mockup = { ...createMockupElement(PAGE, TEST_PHONE), id: "mockup" };
+  const write = (data: typeof rect | typeof mockup, position: string) => ({
+    data,
+    mode: "create" as const,
+    pageId: null,
+    position,
+  });
+
+  it("keeps a design without mockups editable by older code", async () => {
+    expect(await save(LEGACY, { writes: [write(rect, "a0")] })).toMatchObject({
+      found: 1,
+      outdated: false,
+    });
+    expect(await versionOf()).toBe(1);
+  });
+
+  it("raises a design to the mockups version when a mockup is written", async () => {
+    await save(CURRENT, { writes: [write(mockup, "a0")] });
+    expect(await versionOf()).toBe(MOCKUPS_VERSION);
+  });
+
+  it("refuses a batch from older code once the design holds a mockup", async () => {
+    await save(LEGACY, { writes: [write(rect, "a0")] });
+    await save(CURRENT, { writes: [write(mockup, "a1")] });
+    // A delete an older tab had queued before the mockup arrived
+    expect(await save(LEGACY, { deletes: ["rect"] })).toMatchObject({
+      found: 0,
+      outdated: true,
+    });
+    expect(await save(LEGACY, { pageDeletes: [DESIGN] })).toMatchObject({
+      found: 0,
+      outdated: true,
+    });
+    expect(await elementIds()).toEqual(["mockup", "rect"]);
+    expect(await save(CURRENT, { deletes: ["rect"] })).toMatchObject({
+      found: 1,
+      outdated: false,
+    });
+    expect(await elementIds()).toEqual(["mockup"]);
+  });
+
+  it("says a design is gone, not outdated, to a viewer who can't see it", async () => {
+    await save(CURRENT, { writes: [write(mockup, "a0")] });
+    await db.exec(`UPDATE designs SET visibility = 'private'`);
+    expect(await save(LEGACY, { deletes: ["mockup"] })).toMatchObject({
+      found: 0,
+      outdated: false,
+    });
+  });
+});

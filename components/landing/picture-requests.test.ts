@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   createLatestRequest,
   createObjectUrlKeeper,
+  restorePicture,
 } from "@/components/landing/picture-requests";
 
 describe("latest request", () => {
@@ -22,6 +23,89 @@ describe("latest request", () => {
     requests.cancel();
     expect(pending()).toBe(false);
     expect(requests.start()()).toBe(true);
+  });
+});
+
+// A stash read that settles when the test says
+const pendingRead = <T>() => Promise.withResolvers<T | null>();
+const notChosen = () => false;
+const showsAnything = () => Promise.resolve(true);
+
+describe("restoring a stashed picture", () => {
+  it("shows it when nothing else was chosen", async () => {
+    const requests = createLatestRequest();
+    const shown: string[] = [];
+    const result = await restorePicture(
+      requests,
+      () => Promise.resolve("stashed"),
+      (picture, isLatest) => {
+        if (isLatest()) {
+          shown.push(picture);
+        }
+        return Promise.resolve(isLatest());
+      }
+    );
+    expect(result).toBe("shown");
+    expect(shown).toStrictEqual(["stashed"]);
+  });
+
+  it("loses to a picture chosen while the stash is read", async () => {
+    const requests = createLatestRequest();
+    const read = pendingRead<string>();
+    const shown: string[] = [];
+    const restoring = restorePicture(
+      requests,
+      () => read.promise,
+      (picture) => {
+        shown.push(picture);
+        return Promise.resolve(true);
+      }
+    );
+    // The viewer picks another picture before IndexedDB answers
+    const chosen = requests.start();
+    read.resolve("stashed");
+    expect(await restoring).toBe("superseded");
+    expect(shown).toStrictEqual([]);
+    expect(chosen()).toBe(true);
+  });
+
+  it("loses to a picture chosen while it decodes", async () => {
+    const requests = createLatestRequest();
+    let chosen = notChosen;
+    const result = await restorePicture(
+      requests,
+      () => Promise.resolve("stashed"),
+      (_picture, isLatest) => {
+        chosen = requests.start();
+        return Promise.resolve(isLatest());
+      }
+    );
+    expect(result).toBe("superseded");
+    expect(chosen()).toBe(true);
+  });
+
+  it("says the picture is missing when there's none, the read fails, or it won't open", async () => {
+    expect(
+      await restorePicture(
+        createLatestRequest(),
+        () => Promise.resolve(null),
+        showsAnything
+      )
+    ).toBe("missing");
+    expect(
+      await restorePicture(
+        createLatestRequest(),
+        () => Promise.reject(new Error("no IndexedDB")),
+        showsAnything
+      )
+    ).toBe("missing");
+    expect(
+      await restorePicture(
+        createLatestRequest(),
+        () => Promise.resolve("broken"),
+        () => Promise.resolve(false)
+      )
+    ).toBe("missing");
   });
 });
 

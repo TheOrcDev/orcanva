@@ -4,6 +4,7 @@ import { RiAddLine, RiImageLine } from "@remixicon/react";
 import Image from "next/image";
 import { useEffect, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -57,14 +58,23 @@ const useRecentDesigns = (): Designs => {
 // new design
 type Destination = string | null;
 
+// The picture the mockup takes: the one showing ("ready"), one still being
+// taken back after signing up ("waiting": nothing can be chosen yet, or the
+// design would get an empty mockup), or one that didn't come back ("lost")
+export type HandoffPicture = "ready" | "waiting" | "lost";
+
 // The tile for a new design, in `leaving`
 const NEW_DESIGN = "new";
 
 // The dialog's body, mounted while it's open
 const Choices = ({
+  picture,
   onChoose,
+  onChoosePicture,
 }: {
+  picture: HandoffPicture;
   onChoose: (destination: Destination) => Promise<void>;
+  onChoosePicture: () => void;
 }) => {
   const designs = useRecentDesigns();
   // The tile that was chosen (a design's id or NEW_DESIGN), while the
@@ -85,7 +95,13 @@ const Choices = ({
     return () => window.removeEventListener("pageshow", reset);
   }, []);
 
+  const waiting = picture === "waiting";
+  const disabled = waiting || leaving !== null;
+
   const choose = (destination: Destination) => {
+    if (disabled) {
+      return;
+    }
     setLeaving(destination ?? NEW_DESIGN);
     setFailed(false);
     onChoose(destination).catch(() => {
@@ -96,12 +112,39 @@ const Choices = ({
 
   return (
     <div className="flex flex-col gap-4">
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {/* Always there, so screen readers announce what comes and goes */}
+      <output className="block empty:hidden">
+        {waiting ? (
+          <span className="text-muted-foreground flex items-center gap-2">
+            <Spinner aria-hidden />
+            Getting your picture…
+          </span>
+        ) : null}
+      </output>
+      {picture === "lost" ? (
+        <div
+          role="alert"
+          className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p className="text-destructive">
+            Your picture didn&apos;t come back from signing up. Choose it again,
+            or go on and add one in the editor.
+          </p>
+          <Button
+            variant="outline"
+            className="shrink-0"
+            onClick={onChoosePicture}
+          >
+            Choose your picture
+          </Button>
+        </div>
+      ) : null}
+      <ul aria-busy={waiting} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <li>
           <button
             type="button"
             className={TILE_CLASS_NAME}
-            disabled={leaving !== null}
+            disabled={disabled}
             onClick={() => choose(null)}
           >
             <span className={cn(THUMBNAIL_CLASS_NAME, "bg-secondary")}>
@@ -120,7 +163,7 @@ const Choices = ({
                 <button
                   type="button"
                   className={TILE_CLASS_NAME}
-                  disabled={leaving !== null}
+                  disabled={disabled}
                   onClick={() => choose(design.id)}
                 >
                   <span className={THUMBNAIL_CLASS_NAME}>
@@ -176,15 +219,20 @@ const Choices = ({
 // "Use in a design": a new design made for the mockup (null), or one of
 // the viewer's recent ones (its id). `onChoose` keeps the picture for the
 // editor and goes there, or closes the dialog when the picture can't go; a
-// rejection lets the viewer choose again.
+// rejection lets the viewer choose again. `onChoosePicture` closes it to
+// pick the picture again, when it's "lost".
 export const UseInDesignDialog = ({
   open,
+  picture,
   onOpenChange,
   onChoose,
+  onChoosePicture,
 }: {
   open: boolean;
+  picture: HandoffPicture;
   onOpenChange: (open: boolean) => void;
   onChoose: (destination: Destination) => Promise<void>;
+  onChoosePicture: () => void;
 }) => (
   <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
@@ -196,7 +244,13 @@ export const UseInDesignDialog = ({
           another device.
         </DialogDescription>
       </DialogHeader>
-      {open ? <Choices onChoose={onChoose} /> : null}
+      {open ? (
+        <Choices
+          picture={picture}
+          onChoose={onChoose}
+          onChoosePicture={onChoosePicture}
+        />
+      ) : null}
     </DialogContent>
   </Dialog>
 );

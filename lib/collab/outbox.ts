@@ -10,6 +10,7 @@ import type {
   Touched,
 } from "@/lib/collab/sync-state";
 import type { Size } from "@/lib/document/geometry";
+import { DOCUMENT_VERSION } from "@/lib/document/schema";
 import type { Background, DesignElement } from "@/lib/document/schema";
 
 export type SaveStatus = "saved" | "unsaved" | "saving" | "error";
@@ -33,6 +34,9 @@ export interface PageWrite {
 // The body of POST /api/designs/[id]/changes (see changesPayload)
 export interface ChangesRequest {
   clientId: string;
+  // The newest document version this tab reads (DOCUMENT_VERSION): the
+  // server refuses the batch, with 409, for a design stored with a newer one
+  documentVersion: number;
   deletes: string[];
   elements: ElementWrite[];
   name?: string;
@@ -140,7 +144,12 @@ export const buildBatch = (
     }
   }
 
-  const request: ChangesRequest = { clientId, deletes, elements };
+  const request: ChangesRequest = {
+    clientId,
+    deletes,
+    documentVersion: DOCUMENT_VERSION,
+    elements,
+  };
   if (pages.length > 0) {
     request.pages = pages;
   }

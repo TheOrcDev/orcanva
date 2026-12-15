@@ -9,9 +9,16 @@ import type {
 } from "@/lib/document/schema";
 import { MIN_ELEMENT_SIZE, normalizeRotation } from "@/lib/editor/bake";
 import type { NodeTransform } from "@/lib/editor/bake";
-import { findElement, updateElement } from "@/lib/editor/document-ops";
+import {
+  boundEvenSize,
+  findElement,
+  updateElement,
+} from "@/lib/editor/document-ops";
 import { findDevice } from "@/lib/mockups/catalog";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
+
+// The size limits live with the document operations, which resize pages
+// too; the panels that size mockups take them from here
 
 // Pure document operations on mockups. A mockup's box always has its
 // device art's aspect; its crop is null for cover fit, which is also what
@@ -23,28 +30,6 @@ const findMockup = (
 ): MockupElement | undefined => {
   const element = findElement(document, id);
   return element?.type === "mockup" ? element : undefined;
-};
-
-// The longest side a saved element may have (`length` in
-// lib/document/schema.ts)
-export const MAX_ELEMENT_LENGTH = 100_000;
-
-// A box scaled evenly, so it keeps its shape, until neither side is longer
-// than the save route takes and, as far as that allows, neither is shorter
-// than an element may be
-export const boundEvenSize = (size: Size): Size => {
-  if (!(Math.min(size.width, size.height) > 0)) {
-    return size;
-  }
-  const scale = Math.min(
-    MAX_ELEMENT_LENGTH / Math.max(size.width, size.height),
-    Math.max(1, MIN_ELEMENT_SIZE / Math.min(size.width, size.height))
-  );
-  // Rounding can't nudge the longest side past the limit
-  return {
-    height: Math.min(MAX_ELEMENT_LENGTH, size.height * scale),
-    width: Math.min(MAX_ELEMENT_LENGTH, size.width * scale),
-  };
 };
 
 // The box a device takes at a given width, kept within the size limits
@@ -156,11 +141,14 @@ export const mockupDropsLook = (image: ImageElement): boolean =>
   image.outline !== null;
 
 // Turns an image into a mockup showing its picture: centred where the image
-// was, as wide as it (or as wide as the size limits allow), in its place in the stack, with the picture covering
-// the screen. The mockup keeps the image's id, so whatever pointed at the
-// image (the selection, comments) points at the mockup. A mockup has no
-// mirroring, filter or effects, so the screen shows the picture as uploaded
-// (see `mockupDropsLook`).
+// was, as wide as it (or as wide as the size limits allow), in its place in
+// the stack, with the whole picture covering the screen. The mockup keeps
+// the image's id, so whatever pointed at the image (the selection,
+// comments) points at the mockup. A mockup has no mirroring, filter or
+// effects, so the screen shows the picture as uploaded (see
+// `mockupDropsLook`). The crop is cover fit: the document doesn't hold the
+// picture's pixel size, and the image's box can't stand in for it, since an
+// image can be stretched to any shape.
 export const mockupFromImage = (
   document: DesignDocument,
   imageId: string,
@@ -170,18 +158,12 @@ export const mockupFromImage = (
   if (image?.type !== "image") {
     return document;
   }
-  // The whole picture's shape, from the part of it the image shows
-  const crop = image.crop ?? { height: 1, width: 1, x: 0, y: 0 };
-  const photo = {
-    height: image.height / crop.height,
-    width: image.width / crop.width,
-  };
   const size = mockupSize(device, image.width);
   const mockup: MockupElement = {
     ...size,
     ...originAround(centreOf(image), size, image.rotation),
     assetId: image.assetId,
-    crop: mockupCoverCrop(photo, device),
+    crop: null,
     deviceId: device.id,
     groupId: image.groupId,
     id: image.id,

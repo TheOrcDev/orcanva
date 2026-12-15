@@ -130,10 +130,13 @@ const isHandoff = (value: unknown): value is MockupHandoff => {
   );
 };
 
-const isFresh = (handoff: MockupHandoff, now: number): boolean => {
-  const age = now - handoff.createdAt;
-  return age >= 0 && age <= HANDOFF_MAX_AGE;
-};
+// Within the hour of `now`, either way. A stash a little in the future
+// isn't stale: tabs read the clock before IndexedDB opens, so a tab that
+// read it first can write last and see a newer tab's stash as ahead of it
+// (and a clock set back is no reason to lose a picture). One far ahead is
+// from a clock that's since been fixed, and goes like an old one.
+const isFresh = (handoff: MockupHandoff, now: number): boolean =>
+  Math.abs(now - handoff.createdAt) <= HANDOFF_MAX_AGE;
 
 // Whether the editor can take the picture: it uploads it, and uploads stop
 // at MAX_UPLOAD_BYTES (prepareImage), which would leave the design with an
@@ -142,7 +145,8 @@ export const fitsInDesign = (blob: Blob): boolean =>
   blob.size <= MAX_UPLOAD_BYTES;
 
 // Keeps the picture for the page `token` goes to, and drops stashes nobody
-// took within the hour (or that aren't stashes). Rejects when the browser
+// took within the hour (or that aren't stashes), never another tab's newer
+// one (isFresh). Rejects when the browser
 // has no IndexedDB (or refuses it, as some private windows do); callers
 // carry on without it.
 export const stashMockup = async (

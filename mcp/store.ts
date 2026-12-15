@@ -22,6 +22,7 @@ import { finishSnapshot } from "@/lib/db/queries/versions";
 import { assets, designs } from "@/lib/db/schema";
 import type { ChangesWrites } from "@/lib/document/changes-payload";
 import { createDocument } from "@/lib/document/factories";
+import { DOCUMENT_VERSION } from "@/lib/document/schema";
 import type { Background, DesignDocument } from "@/lib/document/schema";
 import { renderPagePng } from "@/lib/export/server-png";
 import type { PageImage } from "@/lib/export/server-png";
@@ -236,6 +237,7 @@ export const newPositions = (
 };
 
 const emptyWrites = (): ChangesWrites => ({
+  clientVersion: DOCUMENT_VERSION,
   deletes: [],
   firstPageBackground: null,
   name: null,

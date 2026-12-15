@@ -68,7 +68,10 @@ interface ChangesInput extends ChangesWrites {
 // `designs` stays unaliased: visibleTo() names its columns as "designs".
 //
 // Returns one row: `txid`, `found` (0 when the design is gone or the viewer
-// may not edit it) and `snapshot_id` (the auto version it took, if any).
+// may not edit it, or the batch was refused), `outdated` (refused: the
+// design is stored with a newer document version than the writer reads,
+// say a tab from before mockups writing to a design that holds one; nothing
+// is written) and `snapshot_id` (the auto version it took, if any).
 export const changesStatement = ({
   clientId,
   deletes,
@@ -80,6 +83,7 @@ export const changesStatement = ({
   size,
   viewer,
   writes,
+  clientVersion,
 }: ChangesInput): SQL => {
   const viewerId = viewer?.id ?? null;
   const elementInput = JSON.stringify(
@@ -180,6 +184,9 @@ export const changesStatement = ({
         )
       WHERE id = ${id}
         AND ${visibleTo(viewerId)}
+        -- Checked on the locked row, so a batch queued before another tab
+        -- raised the version is refused too
+        AND version <= ${clientVersion}
       RETURNING id, COALESCE(last_version_at = now(), false) AS snapshot_due
     ),
     snapshot AS (${insertVersion({
@@ -263,6 +270,10 @@ export const changesStatement = ({
     )
     SELECT pg_current_xact_id()::text AS txid,
       (SELECT count(*) FROM design)::int AS found,
+      EXISTS (
+        SELECT 1 FROM designs
+        WHERE id = ${id} AND ${visibleTo(viewerId)} AND version > ${clientVersion}
+      ) AS outdated,
       (SELECT id FROM snapshot) AS snapshot_id
   `;
 };

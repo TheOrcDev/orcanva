@@ -1,15 +1,13 @@
 import { confirmUpload, createUpload } from "@/lib/actions/assets";
 import type { CreateUploadSource } from "@/lib/actions/assets";
-import { createImageElement } from "@/lib/document/factories";
 import type { Point } from "@/lib/document/geometry";
-import { findElement, insertElement } from "@/lib/editor/document-ops";
-import { fillFrame } from "@/lib/editor/frames";
-import { fillMockup } from "@/lib/editor/mockups";
+import { MAX_ELEMENTS } from "@/lib/document/schema";
 import { stopIfOutdated } from "@/lib/editor/outdated";
 import type { EditorAsset, EditorStoreApi } from "@/lib/editor/store";
-import { selectDocument } from "@/lib/editor/store";
 import { UploadError, prepareImage } from "@/lib/upload/prepare-image";
 import type { PreparedImage } from "@/lib/upload/prepare-image";
+import { placeUpload, recordSpot } from "@/lib/upload/upload-place";
+import type { UploadSpot } from "@/lib/upload/upload-place";
 
 // Multiple dropped files fan out so they don't stack exactly on top
 const STACK_OFFSET = 24;
@@ -84,35 +82,19 @@ const uploadAndPlace = async (
   store: EditorStoreApi,
   file: File,
   at: Point | undefined,
-  targetId: string | undefined
+  spot: UploadSpot
 ): Promise<UploadFailure | null> => {
   try {
     const prepared = await prepareImage(file);
     const asset = await uploadImage(prepared, store.getState().designId);
-    const state = store.getState();
-    state.addAsset(asset);
-
-    const document = selectDocument(state);
-    // Dropped on a frame or a mockup that's still there: the picture
-    // fills it
-    const target = targetId ? findElement(document, targetId) : undefined;
-    if (target?.type === "frame" || target?.type === "mockup") {
-      state.change((doc) =>
-        target.type === "frame"
-          ? fillFrame(doc, target.id, asset)
-          : fillMockup(doc, target.id, asset.id, asset)
-      );
-      state.select([target.id]);
-      return null;
-    }
-    const element = createImageElement(
-      { ...asset, name: prepared.name },
-      { height: document.height, width: document.width },
-      at
-    );
-    state.change((doc) => insertElement(doc, element));
-    state.select([element.id]);
-    return null;
+    store.getState().addAsset(asset);
+    const placed = placeUpload(store, spot, asset, prepared.name, at);
+    return placed.status === "full"
+      ? {
+          file,
+          message: `A design holds up to ${MAX_ELEMENTS} elements across its pages`,
+        }
+      : null;
   } catch (error) {
     // After a deploy the reload prompt says it all
     if (stopIfOutdated(store, error)) {
@@ -130,15 +112,19 @@ const uploadAndPlace = async (
   }
 };
 
-// Uploads images to the library and places each on the canvas, centered on
-// `at` (page coordinates) or the page center; the first fills `targetId`
-// (a frame or a mockup) instead when given. Resolves with any failures.
+// Uploads images to the library and places each on the page on screen now,
+// whichever page is on screen when they finish, centered on `at` (page
+// coordinates) or the page center. The first fills `targetId` (a frame or
+// a mockup on that page) instead when given and still as it was by then
+// (lib/upload/upload-place.ts). Resolves with any failures.
 export const uploadImagesToCanvas = async (
   store: EditorStoreApi,
   files: readonly File[],
   at?: Point,
   targetId?: string
 ): Promise<UploadFailure[]> => {
+  // Before anything waits, so it's where the files were added
+  const spot = recordSpot(store, targetId);
   store.getState().adjustUploads(files.length);
   const results = await Promise.all(
     files.map((file, index) =>
@@ -149,7 +135,7 @@ export const uploadImagesToCanvas = async (
           x: at.x + index * STACK_OFFSET,
           y: at.y + index * STACK_OFFSET,
         },
-        index === 0 ? targetId : undefined
+        index === 0 ? spot : { ...spot, target: null }
       )
     )
   );

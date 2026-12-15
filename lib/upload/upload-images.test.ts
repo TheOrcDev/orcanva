@@ -5,11 +5,22 @@ import {
   createFrameElement,
   createMockupElement,
 } from "@/lib/document/factories";
-import { TEST_DEVICES, TEST_PHONE } from "@/lib/document/mockup-test-devices";
+import {
+  TEST_DEVICES,
+  TEST_LAPTOP,
+  TEST_PHONE,
+} from "@/lib/document/mockup-test-devices";
 import type { DesignElement } from "@/lib/document/schema";
-import { findElement, insertElement } from "@/lib/editor/document-ops";
+import {
+  findElement,
+  insertElement,
+  removeElements,
+  updateElement,
+} from "@/lib/editor/document-ops";
+import { fillFrame } from "@/lib/editor/frames";
+import { fillMockup } from "@/lib/editor/mockups";
 import { createEditorStore, selectDocument } from "@/lib/editor/store";
-import type { EditorAsset } from "@/lib/editor/store";
+import type { EditorAsset, EditorStoreApi } from "@/lib/editor/store";
 import { uploadImagesToCanvas } from "@/lib/upload/upload-images";
 
 const ASSET: EditorAsset = {
@@ -113,5 +124,206 @@ describe("uploads dropped on a target", () => {
       "image",
     ]);
     expect(findElement(document, mockup.id)).toMatchObject({ assetId: null });
+  });
+});
+
+const OTHER_ASSET = {
+  height: 400,
+  id: "5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f",
+  width: 300,
+};
+
+// A design of two pages, "d" (the first) and "p2", opened on "d" with
+// `element` on it
+const twoPagesWith = (element: DesignElement) => {
+  const first = createDocument(PAGE);
+  const second = createDocument(PAGE);
+  const store = createEditorStore({
+    assets: [],
+    designId: "d",
+    document: first,
+    hasThumbnail: false,
+    libraryIds: [],
+    name: "Test",
+    pages: [
+      { document: first, id: "d", position: "a0" },
+      { document: second, id: "p2", position: "a1" },
+    ],
+    role: "owner",
+    viewer: null,
+    visibility: "public",
+  });
+  store.getState().change((doc) => insertElement(doc, element));
+  return store;
+};
+
+const elementsOn = (store: EditorStoreApi, pageId: string) =>
+  store.getState().pages.find((page) => page.id === pageId)?.doc.document
+    .elements ?? [];
+
+// Drops the file on `targetId`, runs `meanwhile` while it uploads, then
+// waits for the upload to finish
+const dropWhile = async (
+  store: EditorStoreApi,
+  targetId: string | undefined,
+  meanwhile: () => void
+) => {
+  const upload = uploadImagesToCanvas(
+    store,
+    [file],
+    { x: 100, y: 100 },
+    targetId
+  );
+  meanwhile();
+  expect(await upload).toEqual([]);
+};
+
+describe("uploads finishing after the viewer or the target moved on", () => {
+  it("fill a mockup on the page they were dropped on after the viewer moved to another", async () => {
+    const mockup = createMockupElement(PAGE, TEST_PHONE);
+    const store = twoPagesWith(mockup);
+    await dropWhile(store, mockup.id, () =>
+      store.getState().setActivePage("p2")
+    );
+    expect(elementsOn(store, "d")).toMatchObject([
+      { assetId: ASSET.id, id: mockup.id },
+    ]);
+    expect(elementsOn(store, "p2")).toStrictEqual([]);
+    expect(store.getState().activePageId).toBe("p2");
+    expect(store.getState().selectedIds).toStrictEqual([]);
+    // One step: undo takes it back out, on its own page
+    store.getState().setActivePage("d");
+    store.getState().undo();
+    expect(elementsOn(store, "d")).toMatchObject([
+      { assetId: null, id: mockup.id },
+    ]);
+  });
+
+  it("fill a frame on the page they were dropped on after the viewer moved to another", async () => {
+    const frame = createFrameElement(PAGE);
+    const store = twoPagesWith(frame);
+    await dropWhile(store, frame.id, () =>
+      store.getState().setActivePage("p2")
+    );
+    expect(elementsOn(store, "d")).toMatchObject([
+      { assetId: ASSET.id, id: frame.id },
+    ]);
+    expect(elementsOn(store, "p2")).toStrictEqual([]);
+  });
+
+  it("land as images on the page they were dropped on, not the one on screen", async () => {
+    const store = twoPagesWith(createFrameElement(PAGE));
+    await dropWhile(store, undefined, () =>
+      store.getState().setActivePage("p2")
+    );
+    expect(elementsOn(store, "d").map((element) => element.type)).toEqual([
+      "frame",
+      "image",
+    ]);
+    expect(elementsOn(store, "p2")).toStrictEqual([]);
+  });
+
+  it("leave a picture someone put on the mockup meanwhile, and add a mockup of their own", async () => {
+    const mockup = createMockupElement(PAGE, TEST_PHONE);
+    const store = twoPagesWith(mockup);
+    await dropWhile(store, mockup.id, () =>
+      store
+        .getState()
+        .change((doc) =>
+          fillMockup(doc, mockup.id, OTHER_ASSET.id, OTHER_ASSET)
+        )
+    );
+    const elements = elementsOn(store, "d");
+    expect(elements).toHaveLength(2);
+    expect(
+      findElement(selectDocument(store.getState()), mockup.id)
+    ).toMatchObject({ assetId: OTHER_ASSET.id });
+    const [, added] = elements;
+    expect(added).toMatchObject({
+      assetId: ASSET.id,
+      deviceId: TEST_PHONE.id,
+      type: "mockup",
+    });
+    expect(store.getState().selectedIds).toStrictEqual([added?.id]);
+  });
+
+  it("leave a mockup someone locked meanwhile", async () => {
+    const mockup = createMockupElement(PAGE, TEST_PHONE);
+    const store = twoPagesWith(mockup);
+    await dropWhile(store, mockup.id, () =>
+      store
+        .getState()
+        .change((doc) => updateElement(doc, mockup.id, { locked: true }))
+    );
+    const elements = elementsOn(store, "d");
+    expect(elements).toMatchObject([
+      { assetId: null, id: mockup.id, locked: true },
+      { assetId: ASSET.id, deviceId: TEST_PHONE.id, type: "mockup" },
+    ]);
+  });
+
+  it("leave a mockup switched to another device meanwhile", async () => {
+    const mockup = createMockupElement(PAGE, TEST_PHONE);
+    const store = twoPagesWith(mockup);
+    await dropWhile(store, mockup.id, () =>
+      store
+        .getState()
+        .change((doc) =>
+          updateElement(doc, mockup.id, { deviceId: TEST_LAPTOP.id })
+        )
+    );
+    expect(elementsOn(store, "d")).toMatchObject([
+      { assetId: null, deviceId: TEST_LAPTOP.id, id: mockup.id },
+      { assetId: ASSET.id, deviceId: TEST_PHONE.id, type: "mockup" },
+    ]);
+  });
+
+  it("put a mockup deleted meanwhile back as a new one, on its page", async () => {
+    const mockup = createMockupElement(PAGE, TEST_PHONE);
+    const store = twoPagesWith(mockup);
+    await dropWhile(store, mockup.id, () => {
+      store.getState().change((doc) => removeElements(doc, [mockup.id]));
+      store.getState().setActivePage("p2");
+    });
+    const elements = elementsOn(store, "d");
+    expect(elements).toMatchObject([
+      { assetId: ASSET.id, deviceId: TEST_PHONE.id, type: "mockup" },
+    ]);
+    expect(elements[0]?.id).not.toBe(mockup.id);
+    expect(elementsOn(store, "p2")).toStrictEqual([]);
+  });
+
+  it("leave a picture someone put in the frame meanwhile", async () => {
+    const frame = createFrameElement(PAGE);
+    const store = twoPagesWith(frame);
+    await dropWhile(store, frame.id, () =>
+      store.getState().change((doc) => fillFrame(doc, frame.id, OTHER_ASSET))
+    );
+    expect(elementsOn(store, "d")).toMatchObject([
+      { assetId: OTHER_ASSET.id, id: frame.id },
+      { assetId: ASSET.id, type: "image" },
+    ]);
+  });
+
+  it("still replace the picture on a mockup no one changed", async () => {
+    const mockup = createMockupElement(PAGE, TEST_PHONE, OTHER_ASSET.id);
+    const store = twoPagesWith(mockup);
+    await dropWhile(store, mockup.id, () => null);
+    expect(elementsOn(store, "d")).toMatchObject([
+      { assetId: ASSET.id, id: mockup.id },
+    ]);
+  });
+
+  it("go on the page on screen when their page was deleted", async () => {
+    const mockup = createMockupElement(PAGE, TEST_PHONE);
+    const store = twoPagesWith(createFrameElement(PAGE));
+    store.getState().setActivePage("p2");
+    store.getState().change((doc) => insertElement(doc, mockup));
+    await dropWhile(store, mockup.id, () => store.getState().deletePage("p2"));
+    expect(store.getState().activePageId).toBe("d");
+    expect(elementsOn(store, "d")).toMatchObject([
+      { type: "frame" },
+      { assetId: ASSET.id, deviceId: TEST_PHONE.id, type: "mockup" },
+    ]);
   });
 });

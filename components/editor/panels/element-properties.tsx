@@ -33,9 +33,10 @@ import {
   arrangeElement,
   duplicateElements,
   removeElements,
+  boundEvenSize,
+  MAX_ELEMENT_LENGTH,
 } from "@/lib/editor/document-ops";
 import type { ArrangeDirection } from "@/lib/editor/document-ops";
-import { boundEvenSize, MAX_ELEMENT_LENGTH } from "@/lib/editor/mockups";
 
 const TYPE_LABELS: Record<DesignElement["type"], string> = {
   arrow: "Arrow",

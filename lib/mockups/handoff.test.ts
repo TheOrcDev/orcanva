@@ -141,12 +141,29 @@ describe("mockup handoff", () => {
     expect(slots.size).toBe(0);
   });
 
-  it("ignores a stash from the future (a clock that moved back)", async () => {
+  it("takes a stash from a little in the future, not from over an hour ahead", async () => {
+    // Another tab's clock reading, or a clock set back a little
     const { store } = memoryStore();
     await stashMockup(TOKEN, entry(), { now: NOW, store });
     expect(
       await takeMockup(TOKEN, "phone-front", { now: NOW - 1, store })
+    ).not.toBeNull();
+
+    await stashMockup(TOKEN, entry(), { now: NOW, store });
+    expect(
+      await takeMockup(TOKEN, "phone-front", {
+        now: NOW - HANDOFF_MAX_AGE - 1,
+        store,
+      })
     ).toBeNull();
+  });
+
+  it("keeps another tab's newer stash when it stashes", async () => {
+    // This tab read the clock before the other did, but writes after it
+    const newer = { ...entry(), createdAt: NOW + 5 };
+    const { slots, store } = memoryStore({ [OTHER_TOKEN]: newer });
+    await stashMockup(TOKEN, entry(), { now: NOW, store });
+    expect(slots.get(OTHER_TOKEN)).toBe(newer);
   });
 
   it("drops stashes nobody took within the hour when it stashes", async () => {
@@ -154,6 +171,8 @@ describe("mockup handoff", () => {
     const { slots, store } = memoryStore({
       abandoned: { ...entry(), createdAt: NOW - HANDOFF_MAX_AGE - 1 },
       broken: "picture",
+      // From a clock that was far ahead, since fixed
+      farAhead: { ...entry(), createdAt: NOW + HANDOFF_MAX_AGE + 1 },
       // The one slot of the version before tokens
       picture: { ...entry(), createdAt: NOW - 2 * HANDOFF_MAX_AGE },
       recent,

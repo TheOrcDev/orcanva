@@ -23,14 +23,16 @@ import {
   imageAdjustmentsSchema,
   mockupElementSchema,
 } from "@/lib/document/schema";
-import { resizeDocument } from "@/lib/editor/document-ops";
+import {
+  boundEvenSize,
+  MAX_ELEMENT_LENGTH,
+  resizeDocument,
+} from "@/lib/editor/document-ops";
 import { magicResize } from "@/lib/editor/magic-resize";
 import {
   bakeMockupTransform,
-  boundEvenSize,
   clearMockup,
   fillMockup,
-  MAX_ELEMENT_LENGTH,
   mockupDropsLook,
   mockupFromImage,
   setMockupCrop,
@@ -283,10 +285,19 @@ describe("mockupFromImage", () => {
     expect(mockupElementSchema.safeParse(mockup).success).toBe(true);
   });
 
-  it("crops the whole picture to cover the screen", () => {
-    const mockup = mockupFromImage(documentWith(image), image.id, TEST_PHONE)
-      .elements[0] as MockupElement;
-    expect(mockup.crop).toEqual(coverCrop(PHOTO, { height: 1, width: 0.5 }));
+  it("covers the screen with the whole picture, whatever shape the image was stretched to", () => {
+    // A square photo stretched to 800 × 400: its box's shape isn't the
+    // photo's, so only the drawn photo can say how to cover the screen
+    const stretched: ImageElement = {
+      ...createImageElement({ ...PHOTO, height: 500, width: 500 }, PAGE),
+      height: 400,
+      width: 800,
+    };
+    for (const shown of [stretched, image]) {
+      const mockup = mockupFromImage(documentWith(shown), shown.id, TEST_PHONE)
+        .elements[0] as MockupElement;
+      expect(mockup.crop).toBeNull();
+    }
   });
 
   it("leaves anything but an image alone", () => {
@@ -430,6 +441,43 @@ describe("keeping a mockup's shape", () => {
     );
     expect(resized.width / resized.height).toBeCloseTo(aspect);
     expect(resized.width).toBeLessThan(mockup.width);
+  });
+
+  // A 30,000 × 40,000 phone on a 1,000 × 1,000 page, made three times as
+  // big: 90,000 × 120,000 is more than the schema takes
+  const huge = (rotation: number): DesignDocument => ({
+    ...createDocument({ height: 1000, width: 1000 }),
+    elements: [
+      { ...mockup, height: 40_000, rotation, width: 30_000, x: 100, y: 200 },
+    ],
+  });
+  const tripled = { height: 3000, width: 3000 };
+
+  it("stays within the size limit, keeping its shape and centre, when the page is stretched", () => {
+    const before = only<MockupElement>(huge(0));
+    const after = only<MockupElement>(resizeDocument(huge(0), tripled, true));
+    expect(after.height).toBe(MAX_ELEMENT_LENGTH);
+    expect(after.width).toBeCloseTo(75_000);
+    expect(centreOf(after).x).toBeCloseTo(centreOf(before).x * 3);
+    expect(centreOf(after).y).toBeCloseTo(centreOf(before).y * 3);
+    expect(mockupElementSchema.safeParse(after).success).toBe(true);
+  });
+
+  it("stays within the size limit, keeping its shape and centre, in a magic resize", () => {
+    for (const rotation of [0, 30]) {
+      const before = only<MockupElement>(huge(rotation));
+      const after = only<MockupElement>(
+        magicResize(huge(rotation), tripled, () => ({ height: 0, width: 0 }))
+      );
+      expect(after.height).toBe(MAX_ELEMENT_LENGTH);
+      expect(after.width).toBeCloseTo(75_000);
+      expect(after.rotation).toBe(rotation);
+      // The page kept its shape, so everything grew three times about its
+      // top-left corner
+      expect(centreOf(after).x).toBeCloseTo(centreOf(before).x * 3);
+      expect(centreOf(after).y).toBeCloseTo(centreOf(before).y * 3);
+      expect(mockupElementSchema.safeParse(after).success).toBe(true);
+    }
   });
 
   it("keeps its aspect in a magic resize, even covering the page", () => {

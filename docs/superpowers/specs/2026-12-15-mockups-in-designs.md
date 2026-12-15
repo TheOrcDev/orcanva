@@ -9,7 +9,7 @@ Follows `2026-11-05-device-mockups-design.md`. The page moves to `/mockups`, ope
 - All mockups are drawn by Nano Banana 3 through `scripts/generate-device-mockup.ts`. The Blender renders stay in `design/device-mockups/blender/` for reference.
 - In a design, a mockup is a new element type, `"mockup"`. It is not an image with a baked PNG.
 - Device ids are open strings in documents. An id this build doesn't know draws a placeholder, so older and newer clients keep the element.
-- `DOCUMENT_VERSION` is 3. A design that holds a mockup, or ever did, is stored with version 3 (`MOCKUPS_VERSION`; raised by the changes statement, and set by `documentVersionFor` when a design is made or duplicated), so tabs from before mockups stop with a reload prompt instead of deleting a mockup they can't read along with its page. Other designs keep their version, so older tabs still edit them.
+- `DOCUMENT_VERSION` is 3. A design that holds a mockup, or ever did, is stored with version 3 (`MOCKUPS_VERSION`; raised by the changes statement, and set by `documentVersionFor` when a design is made or duplicated), so tabs from before mockups stop with a reload prompt instead of deleting a mockup they can't read along with its page. Other designs keep their version, so older tabs still edit them. The server enforces it too: each save sends the tab's `documentVersion` (a batch without one counts as 2), and the save statement refuses the whole batch on the locked design row when the design's version is newer, answering 409, which puts the tab in the reload prompt. A duplicate's version is raised in the same transaction from the rows it copied.
 
 ## 1. Catalog as data
 

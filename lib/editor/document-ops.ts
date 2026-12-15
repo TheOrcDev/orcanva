@@ -6,6 +6,7 @@ import type {
   DesignDocument,
   DesignElement,
 } from "@/lib/document/schema";
+import { MIN_ELEMENT_SIZE } from "@/lib/editor/bake";
 import { regroupCopies } from "@/lib/editor/groups";
 import { cropGradient, isFullPage, wholeBox } from "@/lib/editor/page-crop";
 import { scalePhotoEffects } from "@/lib/photo-effects/geometry";
@@ -16,6 +17,28 @@ type DistributivePartial<T> = T extends unknown
   : never;
 
 export type ElementPatch = DistributivePartial<DesignElement>;
+
+// The longest side a saved element may have (`length` in
+// lib/document/schema.ts)
+export const MAX_ELEMENT_LENGTH = 100_000;
+
+// A box scaled evenly, so it keeps its shape, until neither side is longer
+// than the save route takes and, as far as that allows, neither is shorter
+// than an element may be
+export const boundEvenSize = (size: Size): Size => {
+  if (!(Math.min(size.width, size.height) > 0)) {
+    return size;
+  }
+  const scale = Math.min(
+    MAX_ELEMENT_LENGTH / Math.max(size.width, size.height),
+    Math.max(1, MIN_ELEMENT_SIZE / Math.min(size.width, size.height))
+  );
+  // Rounding can't nudge the longest side past the limit
+  return {
+    height: Math.min(MAX_ELEMENT_LENGTH, size.height * scale),
+    width: Math.min(MAX_ELEMENT_LENGTH, size.width * scale),
+  };
+};
 
 export const findElement = (
   document: DesignDocument,
@@ -303,9 +326,11 @@ const scaleElement = (
     case "graphic":
     case "mockup": {
       // Art and devices keep their shape: they scale evenly about their
-      // moved centre
-      const width = element.width * uniform;
-      const height = element.height * uniform;
+      // moved centre, within the size limits
+      const { height, width } = boundEvenSize({
+        height: element.height * uniform,
+        width: element.width * uniform,
+      });
       return {
         ...element,
         height,
