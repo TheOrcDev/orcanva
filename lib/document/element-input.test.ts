@@ -1,3 +1,4 @@
+import { generateNKeysBetween } from "fractional-indexing";
 import { describe, expect, it } from "vitest";
 
 import { elementData, resizedCopyInput } from "@/lib/document/element-input";
@@ -71,16 +72,26 @@ describe("element input", () => {
         .success
     ).toBe(false);
     // At most MAX_ELEMENTS across the pages, and MAX_PAGES pages
+    // Valid keys, so the element limit is the only thing wrong (plain
+    // "a10", "a20"... have a trailing zero and failed on their own)
+    const keys = generateNKeysBetween(null, null, MAX_ELEMENTS / 2 + 1);
     const half = (from: number) =>
-      Array.from({ length: MAX_ELEMENTS / 2 + 1 }, (_, index) => ({
+      keys.map((position, index) => ({
         data: { ...rect, id: `e${from + index}` },
-        position: `a${index}`,
+        position,
       }));
+    const tooMany = resizedCopyInput.safeParse(
+      copy({ pages: [page("p1", half(0)), page("p2", half(1000))] })
+    );
+    expect(tooMany.error?.issues.map(({ message }) => message)).toEqual([
+      `At most ${MAX_ELEMENTS} elements`,
+    ]);
+    // 251 + 249: exactly MAX_ELEMENTS is fine
     expect(
       resizedCopyInput.safeParse(
-        copy({ pages: [page("p1", half(0)), page("p2", half(1000))] })
+        copy({ pages: [page("p1", half(0)), page("p2", half(1000).slice(2))] })
       ).success
-    ).toBe(false);
+    ).toBe(true);
     expect(
       resizedCopyInput.safeParse(
         copy({
