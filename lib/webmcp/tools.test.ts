@@ -173,13 +173,25 @@ describe("editor WebMCP tools", () => {
 
     const result = await call("update_elements", {
       updates: [
-        { id: textId, order: "front", set: { fill: "#ff0000", text: "B" } },
+        {
+          id: textId,
+          order: "front",
+          set: {
+            fill: "#ff0000",
+            shadow: { blur: 0.2, color: "#000000", offsetX: 0, offsetY: 0.1 },
+            text: "B",
+          },
+        },
         { id: ellipseId, set: { fill: "#00ff00" } },
       ],
     });
     expect(result.error).toBeUndefined();
     const byId = new Map(elements().map((element) => [element.id, element]));
-    expect(byId.get(textId)).toMatchObject({ fill: "#ff0000", text: "B" });
+    expect(byId.get(textId)).toMatchObject({
+      fill: "#ff0000",
+      shadow: { blurEm: 0.2, offsetXEm: 0, offsetYEm: 0.1 },
+      text: "B",
+    });
     expect(byId.get(ellipseId)).toMatchObject({ fill: "#00ff00" });
     const firstPage = store.getState().pages[0]?.doc.document.elements ?? [];
     expect(firstPage.at(-1)?.id).toBe(textId);

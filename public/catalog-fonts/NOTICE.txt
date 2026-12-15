@@ -1,0 +1,19 @@
+Catalog fonts that export_png draws text with on the server. Faces not here
+are fetched at export time from Google Fonts.
+
+All are licensed under the SIL Open Font License, Version 1.1, in OFL.txt
+next to this file, and come from Google Fonts. Each file also carries its
+copyright notice in its name table.
+
+- anton-400.ttf (Anton 2.116):
+  Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git)
+- bebas-neue-400.ttf (Bebas Neue 2.000):
+  Copyright 2019 The Bebas Neue Project Authors (https://github.com/dharmatype/Bebas-Neue)
+- inter-400.ttf, inter-700.ttf (Inter 4.001):
+  Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+- jetbrains-mono-400.ttf (JetBrains Mono 2.211):
+  Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+- oswald-400.ttf (Oswald 4.103):
+  Copyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont)
+- roboto-400.ttf, roboto-700.ttf (Roboto 3.015):
+  Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic)
