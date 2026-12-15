@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createDocument, createImageElement } from "@/lib/document/factories";
+import type { DesignDocument } from "@/lib/document/schema";
 import type { EditorAsset } from "@/lib/editor/store";
 
 // Decoded images kept that nothing pins (lib/editor/image-cache.ts)
@@ -177,5 +179,99 @@ describe("image cache", () => {
       created[1]
     );
     expect(cache.getLoadedImage("/api/assets/broken")).toBe(created[1]);
+  });
+});
+
+// The export's wait for pictures (lib/export/prepare.ts)
+const IMAGE_PREPARE_TIMEOUT_MS = 60_000;
+
+// A promise nothing ever settles
+const stalled = () => Promise.withResolvers<undefined>().promise;
+
+// A page showing these assets' photos
+const showing = (...assetIds: string[]): DesignDocument => {
+  const page = { height: 100, width: 100 };
+  return {
+    ...createDocument(page),
+    elements: assetIds.map((id) =>
+      createImageElement({ height: 10, id, name: id, width: 10 }, page)
+    ),
+  };
+};
+
+// prepareForRender's promise, and whether it has settled yet
+const prepare = async (assetIds: string[]) => {
+  const { prepareForRender } = await import("@/lib/export/prepare");
+  let settled = false;
+  const done = prepareForRender(showing(...assetIds));
+  const watch = async () => {
+    await done;
+    settled = true;
+  };
+  watch().catch(() => null);
+  return { done, settled: () => settled };
+};
+
+describe("image preparation for exports", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("requestAnimationFrame", (draw: () => void) => {
+      draw();
+      return 0;
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("stops waiting for an asset lookup that stalls", async () => {
+    const cache = await freshCache();
+    cache.setAssetResolver(() => stalled());
+    const preparing = await prepare(["stalled"]);
+    await vi.advanceTimersByTimeAsync(IMAGE_PREPARE_TIMEOUT_MS - 1);
+    expect(preparing.settled()).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(preparing.settled()).toBe(true);
+  });
+
+  it("keeps waiting well past the mockups' wait for a slow picture", async () => {
+    const cache = await freshCache();
+    cache.setAssetUrls(design("big", 1));
+    const download = Promise.withResolvers<undefined>();
+    decodeWith = () => download.promise;
+    const preparing = await prepare(["big-0"]);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(preparing.settled()).toBe(false);
+
+    download.resolve(undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(preparing.settled()).toBe(true);
+  });
+
+  it("stops waiting for a picture whose download stalls, without failing", async () => {
+    const cache = await freshCache();
+    cache.setAssetUrls(design("slow", 1));
+    decodeWith = () => stalled();
+    const preparing = await prepare(["slow-0"]);
+    await vi.advanceTimersByTimeAsync(IMAGE_PREPARE_TIMEOUT_MS);
+
+    expect(preparing.settled()).toBe(true);
+    await expect(preparing.done).resolves.toBeUndefined();
+  });
+
+  it("waits for a lookup and a download that finish, leaving no timer", async () => {
+    const cache = await freshCache();
+    cache.setAssetResolver((ids) => {
+      cache.setAssetUrls(design("fresh", ids.length));
+      return Promise.resolve();
+    });
+    const preparing = await prepare(["fresh-0"]);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(preparing.settled()).toBe(true);
+    expect(created.map((image) => image.src)).toEqual(["/api/assets/fresh-0"]);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

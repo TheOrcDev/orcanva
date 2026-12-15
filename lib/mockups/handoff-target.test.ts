@@ -10,6 +10,7 @@ import { findDevice } from "@/lib/mockups/catalog";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
 import {
   handoffPlacement,
+  placeHandoffMockup,
   putHandoffPicture,
 } from "@/lib/mockups/handoff-target";
 import type { HandoffTarget } from "@/lib/mockups/handoff-target";
@@ -297,6 +298,33 @@ describe("a handed-over picture landing while something is being adjusted", () =
     expect(mockupOn(store, "d", id ?? "")).toMatchObject({
       assetId: PICTURE_ID,
     });
+  });
+});
+
+describe("the empty mockup a handoff starts with", () => {
+  it("is a step of its own while another picture is being adjusted", () => {
+    const store = setup();
+    const other = adjustAnother(store);
+    const target = placeHandoffMockup(store, PHONE);
+    expect(target.pageId).toBe("d");
+    expect(target.mockupId).not.toBe(other.id);
+    store.getState().finishCrop(false);
+    expect(mockupOn(store, "d", other.id)).toMatchObject({
+      crop: other.crop,
+    });
+    expect(mockupOn(store, "d", target.mockupId)).toMatchObject({
+      assetId: null,
+      deviceId: PHONE.id,
+    });
+  });
+
+  it("is the page's own empty mockup of that device when it has one", () => {
+    const store = setup();
+    const existing = start(store);
+    const elements = selectDocument(store.getState()).elements.length;
+    expect(placeHandoffMockup(store, PHONE)).toStrictEqual(existing);
+    expect(selectDocument(store.getState()).elements).toHaveLength(elements);
+    expect(store.getState().selectedIds).toStrictEqual([existing.mockupId]);
   });
 });
 

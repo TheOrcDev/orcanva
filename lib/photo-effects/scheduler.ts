@@ -1,4 +1,7 @@
-import { registerRenderPreparer } from "@/lib/export/prepare";
+import {
+  PREPARE_TIMEOUT_MS,
+  registerRenderPreparer,
+} from "@/lib/export/prepare";
 
 // Recomputes photo effects at most once per frame, and keeps track of
 // photos whose effects aren't drawn for their current settings yet, so
@@ -105,9 +108,6 @@ export const createEffectsScheduler = (
     },
   };
 };
-
-// Longest an export waits for effects (a photo that never loads)
-const PREPARE_TIMEOUT_MS = 10_000;
 
 export const photoEffectsScheduler = createEffectsScheduler((run) => {
   requestAnimationFrame(run);

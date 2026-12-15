@@ -1,0 +1,113 @@
+import type Konva from "konva";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { createOffscreenRenderer } from "@/components/editor/canvas/static-page";
+import { createDocument, createMockupElement } from "@/lib/document/factories";
+import { TEST_PHONE } from "@/lib/document/mockup-test-devices";
+import { setAssetResolver } from "@/lib/editor/image-cache";
+import { createEditorStore } from "@/lib/editor/store";
+import type { EditorAsset, EditorStoreApi } from "@/lib/editor/store";
+import { renderPage } from "@/lib/export/render-page";
+
+vi.mock(import("@/lib/export/render-page"), async (original) => ({
+  ...(await original()),
+  renderPage: vi.fn(() => Promise.resolve(new Blob(["page"]))),
+}));
+
+// Node has no Image: a stand-in that decodes at once
+vi.stubGlobal(
+  "Image",
+  class {
+    decoding = "auto";
+    src = "";
+    decoded = false;
+
+    decode() {
+      this.decoded = true;
+      return Promise.resolve();
+    }
+  }
+);
+vi.stubGlobal("requestAnimationFrame", (draw: () => void) => {
+  draw();
+  return 0;
+});
+
+const PAGE = { height: 720, width: 1280 };
+
+const asset = (id: string): EditorAsset => ({
+  height: 600,
+  id,
+  name: id,
+  sourceAssetId: null,
+  url: `/api/assets/${id}`,
+  variant: null,
+  width: 800,
+});
+
+const editorWithout = (): EditorStoreApi =>
+  createEditorStore({
+    assets: [],
+    designId: "d",
+    document: createDocument(PAGE),
+    hasThumbnail: true,
+    libraryIds: [],
+    name: "Design",
+    role: "owner",
+    viewer: null,
+    visibility: "private",
+  });
+
+// Draws a mockup showing `assetId` off screen, returning the store its copy
+// of the page drew with
+const drawOffscreen = async (
+  editor: EditorStoreApi,
+  assetId: string
+): Promise<EditorStoreApi | undefined> => {
+  const stores: EditorStoreApi[] = [];
+  const render = createOffscreenRenderer(editor, (update) => {
+    const page = update(null);
+    if (page) {
+      stores.push(page.store);
+      page.onPage({} as Konva.Group);
+    }
+  });
+  const document = {
+    ...createDocument(PAGE),
+    elements: [createMockupElement(PAGE, TEST_PHONE, assetId, PAGE)],
+  };
+  await render(document, { format: "png", pixelRatio: 1 });
+  return stores.at(-1);
+};
+
+afterEach(() => {
+  setAssetResolver(null);
+});
+
+describe("off-screen pages", () => {
+  it("draws a picture whose asset is looked up once the job starts", async () => {
+    const editor = editorWithout();
+    // useAssetResolver's lookup: what it finds lands in the editor's store
+    setAssetResolver(async (ids) => {
+      await Promise.resolve();
+      editor.getState().addAssets(ids.map(asset));
+    });
+
+    const store = await drawOffscreen(editor, "fresh");
+
+    expect(renderPage).toHaveBeenCalled();
+    expect(store?.getState().assets.map(({ id }) => id)).toEqual(["fresh"]);
+  });
+
+  it("draws a picture the server doesn't have as missing, not loading", async () => {
+    const editor = editorWithout();
+    setAssetResolver(async (ids) => {
+      await Promise.resolve();
+      editor.getState().markAssetsMissing(ids);
+    });
+
+    const store = await drawOffscreen(editor, "gone");
+
+    expect(store?.getState().missingAssetIds).toEqual(["gone"]);
+  });
+});

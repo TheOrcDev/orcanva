@@ -9,7 +9,7 @@ import type {
 } from "@/lib/document/schema";
 import { insertElement } from "@/lib/editor/document-ops";
 import { fillMockup, setMockupCrop } from "@/lib/editor/mockups";
-import { changedInOpenStep } from "@/lib/editor/store";
+import { changedInOpenStep, selectDocument } from "@/lib/editor/store";
 import type { EditorStoreApi } from "@/lib/editor/store";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
 
@@ -49,13 +49,37 @@ const isOpenMockup = (
   element.assetId === null;
 
 // The page's first mockup of that device free to take a picture
-export const openMockupOf = (
+const openMockupOf = (
   document: DesignDocument,
   deviceId: string
 ): MockupElement | undefined =>
   document.elements.find((element): element is MockupElement =>
     isOpenMockup(element, deviceId)
   );
+
+// An empty mockup to put the picture on as the handoff starts: the page's
+// own when it has one (a design made by "New design" on the mockups page),
+// a new one in the middle otherwise, as an undo step of its own (never part
+// of a drag or crop under way, so cancelling that leaves it). Returns where
+// it is, for the picture to go there once it's uploaded, whatever page is
+// on screen by then.
+export const placeHandoffMockup = (
+  store: EditorStoreApi,
+  device: DeviceMockup
+): HandoffTarget => {
+  const state = store.getState();
+  const document = selectDocument(state);
+  const pageId = state.activePageId;
+  const existing = openMockupOf(document, device.id);
+  if (existing) {
+    state.select([existing.id]);
+    return { deviceId: device.id, mockupId: existing.id, pageId };
+  }
+  const element = createMockupElement(pageSize(document), device);
+  state.change((doc) => insertElement(doc, element), { ownStep: true });
+  state.select([element.id]);
+  return { deviceId: device.id, mockupId: element.id, pageId };
+};
 
 // Where the picture lands: on the target mockup when it's still on its
 // page, still that device, unlocked and empty. Otherwise it's not ours to

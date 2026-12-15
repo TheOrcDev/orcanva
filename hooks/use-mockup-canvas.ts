@@ -7,7 +7,10 @@ import type { RefObject } from "react";
 import { toast } from "@/components/ui/toast";
 import type { Size } from "@/lib/document/geometry";
 import type { ImageCrop } from "@/lib/document/schema";
-import { registerRenderPreparer } from "@/lib/export/prepare";
+import {
+  PREPARE_TIMEOUT_MS,
+  registerRenderPreparer,
+} from "@/lib/export/prepare";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
 import { createCompositeCache } from "@/lib/mockups/composites";
 import { holdMockupComposite, showComposite } from "@/lib/mockups/node-canvas";
@@ -29,9 +32,6 @@ import { createEffectsScheduler } from "@/lib/photo-effects/scheduler";
 const mockupScheduler = createEffectsScheduler((run) => {
   requestAnimationFrame(run);
 });
-
-// Longest an export waits for a mockup (a picture that never loads)
-const PREPARE_TIMEOUT_MS = 10_000;
 
 registerRenderPreparer(() => mockupScheduler.settled(PREPARE_TIMEOUT_MS));
 

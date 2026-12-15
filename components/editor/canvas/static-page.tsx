@@ -21,6 +21,7 @@ import {
 } from "@/components/editor/editor-store-context";
 import { fitZoom } from "@/lib/document/geometry";
 import type { DesignDocument } from "@/lib/document/schema";
+import { resolveDocumentAssets } from "@/lib/editor/image-cache";
 import { createEditorStore } from "@/lib/editor/store";
 import type { EditorAsset, EditorStoreApi } from "@/lib/editor/store";
 import { prepareForRender } from "@/lib/export/prepare";
@@ -276,8 +277,10 @@ type ShowPage = (
 // The queue behind PageRenderHost: each job mounts its page (through
 // `show`), waits for it, draws it once the render preparers are done, and
 // unmounts it. It draws with the editor's images: their URLs come from the
-// editor's store, which is also where the image preloader looks.
-const createOffscreenRenderer = (
+// editor's store, which is also where the image preloader looks. The page's
+// unknown photos are looked up first: a lookup only fills the editor's
+// store, never this copy of it, which would stay loading.
+export const createOffscreenRenderer = (
   editor: EditorStoreApi,
   show: ShowPage
 ): RenderOffscreen => {
@@ -290,6 +293,7 @@ const createOffscreenRenderer = (
       document: DesignDocument;
       options: RenderOptions;
     }) => {
+      await resolveDocumentAssets(document);
       const { assets, designId, missingAssetIds } = editor.getState();
       const store = createStaticStore({
         assets,

@@ -23,6 +23,7 @@ const MAX_ZOOM = 5;
 const Toolbar = ({ element }: { element: MockupElement }) => {
   const store = useEditorStoreApi();
   const zoomId = useId();
+  const hintId = useId();
   const photo = useEditor((state) =>
     state.assets.find((asset) => asset.id === element.assetId)
   );
@@ -42,10 +43,12 @@ const Toolbar = ({ element }: { element: MockupElement }) => {
 
   return (
     // A toolbar, so Enter on its buttons and slider is theirs rather than
-    // the crop's (see MockupCropOverlay)
+    // the crop's (see MockupCropOverlay). The hint describes it, and is
+    // hidden only visually on narrow screens.
     <div
       role="toolbar"
       aria-label="Adjust picture"
+      aria-describedby={hintId}
       className="bg-background absolute top-3 left-1/2 z-10 flex w-max max-w-full -translate-x-1/2 flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-3xl border px-3 py-1.5 shadow-md"
     >
       <RiSmartphoneLine className="text-muted-foreground size-4" aria-hidden />
@@ -65,8 +68,11 @@ const Toolbar = ({ element }: { element: MockupElement }) => {
           setZoom(Array.isArray(next) ? (next[0] ?? 1) : next)
         }
       />
-      <span className="text-muted-foreground hidden text-xs sm:inline">
-        Drag the picture to move it
+      <span
+        id={hintId}
+        className="text-muted-foreground sr-only text-xs sm:not-sr-only"
+      >
+        Drag or use arrow keys to move the picture
       </span>
       <Button
         variant="ghost"

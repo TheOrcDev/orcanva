@@ -36,16 +36,26 @@ import {
 
 const ACCENT = "#2563eb";
 
-// Where a key lands: a popup, a field or the crop's own toolbar
-// (MockupCropToolbar), or elsewhere. Focus stays on the panel's "Adjust
-// picture" button, so Enter there still keeps the framing, as for the page.
+// Widgets that move with the arrow keys themselves (an input, the zoom
+// slider's included, is a typing target)
+const ARROW_WIDGET =
+  '[role="slider"], [role="radiogroup"], [role="tablist"], [role="spinbutton"]';
+
+// Where a key lands: a popup, a field (which keeps its arrows), the crop's
+// own toolbar (MockupCropToolbar), or elsewhere. Focus stays on the panel's
+// "Adjust picture" button, so Enter there still keeps the framing, as for
+// the page, and the arrows move the picture.
 const cropKeyTargetOf = (target: EventTarget | null): CropKeyTarget => {
   if (isInsidePopup(target)) {
     return "popup";
   }
-  const onToolbar =
-    target instanceof Element && target.closest('[role="toolbar"]') !== null;
-  return isTypingTarget(target) || onToolbar ? "control" : "elsewhere";
+  if (!(target instanceof Element)) {
+    return "elsewhere";
+  }
+  if (isTypingTarget(target) || target.closest(ARROW_WIDGET)) {
+    return "field";
+  }
+  return target.closest('[role="toolbar"]') ? "control" : "elsewhere";
 };
 
 // A point in the window (clientX/Y), on the screen (UV): into the overlay
@@ -114,29 +124,45 @@ const Overlay = ({
     [device]
   );
 
+  const { height, id, width } = element;
+
   // Enter keeps the new framing and Escape puts it back, as when cropping
   // the page; the editor's own shortcuts sit out meanwhile. A focused
-  // control (Cancel, Reset, the slider, a field) handles Enter itself.
+  // control (Cancel, Reset, the slider, a field) handles Enter itself. The
+  // arrow keys move the picture a step of the screen (Shift, a bigger one),
+  // within the crop's one undo step, unless a field such as the zoom
+  // slider uses them.
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      const action = cropKeyAction(event.key, cropKeyTargetOf(event.target));
+      const action = cropKeyAction(event, cropKeyTargetOf(event.target));
       if (!action) {
         return;
       }
       event.preventDefault();
       event.stopPropagation();
-      store.getState().finishCrop(action === "commit");
+      if (typeof action === "string") {
+        store.getState().finishCrop(action === "commit");
+        return;
+      }
+      const crop =
+        photo && device ? currentCropOf(store, id, photo, device) : null;
+      if (crop) {
+        store
+          .getState()
+          .change((doc) =>
+            setMockupCrop(doc, id, panCrop(crop, action.deltaU, action.deltaV))
+          );
+      }
     };
     window.addEventListener("keydown", handleKeyDown, { capture: true });
     return () =>
       window.removeEventListener("keydown", handleKeyDown, { capture: true });
-  }, [store]);
+  }, [device, id, photo, store]);
 
   useEffect(() => () => stopDragRef.current?.(), []);
 
   // Two fingers landing on the screen zoom the picture around their
   // midpoint, which it follows, instead of zooming the page
-  const { height, id, width } = element;
   useEffect(() => {
     if (!(pinchRef && device && inverse && photo)) {
       return;

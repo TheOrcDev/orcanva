@@ -9,7 +9,8 @@ import { markMockupUndrawn } from "@/lib/mockups/undrawn";
 type PaintResult = "gpu" | "cpu" | "failed";
 
 interface Painters {
-  // False: no WebGL2. Throws past the GPU's limit or on broken device art.
+  // False: no WebGL2, or the GPU failed the draw (out of memory, a lost
+  // context). Throws past the GPU's limit or on broken device art.
   gpu: (
     sources: MockupSources,
     target: HTMLCanvasElement,
@@ -32,9 +33,9 @@ const PAINTERS: Painters = {
 };
 
 // The mockup into `target` at `size`: on the GPU, or else on the CPU (no
-// WebGL2, or art past the GPU's limit). When neither can, the device with
-// an empty screen, and the canvas is marked undrawn (when it has a picture)
-// so downloads fail rather than ship a blank screen.
+// WebGL2, art past the GPU's limit, or a failed GPU draw). When neither
+// can, the device with an empty screen, and the canvas is marked undrawn
+// (when it has a picture) so downloads fail rather than ship a blank screen.
 export const paintMockup = (
   target: HTMLCanvasElement,
   sources: MockupSources,

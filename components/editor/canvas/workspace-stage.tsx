@@ -1,6 +1,7 @@
 "use client";
 
 import type Konva from "konva";
+import dynamic from "next/dynamic";
 import {
   Fragment,
   useCallback,
@@ -23,7 +24,6 @@ import { ElementNode } from "@/components/editor/canvas/element-node";
 import type { LiveCrop } from "@/components/editor/canvas/element-node";
 import { EraseOverlay } from "@/components/editor/canvas/erase-overlay";
 import { LineHandles } from "@/components/editor/canvas/line-handles";
-import { MockupCropOverlay } from "@/components/editor/canvas/mockup-crop-overlay";
 import { MockupHint } from "@/components/editor/canvas/mockup-hints";
 import { PageCropOverlay } from "@/components/editor/canvas/page-crop-overlay";
 import { RemoteSelections } from "@/components/editor/canvas/remote-selections";
@@ -45,7 +45,6 @@ import {
   useEditorStoreApi,
 } from "@/components/editor/editor-store-context";
 import { EraseToolbar } from "@/components/editor/erase-toolbar";
-import { MockupCropToolbar } from "@/components/editor/mockup-crop-toolbar";
 import { PageCropToolbar } from "@/components/editor/page-crop-toolbar";
 import {
   BadgeGuide,
@@ -113,6 +112,23 @@ import type {
 import { pagePointAt, panToPin } from "@/lib/editor/viewport";
 import { graphicEntrySchema } from "@/lib/graphics/entry";
 import type { GraphicEntry } from "@/lib/graphics/entry";
+
+// Used only while a mockup's picture is being adjusted, so they're split
+// from the editor's main chunk and load after it
+const MockupCropOverlay = dynamic(
+  () =>
+    import("@/components/editor/canvas/mockup-crop-overlay").then(
+      (mod) => mod.MockupCropOverlay
+    ),
+  { ssr: false }
+);
+const MockupCropToolbar = dynamic(
+  () =>
+    import("@/components/editor/mockup-crop-toolbar").then(
+      (mod) => mod.MockupCropToolbar
+    ),
+  { ssr: false }
+);
 
 const PINCH_ZOOM_SPEED = 0.01;
 

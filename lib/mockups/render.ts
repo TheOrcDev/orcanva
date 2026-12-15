@@ -247,6 +247,30 @@ const photoTexture = (
   return entry;
 };
 
+// After a failed draw: what this draw used goes from the caches, since an
+// upload that failed (out of memory, a lost context) leaves its texture
+// without the pixels
+const forgetTextures = (
+  gl: WebGL2RenderingContext,
+  state: State,
+  deviceId: string,
+  photo: CanvasImageSource | null
+) => {
+  const layers = state.devices.get(deviceId);
+  if (layers) {
+    gl.deleteTexture(layers.base);
+    gl.deleteTexture(layers.mask);
+    gl.deleteTexture(layers.overlay);
+    state.devices.delete(deviceId);
+  }
+  const id = photo ? sourceIds.get(photo) : undefined;
+  const picture = id === undefined ? undefined : state.photos.get(id);
+  if (id !== undefined && picture) {
+    gl.deleteTexture(picture.texture);
+    state.photos.delete(id);
+  }
+};
+
 const bindUnit = (
   gl: WebGL2RenderingContext,
   program: Program,
@@ -263,8 +287,9 @@ const bindUnit = (
 // art's pixel size, and copies it into `target` at `targetSize` (the art's
 // size by default, or smaller in its proportions: mockupRasterSize).
 // Returns false when this browser can't (no WebGL2, or the shader won't
-// compile); throws DEVICE_MESSAGE when the device's images don't match its
-// size or the GPU's limit.
+// compile) or the GPU failed the draw (out of memory, a lost context), and
+// then leaves `target` as it was; throws DEVICE_MESSAGE when the device's
+// images don't match its size or the GPU's limit.
 export const renderMockup = (
   sources: MockupSources,
   target: HTMLCanvasElement,
@@ -341,6 +366,12 @@ export const renderMockup = (
   gl.uniform1f(at(MOCKUP_UNIFORMS.straight), 1);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   gl.activeTexture(gl.TEXTURE0);
+  // One check for the uploads and the draw. An error another user of the
+  // context left only costs a CPU paint.
+  if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+    forgetTextures(gl, state, device.id, photo);
+    return false;
+  }
 
   // Copy out while the drawing buffer is still valid (same task)
   const { height, width } = targetSize;

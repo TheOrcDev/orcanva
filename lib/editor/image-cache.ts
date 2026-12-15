@@ -1,6 +1,10 @@
 import type { DesignDocument } from "@/lib/document/schema";
 import type { EditorAsset } from "@/lib/editor/store";
-import { registerRenderPreparer } from "@/lib/export/prepare";
+import {
+  IMAGE_PREPARE_TIMEOUT_MS,
+  registerRenderPreparer,
+  settleWithin,
+} from "@/lib/export/prepare";
 
 // Shared HTMLImageElement per URL. Images come from our same-origin storage
 // proxy, so the canvas is never tainted and exports always work.
@@ -101,8 +105,9 @@ export const setAssetResolver = (
   resolveAssets = resolver;
 };
 
-const waitForImages = async (document: DesignDocument): Promise<void> => {
-  const ids = document.elements.flatMap((element) =>
+// The photos the document shows
+const photoIds = (document: DesignDocument): string[] =>
+  document.elements.flatMap((element) =>
     (element.type === "image" ||
       element.type === "frame" ||
       element.type === "mockup") &&
@@ -111,13 +116,32 @@ const waitForImages = async (document: DesignDocument): Promise<void> => {
       ? [element.assetId]
       : []
   );
-  // A collaborator's fresh upload: find its URL before drawing
+
+// A collaborator's fresh upload: find its URL before drawing
+const lookUpUnknown = async (ids: readonly string[]): Promise<void> => {
   const unknown = ids.filter((id) => !assetUrls.has(id));
   if (unknown.length > 0 && resolveAssets) {
     await resolveAssets(unknown);
   }
+};
+
+// Finds the document's photos the editor hasn't seen, within the export's
+// wait, so a copy of the page drawn from the editor's assets has them
+export const resolveDocumentAssets = (
+  document: DesignDocument
+): Promise<void> => settleWithin(lookUpUnknown(photoIds(document)));
+
+const loadDocumentImages = async (document: DesignDocument): Promise<void> => {
+  const ids = photoIds(document);
+  await lookUpUnknown(ids);
   const urls = ids.flatMap((id) => assetUrls.get(id) ?? []);
   await Promise.allSettled(urls.map(loadImage));
 };
+
+// Within the export's wait for pictures: a stalled lookup or download
+// leaves its node loading, which downloads of mockups refuse with a clear
+// error
+const waitForImages = (document: DesignDocument): Promise<void> =>
+  settleWithin(loadDocumentImages(document), IMAGE_PREPARE_TIMEOUT_MS);
 
 registerRenderPreparer(waitForImages);

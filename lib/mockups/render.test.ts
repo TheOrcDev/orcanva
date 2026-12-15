@@ -33,12 +33,16 @@ const TEXTURE0 = 0x84_c0;
 const createGl = () => {
   const calls: [string, unknown[]][] = [];
   let textures = 0;
+  // What the GPU reports next: errors queued by a test, a lost context
+  const gpu = { errors: [] as string[], lost: false };
   const methods: Record<string, (...args: unknown[]) => unknown> = {
     createTexture: () => {
       textures += 1;
       return { texture: textures };
     },
+    getError: () => gpu.errors.shift() ?? "NO_ERROR",
     getParameter: () => 4096,
+    isContextLost: () => gpu.lost,
   };
   const gl = new Proxy(
     {},
@@ -61,7 +65,7 @@ const createGl = () => {
   shared.current = { canvas, gl };
   const named = (name: string) =>
     calls.filter(([call]) => call === name).map(([, args]) => args);
-  return { calls, canvas, named };
+  return { calls, canvas, gpu, named };
 };
 
 const createTarget = () => {
@@ -222,6 +226,31 @@ describe("renderMockup", () => {
     // New decodes of the same device upload again
     renderMockup({ ...first, base: bitmap() }, target);
     expect(named("texImage2D")).toHaveLength(9);
+  });
+
+  it("reports a failed upload, copies nothing and keeps no texture from it", () => {
+    const { gpu, named } = createGl();
+    const { context, target } = createTarget();
+    const picture = photo(800, 400);
+    gpu.errors.push("OUT_OF_MEMORY");
+    expect(renderMockup(sources({ photo: picture }), target)).toBe(false);
+    expect(context.drawImage).not.toHaveBeenCalled();
+    // The three layers and the photo go, so the next draw uploads them again
+    expect(named("deleteTexture")).toHaveLength(4);
+    const uploads = named("texImage2D").length;
+    expect(renderMockup(sources({ photo: picture }), target)).toBe(true);
+    expect(named("texImage2D")).toHaveLength(uploads + 4);
+    expect(context.drawImage).toHaveBeenCalledOnce();
+  });
+
+  it("reports a lost context as a failed draw", () => {
+    const { gpu } = createGl();
+    const { context, target } = createTarget();
+    gpu.lost = true;
+    expect(renderMockup(sources({ photo: photo(800, 400) }), target)).toBe(
+      false
+    );
+    expect(context.drawImage).not.toHaveBeenCalled();
   });
 
   it("refuses device images that don't match the device's size", () => {

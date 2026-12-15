@@ -4,47 +4,22 @@ import { useEffect, useRef } from "react";
 
 import { useEditorStoreApi } from "@/components/editor/editor-store-context";
 import { toast } from "@/components/ui/toast";
-import { createMockupElement } from "@/lib/document/factories";
-import { insertElement } from "@/lib/editor/document-ops";
 import { stopIfOutdated } from "@/lib/editor/outdated";
 import type { EditorStoreApi } from "@/lib/editor/store";
-import { selectDocument } from "@/lib/editor/store";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
 import type { MockupHandoff } from "@/lib/mockups/handoff";
 import {
   arrivingHandoff,
   hasHandoffParams,
 } from "@/lib/mockups/handoff-arrival";
-import { openMockupOf, putHandoffPicture } from "@/lib/mockups/handoff-target";
+import {
+  placeHandoffMockup,
+  putHandoffPicture,
+} from "@/lib/mockups/handoff-target";
 import type { HandoffTarget } from "@/lib/mockups/handoff-target";
 import { HANDOFF_PARAM, MOCKUP_PARAM } from "@/lib/routes";
 import { UploadError, prepareImage } from "@/lib/upload/prepare-image";
 import { uploadImage } from "@/lib/upload/upload-images";
-
-// An empty mockup to put the picture on: the page's own when it has one (a
-// design made by "New design" on the mockups page), a new one in the middle
-// otherwise. Returns where it is, for the picture to go there once it's
-// uploaded, whatever page is on screen by then.
-const placeMockup = (
-  store: EditorStoreApi,
-  device: DeviceMockup
-): HandoffTarget => {
-  const state = store.getState();
-  const document = selectDocument(state);
-  const pageId = state.activePageId;
-  const existing = openMockupOf(document, device.id);
-  if (existing) {
-    state.select([existing.id]);
-    return { deviceId: device.id, mockupId: existing.id, pageId };
-  }
-  const element = createMockupElement(
-    { height: document.height, width: document.width },
-    device
-  );
-  state.change((doc) => insertElement(doc, element));
-  state.select([element.id]);
-  return { deviceId: device.id, mockupId: element.id, pageId };
-};
 
 // Uploads the stashed picture into the design and puts it on the target
 // mockup, or a new one beside it when that changed meanwhile
@@ -95,7 +70,7 @@ const handOver = async (store: EditorStoreApi, search: URLSearchParams) => {
   if (!arrival) {
     return;
   }
-  const target = placeMockup(store, arrival.device);
+  const target = placeHandoffMockup(store, arrival.device);
   if (arrival.picture) {
     await fillFromHandoff(store, arrival.device, target, arrival.picture);
   }
