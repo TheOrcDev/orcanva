@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { readExif } from "@/lib/metadata-removal/exif";
+import { orientationOnlyExif, readExif } from "@/lib/metadata-removal/exif";
 import { cleanJpeg } from "@/lib/metadata-removal/jpeg";
 import {
   AI_XMP,
@@ -8,6 +8,7 @@ import {
   PLAIN_XMP,
   ascii,
   file,
+  jpegSegment,
   tiff,
 } from "@/lib/metadata-removal/test-images";
 
@@ -73,6 +74,46 @@ describe("cleanJpeg", () => {
     }
   );
 
+  // Exif 2.32, Table 17: YCbCrPositioning is Mandatory in a JPEG's 0th IFD;
+  // without it, exiftool -validate says "Missing required JPEG IFD0 tag
+  // 0x0213 YCbCrPositioning". 1, centred, is the default readers assume.
+  it("writes the chroma position Exif requires next to the orientation", () => {
+    const written = orientationOnlyExif(6);
+    const view = new DataView(written.buffer);
+    const entries = Array.from({ length: view.getUint16(8) }, (_, index) => [
+      view.getUint16(10 + index * 12),
+      view.getUint16(18 + index * 12),
+    ]);
+    expect(entries).toEqual([
+      [0x01_12, 6],
+      [0x02_13, 1],
+    ]);
+    expect(readExif(written)).toEqual({
+      hasLocation: false,
+      orientation: 6,
+      orientationOnly: true,
+    });
+  });
+
+  // Files cleaned before the chroma position was written hold the
+  // orientation alone; they stay clean
+  it("still reads the orientation-only EXIF it used to write", () => {
+    const old = new Uint8Array(26);
+    const view = new DataView(old.buffer);
+    view.setUint32(0, 0x4d_4d_00_2a);
+    view.setUint32(4, 8);
+    view.setUint16(8, 1);
+    view.setUint16(10, 0x01_12);
+    view.setUint16(12, 3);
+    view.setUint32(14, 1);
+    view.setUint16(18, 8);
+    expect(readExif(old)).toEqual({
+      hasLocation: false,
+      orientation: 8,
+      orientationOnly: true,
+    });
+  });
+
   it("puts the orientation first when there's no JFIF header", () => {
     const { bytes } = cleanJpeg(
       file(
@@ -83,6 +124,30 @@ describe("cleanJpeg", () => {
       )
     );
     expect([...bytes.subarray(2, 4)]).toEqual([0xff, 0xe1]);
+  });
+
+  // ECMA TR/98 (JFIF 1.02), clause 10: the JFIF header may end in a 24-bit
+  // RGB thumbnail, a second copy of the picture that the old cleaner kept
+  // whole and didn't report
+  it("drops the thumbnail inside the JFIF header, keeping the header", () => {
+    const fields = [...ascii("JFIF\0"), 1, 2, 0, 0, 1, 0, 1];
+    // 2×2 red pixels
+    const thumbnail = Array.from({ length: 4 }, () => [255, 0, 0]).flat();
+    const withThumbnail = jpegSegment(0xe0, fields, [2, 2], thumbnail);
+    const { bytes, found } = cleanJpeg(
+      file(JPEG.start, withThumbnail, ...PICTURE, JPEG.end)
+    );
+    expect(found).toEqual(["other"]);
+    expect([...bytes.subarray(2, 20)]).toEqual([
+      0xff,
+      0xe0,
+      0,
+      16,
+      ...fields,
+      0,
+      0,
+    ]);
+    expect(cleanJpeg(bytes)).toEqual({ bytes, found: [] });
   });
 
   it("leaves a clean file as it was", () => {

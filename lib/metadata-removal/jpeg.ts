@@ -43,6 +43,28 @@ const KEPT = [
   { identifier: "Adobe", marker: APP14 },
 ] as const;
 
+// JFIF's header (ECMA TR/98, JFIF 1.02, clause 10): "JFIF\0", version, units,
+// X and Y density, then a thumbnail's width and height in pixels and that
+// many RGB pixels, a second, small copy of the picture
+const JFIF_FIELDS = 12;
+const JFIF_WITHOUT_THUMBNAIL = JFIF_FIELDS + 2;
+
+// A JFIF header with more than its fields: a thumbnail
+const hasThumbnail = (marker: number, data: Uint8Array) =>
+  marker === APP0 &&
+  data.length > JFIF_WITHOUT_THUMBNAIL &&
+  hasAscii(data, 0, "JFIF\0");
+
+// The JFIF header with no thumbnail: the same fields, a 0×0 thumbnail
+const jfifWithoutThumbnail = (data: Uint8Array): Uint8Array<ArrayBuffer> => {
+  const segment = new Uint8Array(4 + JFIF_WITHOUT_THUMBNAIL);
+  segment.set([MARKER, APP0]);
+  // The length counts its own two bytes but not the marker
+  new DataView(segment.buffer).setUint16(2, segment.length - 2);
+  segment.set(data.subarray(0, JFIF_FIELDS), 4);
+  return segment;
+};
+
 const isRestart = (marker: number) => marker >= RESTART0 && marker <= RESTART7;
 
 const isMetadata = (marker: number) =>
@@ -167,6 +189,9 @@ export const cleanJpeg = (bytes: Uint8Array): Cleaned => {
     position = end;
     if (isMetadata(marker) && !isKept(marker, data)) {
       orientation = note(marker, data, found) ?? orientation;
+    } else if (hasThumbnail(marker, data)) {
+      kept.push(jfifWithoutThumbnail(data));
+      found.add("other");
     } else {
       kept.push(bytes.subarray(start, end));
     }

@@ -1,6 +1,6 @@
 # 04. go study how the real thing works
 
-Status: in progress (slice 1: the PDF and ZIP downloads read back by independent readers, PR #20)
+Status: done (slice 1: the PDF and ZIP downloads read back by independent readers, PR #20; slice 2: metadata removal checked by exiftool, PR #21)
 
 Fit: good (Orcanva hand-implements 5 external formats/systems — PDF 1.4, PKWARE ZIP32, JPEG/PNG/WebP/EXIF/C2PA metadata stripping, YouTube thumbnail layouts, and Canvas2D text layout — with zero external spec-validator checks)
 
@@ -139,10 +139,119 @@ After Neon's review of PR #20 (PASS, 3 minor findings, and a real-JPEG matrix in
 
 Measured after (this branch): **2 / 5** modules checked by independent readers (`pdf.ts`, `zip.ts`), from 0; 2 spec divergences found and fixed; 11 seeded faults, 10 caught by the gate and 1 by a unit test; 125 test files (1,169 tests), all passing; `lib/` lines covered 67.92% (from 67.52%).
 
+### Slice 2: metadata removal, read by exiftool
+
+Re-measured at `2a4f38a` (latest `main`): **2 / 5** modules checked by an independent reader; `lib/metadata-removal/` tested only with byte-built files (`test-images.ts`) that "don't decode to pictures"; 125 test files.
+
+What was studied, and the rules taken from it:
+
+| Source | Clause | Rule | Orcanva |
+| --- | --- | --- | --- |
+| C2PA 2.2 ([spec](https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html)) | A.3.1 | JPEG: the manifest store in APP11 segments, contiguous, as many as it takes (64 KB each) | every APP11 dropped: right |
+| C2PA 2.2 | A.3.2 | PNG: an ancillary `caBX` chunk, recommended before IDAT | dropped: right |
+| C2PA 2.2 | A.3.6 | RIFF (WebP): a `C2PA` chunk at the end of the RIFF chunk | dropped: right |
+| RFC 9649 (WebP, [rfc-editor](https://www.rfc-editor.org/rfc/rfc9649)) | 2.7, Figure 7 | VP8X flags `Rsv I L E X A R`: E (0x08) "Set if the file contains Exif metadata", X (0x04) XMP | cleared with the chunks: right |
+| RFC 9649 | 2.7.1.6 | Unknown chunks: "Writers SHOULD preserve them ... (unless they specifically intend to modify these chunks)" | dropped on purpose: right |
+| PNG 3rd edition ([W3C](https://www.w3.org/TR/png-3/)) | 11.3.4.5 | `eXIf`: one chunk, TIFF byte order first | dropped, with its orientation: see below |
+| Exif 2.32 (CIPA DC-008-2019, [PDF](https://www.cipa.jp/std/documents/e/DC-X008-Translation-2019-E.pdf)) | 4.6.8, Table 17 | 0th IFD of a compressed image: YCbCrPositioning **M** ("shall be recorded"); 1 (centred) is the default a reader "shall assume" (4.6.4) | missing: **fixed** |
+| JFIF 1.02 (ECMA TR/98, [PDF](https://www.ecma-international.org/wp-content/uploads/ECMA_TR-98_1st_edition_june_2009.pdf)) | 10 | APP0 `JFIF`: ... `Xthumbnail, Ythumbnail, (RGB)n`, a thumbnail of the picture | kept whole and not reported: **fixed** |
+
+The colour profile (JPEG APP2 `ICC_PROFILE`, PNG `iCCP`, WebP `ICCP`) is kept on purpose: it decides the colours. Its text tags name the profile, not the photo.
+
+**The gate.** `pnpm metadata:check` (`scripts/check-metadata.ts`, judging in `lib/quality/metadata-gates.ts`) runs in the **Format conformance** CI job. It writes every carrier with exiftool: EXIF with make, model, date, GPS and orientation 6; XMP with IPTC's `trainedAlgorithmicMedia` source type; IPTC; a JPEG comment; and a PNG text chunk. It adds a 150 KB C2PA manifest store where C2PA 2.2 Annex A.3 puts it (3 APP11 segments in JPEG, `caBX`, a WebP `C2PA` chunk) and a JFIF thumbnail. It then cleans each file with `cleanJpeg`, `cleanPng` or `cleanWebp` and fails when:
+
+- The fixture lacked its metadata before cleaning, so a fixture that wasn't written can't pass.
+- The cleaner didn't report a kind it removed.
+- exiftool finds anything after cleaning but the picture's own tags, the colour profile, and the kept orientation.
+- `exiftool -validate` warns.
+- VP8X still flags EXIF or XMP.
+- The orientation isn't what it should be.
+- The pixels sharp decodes differ.
+
+It needs exiftool; if exiftool is missing, the check fails rather than skipping. It passes with exiftool 13.68 (Arch) and 13.50 (Ubuntu 26.04, CI's OS, in a container). 13.50 reads only the first of a PNG's `caBX` and `eXIf` ("IFD0 pointer references previous JUMBFBox directory"), so the PNG manifest has a fixture of its own.
+
+**Real C2PA files.** I ran 10 files from the C2PA reference SDK's test fixtures (`contentauth/c2pa-rs`, `sdk/tests/fixtures`) through the cleaners. They are not committed, since their licence isn't stated per file.
+
+- They include 4 with an embedded manifest (`C.jpg`, `CA.jpg`, `CACA.jpg`, `exp-test1.png`) and 2 that link one from XMP (`libpng-test_with_url.png`, `test_xmp.webp`).
+- Every file decodes to the same pixels after cleaning.
+- Every manifest is reported as Content Credentials.
+- On `main`'s cleaner output, exiftool finds nothing but picture tags, ICC and JFIF, and `-validate` reports nothing.
+- `CACA.jpg` goes from 279,782 to 47,817 bytes; `exp-test1.png` goes from 5,884,439 to 2,444,293.
+
+**What it found on `main`.** Two divergences, both fixed, each with a test that fails on `2a4f38a`:
+
+1. The orientation-only EXIF that keeps a rotated JPEG upright had no YCbCrPositioning, which Exif 2.32 Table 17 marks Mandatory. `exiftool -validate` said "Missing required JPEG IFD0 tag 0x0213 YCbCrPositioning". It now writes 1 (centred), the default readers assume anyway, and still reads the one-tag EXIF it wrote before as orientation-only. Test: `writes the chroma position Exif requires next to the orientation`. The cleaned JPEG still shows rotated in Chromium 159 (48×64 from a 64×48 picture) and validates OK.
+2. A JFIF header's thumbnail (a second, small copy of the picture) was kept whole and not reported. Now the header is kept with a 0×0 thumbnail, and "other" is reported. Test: `drops the thumbnail inside the JFIF header, keeping the header`.
+
+**Waiting on the owner.** In Chromium 159, a PNG turns by its `eXIf` orientation (64×48 shows as 48×64) and a WebP doesn't turn by its EXIF. `cleanPng` drops `eXIf` with its orientation, so **a rotated PNG shows sideways after cleaning**. The JPEG path keeps the orientation for exactly this reason. Keeping it in PNGs too is a behaviour change, so the plan's guardrail says to ask first. The gate expects no orientation in the cleaned PNG until the owner decides.
+
+**Seen, not changed:**
+
+- Exif 2.32 Table 17 and 18 also mark XResolution, YResolution, ResolutionUnit, the Exif IFD pointer, and ExifVersion and its neighbours Mandatory. Writing them would mean inventing values. exiftool's validator, which follows Exif 3.0, asks only for YCbCrPositioning.
+- RFC 9649 2.7.1.6 allows unknown chunks at the end of an animation frame (`ANMF`). `cleanWebp` keeps frames whole, so such a chunk would stay. No metadata carrier is known to use that place.
+
+**Seeded faults.** Each was made in `lib/metadata-removal`, run through the gate, then reverted:
+
+| Fault | Caught by |
+| --- | --- |
+| `main`'s `exif.ts` (no YCbCrPositioning) | `-validate`: `Missing required JPEG IFD0 tag 0x0213` |
+| `main`'s `jpeg.ts` (JFIF thumbnail kept) | `JFIF:ThumbnailWidth, ThumbnailHeight, ThumbnailTIFF` left; "other" not reported |
+| JPEG: APP11 kept | `JUMBF:JUMDLabel` left; Content Credentials not reported |
+| JPEG: APP13 kept | `IPTC:Caption-Abstract` left |
+| JPEG: COM kept | **missed at first** (exiftool files it under `File`); now `File:Comment` left |
+| JPEG: orientation not written back | `orientation null after cleaning, not 6` |
+| EXIF: GPS not noticed | location not reported (JPEG, PNG, WebP) |
+| PNG: `tEXt` kept | `PNG:Comment, PNG:Make, PNG:Model` left |
+| PNG: `caBX` kept | `JUMBF:JUMDLabel` left |
+| PNG: `eXIf` kept | camera, GPS left; orientation 6 |
+| WebP: `C2PA` kept | `JUMBF:JUMDLabel` left |
+| WebP: `XMP ` kept | `XMP-iptcExt:DigitalSourceType` left |
+| WebP: VP8X EXIF/XMP flags left set | **missed at first** (exiftool doesn't check them); now `VP8X still says the file has EXIF` |
+| WebP: RIFF size 2 too big | `-validate`: `Incorrect RIFF chunk size`; first caught only by a crash, now reported |
+
+14 of 14 caught by the final gate; the first version caught 12.
+
+After Neon's review of PR #21 (PASS, 0 majors, 3 minor; Neon also ran 13 real files and variants and found pixels and ICC kept), each finding was fixed in the same PR:
+
+| Finding | Fix | Proof |
+| --- | --- | --- |
+| F1: no ICC profile in `phone.png` or `phone.webp`, so dropping `iCCP`/`ICCP` passed; MPF, JFXX, IFD1 thumbnail, APP12, PNG `zTXt`/`tIME` and bytes after the end not planted | `phone.png` and `phone.webp` carry a P3 profile, and the gate fails a dropped profile. exiftool now writes an IFD1 thumbnail, an APP12 Ducky comment, a compressed `zTXt` and a `tIME` chunk. Marker text goes after the end of each file, and the gate fails if planted text survives in the cleaned bytes (exiftool can't see JPEG trailers). MPF and JFXX are not planted: exiftool can't write them | 8 new seeded faults, all caught: `iCCP` dropped, `ICCP` dropped, APP12 kept, `tIME` kept, `zTXt` kept, bytes after the end kept in JPEG, PNG and WebP |
+| F2: tags of chunks kept on purpose failed the gate (`PNG:ProfileName`, APP14 `Adobe:*`, WebP alpha and animation tags) | Added to the allow-list, with a unit test | `passes the tags of what the cleaners keep` |
+| F3: `ubuntu-latest` floats exiftool's version | The Format conformance job runs on `ubuntu-26.04`, and the gate fails on an exiftool major other than 13 | passes with 13.50 (Ubuntu 26.04) and 13.68 (Arch) |
+
+Seeded faults after the review: **22 of 22 caught** (the 14 above, plus the 8 from F1).
+
+Measured after (this branch): **3 / 5** modules checked by independent readers (`pdf.ts`, `zip.ts`, `lib/metadata-removal`); 2 more divergences fixed; 1 waiting on the owner; 126 test files (1,185 tests after the review), all passing; `lib/` lines covered 68.23%.
+
 ## Result (fill in after the run)
 
-- After value:
-- Real gain vs target:
-- Why the gap:
-- Review findings closed:
-- Follow-ups:
+```
+Prompt: go study how the real thing works
+Baseline: 0 of 5 hand-rolled format and reference modules checked against an independent reader or a fresh measurement (re-measured at 271f28f)
+After: 3 of 5 (PDF writer, ZIP writer, metadata removal), each read in CI by tools that share no code with it; 5 spec divergences found and fixed, 1 waiting on the owner; 33 seeded faults, 32 caught by the gates and 1 by a unit test
+Target: every system Orcanva models, each rule cited and guarded. Real gain: 3 of 5; the YouTube layouts and text layout weren't studied
+Why the gap: the YouTube home grid needs a signed-in browser (not measurable here), and text layout has no spec to read against, only Canva's behaviour
+Reviewed by: Gemini 4 Neon, findings closed: 6 (PR #20: 3 minor; PR #21: 3 minor)
+Tests added: 7 fail on old code (slice 1: 2; PR #20 review: 3; slice 2: 2), plus guard tests and lib/quality/{format,metadata}-gates.test.ts
+```
+
+- After value: **3 / 5** modules checked against independent readers, from 0.
+  - `lib/export/pdf.ts`: qpdf and poppler.
+  - `lib/export/zip.ts`: Info-ZIP, Python's zipfile and bsdtar.
+  - `lib/metadata-removal`: exiftool, plus sharp for the pixels.
+  - All three run in the CI job **Format conformance** on every pull request and on `main`. Sources are cited in the code and above: ISO 32000-1, ITU-T T.81, APPNOTE 6.3.10, Exif 2.32, JFIF 1.02, PNG 3rd edition, RFC 9649 and C2PA 2.2.
+- Divergences: **5** fixed.
+  - JPEG markers that stand alone broke the PDF export.
+  - No end-of-line before `endstream`.
+  - EOI and SOS before a frame header (found by Neon's review).
+  - The orientation EXIF lacked YCbCrPositioning.
+  - JFIF thumbnails were kept unreported.
+  - **1** is waiting on the owner: PNG orientation is dropped, though Chromium turns PNGs by it.
+- Seeded faults: **33** (11 + 22). 32 were caught by the gates, and 1 (a stream `/Length` one short, which qpdf and poppler tolerate) by a unit test. 2 were missed by the first metadata gate and caught after it was tightened; 8 more were added after PR #21's review.
+- Real gain vs target: the target was every system. Real: 3 of 5, the three whose output users download.
+- Not studied, stated plainly:
+  - YouTube layouts (step 4): Home's 360 px is still not a measurement. It needs a signed-in session, which this machine doesn't have (by rule). Search, Up next and Mobile were measured signed-out on 2026-11-03 and not re-measured here. Protocol for whoever can: sign in at a 1440×900 window, open `youtube.com`, read the computed width of a home-grid thumbnail image in the browser's developer tools, and repeat signed-out for Search, Up next and a 390 px phone viewport. Record the date and window, and change `lib/youtube-preview/layout.ts` only with the owner's approval.
+  - Text layout (`lib/text/`, `lib/editor/snapping.ts`): the baseline counted it, but the plan has no step for it, and there's no spec to check it against, only Canva's and Konva's behaviour.
+- Why the gap: a signed-in browser isn't available here, and text layout has no external reference to be tested against.
+- Review findings closed: PR #20 PASS with 3 minor findings, all fixed with tests that fail on `6bb3c09` (EOI and SOS before a frame header; Python's exit code; `multi.pdf` wording). PR #21 PASS with 3 minor findings, all fixed in the same PR (ICC profiles and more carriers planted, kept chunks' tags allowed, runner and exiftool major pinned).
+- Follow-ups: the owner's call on PNG orientation; the YouTube measurements above.

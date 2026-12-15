@@ -29,6 +29,7 @@
     "build:check": "node scripts/check-build.ts",
     "coverage:check": "node scripts/check-coverage.ts",
     "formats:check": "node scripts/check-formats.ts",
+    "metadata:check": "tsx scripts/check-metadata.ts",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest"
