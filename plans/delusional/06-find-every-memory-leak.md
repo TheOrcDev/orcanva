@@ -1,6 +1,6 @@
 # 06. find every memory leak
 
-Status: planned
+Status: in progress (slice 1: the font-box and colour caches, PR #22)
 
 Fit: partial (static leak audit and Node heap soak tests for pure modules & MCP work locally; live-editor browser heap soaks require `.env.local` + Postgres/R2 + Playwright)
 
@@ -80,6 +80,50 @@ Finding and fixing unbounded module caches, missing listener/RAF cleanups, and N
 - After: Same Node soak commands showing flat heap from round 2 to round 10, plus static inventory showing all targeted caches bounded and listeners/RAFs cleaned up.
 - Test that fails on the old code: Unit/soak tests proving cache size stays bounded under 10k distinct keys and `revokeObjectURL`/listener/RAF cleanup fires on unmount/cancel — verified to fail on `4861ae4`.
 - Reviewer (different model) and findings: Opposite model family (Claude Opus 5.5 ↔ Gemini 4 Neon) verifies LRU eviction cannot drop in-use images/models and independently re-runs the soak tests.
+
+## Ledger
+
+### Slice 1: the caches keyed by free-form input
+
+Re-measured at `b8f9fa2` (latest `main`). Each of the 7 caches the baseline called unbounded was read for what its keys can be:
+
+| Cache | Keys | Verdict |
+| --- | --- | --- |
+| `lib/text/canvas.ts` `fontBoxes` | the whole CSS font, **size included**; auto-fit's search and corner-scaling measure a new size at almost every step | **grows without bound**: fixed here |
+| `lib/photo-effects/color.ts` `resolved` | any CSS colour that isn't hex (hex skips the cache, and the pickers store hex) | **grows without bound**, slowly in practice: fixed here |
+| `lib/graphics/catalog.ts` `shards`, `loaded` | shard number, graphic id | bounded by the catalog's size: not a leak |
+| `mcp/graphics.ts` `shards` | shard number | bounded by the catalog: not a leak |
+| `lib/fonts/loader.ts` `registrations`, `registeredFonts`, `previews` | font family | bounded by the font catalog: not a leak |
+| `lib/editor/image-cache.ts` `cache`, `loaded`, `assetUrls` | image URL | grows with every distinct image opened in the tab, as decoded bitmaps: real, and the largest. Evicting needs care so in-use images don't flicker; next slice |
+| `lib/ai/worker.ts` `models` | model id | one heavy model stays loaded by design (others are unloaded): an idle-disposal question, not growth; later slice |
+
+The baseline's claim that "colour-picker scrubs can insert thousands of entries" doesn't hold: `effectRgba` returns hex without touching the cache.
+
+**Soak.** `node --expose-gc --import tsx scripts/soak-caches.ts` runs the real modules with a stand-in canvas. Each of 10 rounds measures 10,000 font sizes no earlier round used and resolves 10,000 CSS colours, and the heap is read after a full GC. Growth is compared from round 2 to round 10, so warm-up isn't counted. Each run was done twice, with the same numbers both times.
+
+|  | `heapUsed` round 2 | round 10 | growth, round 2 → 10 |
+| --- | --- | --- | --- |
+| `main` at `b8f9fa2` | 12.46 MB | 27.28 MB | **14.82 MB** (80,000 new keys) |
+| this branch | 7.03 MB | 7.04 MB | **0.01 MB** |
+
+**Fix.** `lib/lru.ts` is a least-recently-used map of a fixed size. `fontBoxes` keeps 512 fonts and `resolved` keeps 256 colours. A miss costs one `measureText`, or a one-pixel canvas read, so nothing a user sees changes; the cache only stops holding fonts and colours no longer in use.
+
+**Tests that fail on `b8f9fa2`.** Both fail with "expected to be called 1 times, but got 0 times":
+
+- `canvasMeasurer.fontBox > forgets the fonts it measured longest ago`: after 5,000 new sizes, the first is measured again.
+- `effectRgba > forgets the colours it read longest ago`.
+
+Guard tests (pass on both): a font or colour in use is measured once; hex skips the canvas; `lib/lru.test.ts`.
+
+**Not in this slice.**
+
+- `image-cache.ts` and the AI model's idle disposal (step 2).
+- Listener, animation-frame, object-URL and WebGL lifecycles (step 3).
+- The store, collab and export soaks (step 1).
+- The browser soak script (step 5).
+- Runtime heap in the live editor stays **not measurable** here: there's no `.env.local`, database or storage.
+
+Measured after (this branch): 2 of 7 listed caches fixed, 3 shown bounded, 2 left for later; 129 test files (1,194 tests), all passing; `lib/` lines covered 68.65%.
 
 ## Result (fill in after the run)
 
