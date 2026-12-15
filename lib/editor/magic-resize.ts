@@ -10,6 +10,7 @@ import type {
 } from "@/lib/document/schema";
 import { resizeDocument } from "@/lib/editor/document-ops";
 import { selectionUnits } from "@/lib/editor/groups";
+import { linkedSets } from "@/lib/editor/linked-sets";
 import { unionRect } from "@/lib/editor/snapping";
 import { scalePhotoEffects } from "@/lib/photo-effects/geometry";
 import { scaleTableStyle } from "@/lib/table/ops";
@@ -43,7 +44,7 @@ export interface TextSize extends Size {
 
 // A text's box as laid out: its wrap width × its lines' height, or its
 // arc's box
-export type MeasureText = (text: TextElement) => TextSize;
+type MeasureText = (text: TextElement) => TextSize;
 
 // What a text covers on the page: its longest line rather than its whole
 // wrap width
@@ -140,7 +141,7 @@ const scaleLineStroke = (width: number, factor: number) =>
 // about their top-left corner, so this keeps a turned one's look too.
 // Text and stroke widths in em, graphics' outlines and line weights, and
 // crops are relative, so they need nothing.
-export const scaleElementEvenly = <T extends DesignElement>(
+const scaleElementEvenly = <T extends DesignElement>(
   element: T,
   factor: number,
   origin: Point,
@@ -566,39 +567,6 @@ const movesWith = (item: Placed, host: Placed, page: Size): boolean => {
     gapBetween(item.bounds, host.bounds) <=
       MAGIC_RESIZE_RULES.gap * Math.min(page.width, page.height)
   );
-};
-
-// Joins items into sets wherever `linked` says two belong together,
-// keeping their order
-const linkedSets = <T>(
-  items: readonly T[],
-  linked: (item: T, other: T) => boolean
-): T[][] => {
-  const parents = items.map((_, index) => index);
-  const find = (index: number): number => {
-    let root = index;
-    while (parents[root] !== root) {
-      root = parents[root] ?? root;
-    }
-    return root;
-  };
-  for (const [index, item] of items.entries()) {
-    for (const [other, candidate] of items.entries()) {
-      if (
-        other !== index &&
-        find(index) !== find(other) &&
-        linked(item, candidate)
-      ) {
-        parents[find(index)] = find(other);
-      }
-    }
-  }
-  const sets = new Map<number, T[]>();
-  for (const [index, item] of items.entries()) {
-    const root = find(index);
-    sets.set(root, [...(sets.get(root) ?? []), item]);
-  }
-  return [...sets.values()];
 };
 
 // Two boxes side by side: they overlap by half the smaller one's height

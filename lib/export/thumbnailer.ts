@@ -3,7 +3,7 @@ import type Konva from "konva";
 import type { DesignDocument } from "@/lib/document/schema";
 import type { EditorStoreApi } from "@/lib/editor/store";
 
-export const THUMBNAIL_IDLE_MS = 4000;
+const THUMBNAIL_IDLE_MS = 4000;
 
 export interface Thumbnailer {
   schedule: (delayMs?: number) => void;

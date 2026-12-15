@@ -20,7 +20,7 @@ export interface SnapGuide {
   gap?: true;
 }
 
-export interface SnapResult {
+interface SnapResult {
   dx: number;
   dy: number;
   guides: SnapGuide[];
@@ -66,7 +66,7 @@ const nearestShift = (
 
 // How far one moving line (e.g. an edge being resized) must shift to sit on
 // a target line, or null when none is close enough
-export const snapValue = (
+const snapValue = (
   value: number,
   targets: readonly Rect[],
   axis: SnapAxis,
@@ -76,7 +76,7 @@ export const snapValue = (
 // Guides for every target line that one of `lines` sits on. `span` is the
 // moving thing's extent along the other axis; each guide covers it and the
 // target.
-export const guidesAt = (
+const guidesAt = (
   axis: SnapAxis,
   lines: readonly number[],
   span: { from: number; to: number },

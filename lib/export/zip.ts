@@ -8,6 +8,13 @@
 // at its local header; then the end-of-central-directory record pointing at
 // the directory. All numbers are little-endian. This writes ZIP32, so the
 // archive stays under 4 GiB and 65,535 files.
+//
+// Source: PKWARE APPNOTE.TXT 6.3.10, sections 4.3.6 (layout), 4.4.4 (bit 11,
+// UTF-8 names), 4.4.6 (MS-DOS date and time), 4.4.17.1 (relative names with
+// forward slashes, which the editor's slugs are),
+// https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT.
+// scripts/check-formats.ts reads the output back with Info-ZIP unzip,
+// Python's zipfile and bsdtar.
 
 export interface ZipFile {
   name: string;
@@ -30,30 +37,62 @@ const STORED = 0;
 const MAX_ZIP32 = 0xff_ff_ff_ff;
 const MAX_FILES = 0xff_ff;
 
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
+/* oxlint-disable no-bitwise -- CRC-32 is bit arithmetic */
+
+// CRC-32 tables for slicing by 8 (Intel's "slicing-by-8", Kounavis and
+// Berry, 2005): table 0 is the usual byte-at-a-time one, and table k holds
+// what a byte does to the CRC when k more zero bytes follow it. Eight
+// lookups then take a whole 8-byte step at once: here about 5 to 10 times
+// quicker than a byte at a time on a first export, and 4 to 5 times once V8
+// has optimized the byte loop (scripts/bench-crc-warmup.ts).
+const SLICES = 8;
+const CRC_TABLES = (() => {
+  const tables = new Uint32Array(256 * SLICES);
   for (let index = 0; index < 256; index += 1) {
     let value = index;
     for (let bit = 0; bit < 8; bit += 1) {
-      // oxlint-disable-next-line no-bitwise -- CRC-32 is bit arithmetic
       value = value & 1 ? 0xed_b8_83_20 ^ (value >>> 1) : value >>> 1;
     }
     // A Uint32Array keeps it unsigned
-    table[index] = value;
+    tables[index] = value;
   }
-  return table;
+  for (let slice = 1; slice < SLICES; slice += 1) {
+    for (let index = 0; index < 256; index += 1) {
+      const previous = tables[(slice - 1) * 256 + index] ?? 0;
+      tables[slice * 256 + index] =
+        (previous >>> 8) ^ (tables[previous & 0xff] ?? 0);
+    }
+  }
+  return tables;
 })();
 
 // CRC-32 (the ZIP and PNG one: reflected, polynomial 0xEDB88320)
 export const crc32 = (data: Uint8Array): number => {
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   let crc = 0xff_ff_ff_ff;
-  for (const byte of data) {
-    // oxlint-disable-next-line no-bitwise -- CRC-32 is bit arithmetic
-    crc = (CRC_TABLE[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
+  let at = 0;
+  for (const end = data.length - SLICES; at <= end; at += SLICES) {
+    // Eight bytes as two little-endian words, the first folded into the CRC
+    const low = crc ^ view.getUint32(at, true);
+    const high = view.getUint32(at + 4, true);
+    crc =
+      (CRC_TABLES[1792 + (low & 0xff)] ?? 0) ^
+      (CRC_TABLES[1536 + ((low >>> 8) & 0xff)] ?? 0) ^
+      (CRC_TABLES[1280 + ((low >>> 16) & 0xff)] ?? 0) ^
+      (CRC_TABLES[1024 + (low >>> 24)] ?? 0) ^
+      (CRC_TABLES[768 + (high & 0xff)] ?? 0) ^
+      (CRC_TABLES[512 + ((high >>> 8) & 0xff)] ?? 0) ^
+      (CRC_TABLES[256 + ((high >>> 16) & 0xff)] ?? 0) ^
+      (CRC_TABLES[high >>> 24] ?? 0);
   }
-  // oxlint-disable-next-line no-bitwise -- CRC-32 is bit arithmetic
+  // The last few bytes, one at a time
+  for (; at < data.length; at += 1) {
+    crc = (CRC_TABLES[(crc ^ (data[at] ?? 0)) & 0xff] ?? 0) ^ (crc >>> 8);
+  }
   return (crc ^ 0xff_ff_ff_ff) >>> 0;
 };
+
+/* oxlint-enable no-bitwise */
 
 // MS-DOS date and time, in local time, as ZIP stores them (two-second
 // steps, years from 1980)

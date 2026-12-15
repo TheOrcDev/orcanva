@@ -5,7 +5,7 @@ import { BACKGROUND_NODE_NAME } from "@/lib/editor/node-names";
 
 export type ExportFormat = "png" | "jpeg" | "webp";
 
-export const EXPORT_MIME_TYPES: Record<ExportFormat, string> = {
+const EXPORT_MIME_TYPES: Record<ExportFormat, string> = {
   jpeg: "image/jpeg",
   png: "image/png",
   webp: "image/webp",

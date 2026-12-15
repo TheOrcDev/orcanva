@@ -16,7 +16,7 @@ export interface History {
   open: ChangeSet | null;
 }
 
-export const HISTORY_LIMIT = 100;
+const HISTORY_LIMIT = 100;
 
 export const createHistory = (): History => ({
   future: [],
@@ -32,9 +32,6 @@ const pushPast = (
   const next = [...past, entry];
   return next.length > limit ? next.slice(next.length - limit) : next;
 };
-
-export const isInTransaction = (history: History): boolean =>
-  history.open !== null;
 
 export const beginTransaction = (history: History): History =>
   history.open === null ? { ...history, open: EMPTY_CHANGES } : history;

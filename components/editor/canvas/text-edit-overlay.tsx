@@ -110,7 +110,7 @@ interface Snapshot {
   selection: TextRange | null;
 }
 
-export interface TextEditOverlayProps {
+interface TextEditOverlayProps {
   element: TextElement;
   origin: Point;
   zoom: number;

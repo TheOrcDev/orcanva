@@ -1,3 +1,4 @@
+import { lru } from "@/lib/lru";
 import type { CurvedLayout } from "@/lib/text/curve";
 import type {
   FontBox,
@@ -33,7 +34,12 @@ const contextForMeasuring = (): CanvasRenderingContext2D => {
   return measuringContext;
 };
 
-const fontBoxes = new Map<string, FontBox>();
+// Keyed by the whole CSS font, size included, and auto-fit and
+// corner-scaling measure a new size at almost every step: keep the ones in
+// use, not every one the tab ever measured (plan 06). A miss costs one
+// measureText.
+const FONT_BOX_LIMIT = 512;
+const fontBoxes = lru<string, FontBox>(FONT_BOX_LIMIT);
 
 // Measures like Konva: kerning off for spaced letters (drawn one by one),
 // and the baseline from the font's box around "M"

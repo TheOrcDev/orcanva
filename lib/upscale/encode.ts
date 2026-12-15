@@ -1,7 +1,7 @@
 // How an upscaled photo is stored. Opaque ones are JPEGs (Safari's canvas
 // can't encode WebP, and a PNG of a 4K photo is far bigger); ones with
 // transparency, like a cutout, stay PNG.
-export const JPEG_QUALITY = 0.92;
+const JPEG_QUALITY = 0.92;
 
 export const hasTransparency = (rgba: Uint8ClampedArray): boolean => {
   for (let index = 3; index < rgba.length; index += 4) {

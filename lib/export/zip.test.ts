@@ -1,5 +1,8 @@
+import { crc32 as zlibCrc32 } from "node:zlib";
+
 import { describe, expect, it } from "vitest";
 
+import { slugify } from "@/lib/document/geometry";
 import { crc32, zipParts } from "@/lib/export/zip";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -17,10 +20,35 @@ const join = (parts: readonly Uint8Array[]): Uint8Array => {
 
 const MODIFIED = new Date(2026, 10, 4, 13, 37, 42);
 
+// Bytes that look random, the same every run
+const noise = (length: number): Uint8Array => {
+  const out = new Uint8Array(length);
+  let state = 12_345;
+  for (let at = 0; at < length; at += 1) {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+    out[at] = Math.floor(state / 8_388_608);
+  }
+  return out;
+};
+
 describe("crc32", () => {
   it("matches the standard check value", () => {
     expect(crc32(bytes("123456789")).toString(16)).toBe("cbf43926");
     expect(crc32(new Uint8Array())).toBe(0);
+  });
+
+  it("agrees with zlib at every length up to 64, from any offset", () => {
+    const data = noise(80);
+    for (let offset = 0; offset < 8; offset += 1) {
+      for (let length = 0; length <= 64; length += 1) {
+        const part = data.subarray(offset, offset + length);
+        expect(crc32(part), `${length} bytes from ${offset}`).toBe(
+          zlibCrc32(part)
+        );
+      }
+    }
+    const large = noise(1024 * 1024 + 5);
+    expect(crc32(large)).toBe(zlibCrc32(large));
   });
 });
 
@@ -82,5 +110,31 @@ describe("zipParts", () => {
     const empty = join(zipParts([]));
     expect(empty).toHaveLength(22);
     expect(new DataView(empty.buffer).getUint32(0, true)).toBe(0x06_05_4b_50);
+  });
+});
+
+// PKWARE APPNOTE 6.3.10, 4.4.17.1: a file name is a relative path with
+// forward slashes, no drive letter and no leading slash. Export names are a
+// slug of the design's name plus "-WxH-NN.ext"; keeping the slug to ASCII
+// letters, digits and dashes also keeps names readable in tools that ignore
+// the UTF-8 flag for archives made on MS-DOS hosts (Info-ZIP unzip on Arch
+// shows "café" as "caf├й").
+describe("export file names", () => {
+  it("are plain relative names, ASCII only", () => {
+    const names = [
+      "Café menu",
+      "日本語 デザイン",
+      "../../etc/passwd",
+      "C:\\Windows\\win.ini",
+      "/leading slash",
+      "  dots... and . spaces  ",
+      "🎨🎨🎨",
+      "x".repeat(200),
+    ];
+    for (const name of names) {
+      const slug = slugify(name);
+      expect(slug, name).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u);
+      expect(slug.length, name).toBeLessThanOrEqual(60);
+    }
   });
 });

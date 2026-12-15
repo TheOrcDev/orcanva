@@ -39,13 +39,13 @@ import { MAX_IMAGE_SIDE, displayName } from "@/lib/upload/prepare-image";
 import { mcpActor, mcpAllowsLocalFiles } from "./context";
 import { readPublicBytes } from "./public-files";
 
-export interface Viewer {
+interface Viewer {
   id: string;
   name: string;
 }
 
 // One editor session for the server's whole run, as one browser tab is
-export const CLIENT_ID = crypto.randomUUID();
+const CLIENT_ID = crypto.randomUUID();
 
 let viewer: Promise<Viewer> | null = null;
 
@@ -94,7 +94,7 @@ export const designUrl = (id: string): string => {
   return `http://localhost:3000/design/${id}`;
 };
 
-export interface DesignListItem {
+interface DesignListItem {
   id: string;
   name: string;
   width: number;
@@ -241,7 +241,7 @@ export const newPositions = (
   return generateNKeysBetween(sorted.at(-1)?.position ?? null, null, count);
 };
 
-export const emptyWrites = (): ChangesWrites => ({
+const emptyWrites = (): ChangesWrites => ({
   deletes: [],
   firstPageBackground: null,
   name: null,
@@ -316,7 +316,7 @@ const readSource = async (source: string): Promise<Uint8Array> => {
   return new Uint8Array(await readFile(source));
 };
 
-export interface UploadedImage {
+interface UploadedImage {
   id: string;
   width: number;
   height: number;
@@ -524,7 +524,7 @@ const loadPageImages = async (
   return images;
 };
 
-export const EXPORT_DOWNLOAD_SECONDS = 900;
+const EXPORT_DOWNLOAD_SECONDS = 900;
 
 export const exportPage = async (
   document: DesignDocument

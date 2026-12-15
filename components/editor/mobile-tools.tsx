@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
-export const EDIT_TAB = "edit";
+const EDIT_TAB = "edit";
 
 // The properties panel, which has the right-hand column on a desktop
 const EDIT: SidebarTab = {

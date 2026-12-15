@@ -1,8 +1,13 @@
 import { parseHex } from "@/lib/document/color";
 import type { Rgba } from "@/lib/document/color";
+import { lru } from "@/lib/lru";
 
 const TRANSPARENT: Rgba = [0, 0, 0, 0];
-const resolved = new Map<string, Rgba>();
+// Colours that aren't hex, read once each; only the ones used lately are
+// kept, since any CSS colour string can arrive (plan 06). A miss costs a
+// one-pixel canvas read.
+const COLOR_LIMIT = 256;
+const resolved = lru<string, Rgba>(COLOR_LIMIT);
 
 // The pickers store hex; any other CSS colour (an older or hand-made row)
 // is read back from a one-pixel canvas, once per colour

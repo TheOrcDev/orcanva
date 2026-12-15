@@ -71,8 +71,8 @@ export const toggleStyle = (
 ): ElementPatch =>
   styleText(element, range, key, styleValue(element, range, key) !== true);
 
-export const BOLD_WEIGHT = 700;
-export const REGULAR_WEIGHT = 400;
+const BOLD_WEIGHT = 700;
+const REGULAR_WEIGHT = 400;
 
 export const isBold = (weight: number | "mixed" | undefined) =>
   typeof weight === "number" && weight >= 600;

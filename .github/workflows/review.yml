@@ -1,0 +1,38 @@
+# Checks the "## Review" section of each pull request body: a different
+# model family from the author must review, and the verdict must be PASS
+# before merge. Rules: docs/cross-model-review.md. Re-runs when the body is
+# edited.
+#
+# The checker comes from the base branch, not from the PR, so a PR cannot
+# edit the checker to pass itself. It runs on plain Node with no dependencies.
+name: Cross-model review
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+concurrency:
+  group: review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  review-meta:
+    name: Review block
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+      # The body goes through an env var, never into the script text
+      - run: node scripts/check-review-meta.ts
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}

@@ -65,7 +65,7 @@ const styleFor = (
   };
 };
 
-export interface TextRuns {
+interface TextRuns {
   // Every face the text needs
   fonts: FontRequest[];
   runs: StyledRun<RunStyle>[];
@@ -106,14 +106,14 @@ const splitsWords = (layout: TextLayout): boolean =>
     return next.offset === end && !last.text.endsWith("-");
   });
 
-export interface TextMeasure extends Size {
+interface TextMeasure extends Size {
   // How wide the drawn text is: the longest line, or the arc
   inkWidth: number;
   // A word had to be broken across lines to fit the width
   splitsWords: boolean;
 }
 
-export interface TextShape {
+interface TextShape {
   align: TextElement["align"];
   lineHeight: number;
   // Bends the text along a circle (one line) when not 0

@@ -147,7 +147,7 @@ const limitToPhoto = (
   };
 };
 
-export interface SelectionTransformerProps {
+interface SelectionTransformerProps {
   // One element (lines and arrows alone use endpoint handles instead), or
   // the editable part of a multi-selection
   elements: DesignElement[];

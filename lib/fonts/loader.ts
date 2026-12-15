@@ -19,7 +19,7 @@ const RANGE_DESCRIPTOR = /unicode-range:\s*(?<value>[^;]+);/u;
 const registrations = new Map<string, Promise<void>>();
 const registeredFonts = new Set<string>();
 
-export interface FontFaceRule {
+interface FontFaceRule {
   family: string;
   src: string;
   style: string;
@@ -143,7 +143,7 @@ registerRenderPreparer(waitForFonts);
 const previews = new Map<string, Promise<string>>();
 const SRC_URL = /url\((?<url>[^)]+)\)/u;
 
-export const previewFamily = (font: FontDefinition): string =>
+const previewFamily = (font: FontDefinition): string =>
   `orcanva-preview-${font.id}`;
 
 export const loadFontPreview = (font: FontDefinition): Promise<string> => {

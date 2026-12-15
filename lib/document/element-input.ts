@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { isOrderKey } from "@/lib/collab/positions";
 import {
   MAX_CANVAS_SIZE,
   MAX_ELEMENTS,
@@ -9,7 +10,7 @@ import {
   backgroundSchema,
   elementSchema,
   keepUnknownFields,
-  pageIdSchema,
+  newPageIdSchema,
 } from "@/lib/document/schema";
 
 // What a client may write as a design's elements, wherever it writes them
@@ -17,7 +18,7 @@ import {
 // anything another wouldn't.
 
 // Fractional-index keys are base-62 digits
-export const POSITION_KEY = /^[0-9A-Za-z]{2,200}$/u;
+const POSITION_KEY = /^[0-9A-Za-z]{2,200}$/u;
 
 export const canvasSize = z
   .number()
@@ -49,7 +50,12 @@ export const elementData = z
     return keepUnknownFields(raw, parsed.data);
   });
 
-export const positionKey = z.string().regex(POSITION_KEY);
+// A z-order key the editor can build on (see isOrderKey): one that only
+// matched the pattern would make every later reorder next to it throw
+export const positionKey = z
+  .string()
+  .regex(POSITION_KEY)
+  .refine(isOrderKey, { message: "Not a valid position key" });
 
 // One page of a copy: its id, place and background, and its elements
 const copyPage = z.object({
@@ -57,7 +63,8 @@ const copyPage = z.object({
   elements: z
     .array(z.object({ data: elementData, position: positionKey }))
     .max(MAX_ELEMENTS),
-  id: pageIdSchema,
+  // The copy is a new design, so its pages are new pages
+  id: newPageIdSchema,
   position: positionKey,
 });
 

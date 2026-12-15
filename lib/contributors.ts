@@ -9,7 +9,7 @@ export const CONTRIBUTORS_PATH = "/contributors";
 
 // How often, in seconds, the page asks GitHub again. The page's own
 // `revalidate` must be a literal, so keep it in step.
-export const CONTRIBUTORS_REVALIDATE_SECONDS = 3600;
+const CONTRIBUTORS_REVALIDATE_SECONDS = 3600;
 
 const CONTRIBUTORS_API_URL =
   "https://api.github.com/repos/TheOrcDev/orcanva/contributors?per_page=100";

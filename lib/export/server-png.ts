@@ -486,7 +486,7 @@ const elementSvg = (
   return wrapGroup(element, inner);
 };
 
-export const pageDocumentSvg = (
+const pageDocumentSvg = (
   document: DesignDocument,
   images: ReadonlyMap<string, PageImage> = new Map(),
   fonts: FontMap = new Map()

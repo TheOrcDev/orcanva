@@ -62,7 +62,7 @@ const STATIC_HANDLERS = {
   onPress: ignore,
 } satisfies Omit<ElementNodeProps, "element" | "preview">;
 
-export interface StaticPageProps {
+interface StaticPageProps {
   document: DesignDocument;
   // The page group, in design units once cloned: what renderPage and
   // renderThumbnail take, like the workspace's page node
@@ -74,7 +74,7 @@ export interface StaticPageProps {
 }
 
 // The page's background and elements, clipped to the page
-export const StaticPage = ({
+const StaticPage = ({
   document,
   pageRef,
   scale = 1,
@@ -145,7 +145,7 @@ export const createStaticStore = ({
 // Draws the page through renderPage once everything on it has loaded:
 // fonts, images (with their filters) and photo effects (the render
 // preparers). `node` is a StaticPage's (or the workspace's) page group.
-export const renderStaticPage = async (
+const renderStaticPage = async (
   node: Konva.Group,
   document: DesignDocument,
   options: RenderOptions

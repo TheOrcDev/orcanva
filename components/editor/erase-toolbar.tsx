@@ -42,7 +42,7 @@ export const runEraseAction = async (
 };
 
 export const ERASE_FAILED = "Couldn't erase that";
-export const SAVE_FAILED = "Couldn't save the erased photo";
+const SAVE_FAILED = "Couldn't save the erased photo";
 
 const statusText = ({
   busy,

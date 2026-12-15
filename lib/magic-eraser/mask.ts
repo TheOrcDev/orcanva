@@ -19,7 +19,7 @@ export interface Mask {
 }
 
 // LaMa works at 512px, so the context is at least that much
-export const MIN_CONTEXT = 512;
+const MIN_CONTEXT = 512;
 
 // The context is this many times the painted area's longer side, so the
 // model has surroundings to continue

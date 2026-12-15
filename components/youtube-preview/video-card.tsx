@@ -28,7 +28,7 @@ export interface FeedCard {
   description?: string;
 }
 
-export type CardVariant = "grid" | "search" | "compact" | "mobile";
+type CardVariant = "grid" | "search" | "compact" | "mobile";
 
 const Picture = ({
   alt,

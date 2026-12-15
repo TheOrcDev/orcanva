@@ -12,8 +12,8 @@ export const PREVIEW_TITLES_KEY = "orcanva:youtube-preview:titles";
 export const MAX_TITLE = 100;
 export const MAX_CHANNEL = 60;
 // An 88px JPEG as a data URL takes a few kilobytes
-export const MAX_AVATAR = 100_000;
-export const DEFAULT_DURATION = "12:34";
+const MAX_AVATAR = 100_000;
+const DEFAULT_DURATION = "12:34";
 // The newest titles kept; older ones are forgotten
 export const MAX_SAVED_TITLES = 50;
 // The badge stops at 99:59:59
@@ -100,14 +100,14 @@ export const clampTitle = (title: string): string => {
 };
 
 // Titles by design id, oldest first
-export type PreviewTitles = Record<string, string>;
+type PreviewTitles = Record<string, string>;
 
 const storedTitles = z.record(z.string(), z.unknown());
 const designId = z.uuid();
 const savedTitle = z.string().max(MAX_TITLE);
 
 // localStorage, when the browser lets us at it
-export const browserStorage = (): Storage | undefined => {
+const browserStorage = (): Storage | undefined => {
   try {
     return typeof window === "undefined" ? undefined : window.localStorage;
   } catch {

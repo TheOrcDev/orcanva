@@ -125,7 +125,7 @@ export const listDesignComments = async (
   return toComments(result.rows);
 };
 
-export type PostCommentResult =
+type PostCommentResult =
   // `mentioned`: the people it mentions, for their emails (not the author)
   | { status: "posted"; comment: DesignComment; mentioned: string[] }
   // The design isn't there for the viewer, or the thread isn't on it
@@ -135,7 +135,7 @@ export type PostCommentResult =
   // MAX_COMMENTS_PER_DESIGN already
   | { status: "full" };
 
-export interface NewCommentInput {
+interface NewCommentInput {
   designId: string;
   viewer: Viewer;
   body: string;

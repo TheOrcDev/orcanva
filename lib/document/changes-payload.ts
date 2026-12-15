@@ -9,6 +9,7 @@ import {
 import {
   MAX_ELEMENTS,
   MAX_PAGES,
+  NEW_PAGE_ID,
   backgroundSchema,
   pageIdSchema,
 } from "@/lib/document/schema";
@@ -49,13 +50,20 @@ export const changesPayload = z.object({
     .optional(),
   pages: z
     .array(
-      z.object({
-        background: backgroundSchema,
-        id: pageIdSchema,
-        // "create" upserts; "update" only touches a page that still exists
-        mode: z.enum(["create", "update"]),
-        position: positionKey,
-      })
+      z
+        .object({
+          background: backgroundSchema,
+          id: pageIdSchema,
+          // "create" upserts; "update" only touches a page that still exists
+          mode: z.enum(["create", "update"]),
+          position: positionKey,
+        })
+        // Undo can make a page again under its old id, which the app made
+        // too, so it passes; an update may name any page already stored
+        .refine((page) => page.mode === "update" || NEW_PAGE_ID.test(page.id), {
+          message: "A new page's id is letters, digits, _ and -",
+          path: ["id"],
+        })
     )
     .max(MAX_PAGES * 2)
     .refine(
@@ -66,7 +74,7 @@ export const changesPayload = z.object({
   size: z.object({ height: canvasSize, width: canvasSize }).optional(),
 });
 
-export type ChangesPayload = z.output<typeof changesPayload>;
+type ChangesPayload = z.output<typeof changesPayload>;
 
 export interface ElementWriteInput {
   data: DesignElement;

@@ -3,18 +3,12 @@
 import { useEffect } from "react";
 
 import { useEditorStoreApi } from "@/components/editor/editor-store-context";
-import { setAssetUrls } from "@/lib/editor/image-cache";
+import { watchEditorImages } from "@/lib/editor/editor-images";
 
-// Keeps the export image-preloader's assetId → URL map current
+// Keeps the export image-preloader's assetId → URL map current, and the
+// images the open design's pages use decoded while the editor is open
 export const useAssetUrlSync = () => {
   const store = useEditorStoreApi();
 
-  useEffect(() => {
-    setAssetUrls(store.getState().assets);
-    return store.subscribe((state, previous) => {
-      if (state.assets !== previous.assets) {
-        setAssetUrls(state.assets);
-      }
-    });
-  }, [store]);
+  useEffect(() => watchEditorImages(store), [store]);
 };

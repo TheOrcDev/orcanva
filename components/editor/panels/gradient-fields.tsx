@@ -4,7 +4,7 @@ import { ColorPicker } from "@/components/editor/panels/color-picker";
 import { TransactionSlider } from "@/components/editor/panels/transaction-slider";
 import type { GradientStop } from "@/lib/document/schema";
 
-export interface LinearGradient {
+interface LinearGradient {
   angle: number;
   stops: GradientStop[];
 }

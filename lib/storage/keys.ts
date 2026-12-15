@@ -12,10 +12,10 @@ export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 export const isUploadMimeType = (value: string): value is UploadMimeType =>
   Object.hasOwn(UPLOAD_MIME_TYPES, value);
 
-export const ASSET_PREFIX = "assets/";
-export const THUMBNAIL_PREFIX = "thumbnails/";
-export const AVATAR_PREFIX = "avatars/";
-export const VERSION_PREFIX = "versions/";
+const ASSET_PREFIX = "assets/";
+const THUMBNAIL_PREFIX = "thumbnails/";
+const AVATAR_PREFIX = "avatars/";
+const VERSION_PREFIX = "versions/";
 
 export const assetKey = (assetId: string, mimeType: UploadMimeType): string =>
   `${ASSET_PREFIX}${assetId}.${UPLOAD_MIME_TYPES[mimeType]}`;

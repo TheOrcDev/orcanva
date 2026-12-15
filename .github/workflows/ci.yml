@@ -1,0 +1,101 @@
+# Lint, typecheck and tests on every pull request and on main, coverage
+# floors (scripts/coverage-floors.json), numeric gates on the production
+# build (scripts/build-gates.json), the PDF and ZIP downloads read back by
+# readers that share no code with Orcanva's writers (scripts/check-formats.ts),
+# and metadata removal checked by exiftool (scripts/check-metadata.ts).
+# The same commands run locally: pnpm lint, pnpm knip, pnpm skills:check,
+# pnpm typecheck, pnpm test:coverage && pnpm coverage:check,
+# pnpm build && pnpm build:check,
+# pnpm formats:check (needs qpdf, poppler, unzip, python3 and bsdtar),
+# pnpm metadata:check (needs exiftool).
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Lint, typecheck, test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # Full history, so pnpm skills:check can confirm each cited commit
+          fetch-depth: 0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          # Same pnpm as the Dockerfile
+          version: 11.28.9
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      # Unused files, dependencies and exports (knip.jsonc)
+      - run: pnpm knip
+      # Orcanva's agent skills: no leaks, links resolve, every rule cited
+      - run: pnpm skills:check
+      - run: pnpm typecheck
+      # The tests, with coverage; then lib/ and each of its directories
+      # against their floors (scripts/coverage-floors.json)
+      - run: pnpm test:coverage
+      - run: pnpm coverage:check
+
+  build-gates:
+    name: Build gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          version: 11.28.9
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # Sizes, sitemap pages and their metadata, against measured limits;
+      # the scorecard also goes to the job summary
+      - run: pnpm build:check
+
+  formats:
+    name: Format conformance
+    # Pinned: the readers come from this image's apt (exiftool 13.50, qpdf
+    # 12.3, poppler 26.01), and a new image can change what they report.
+    # Move it on purpose, after running both gates on the new one.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          version: 11.28.9
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+      # The readers: qpdf, poppler (pdfinfo, pdfimages, pdftoppm),
+      # libarchive's bsdtar and exiftool; unzip and python3 come with the runner
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qpdf poppler-utils libarchive-tools libimage-exiftool-perl
+      - run: pnpm install --frozen-lockfile
+      # Writes real PDFs and a ZIP with lib/export, reads them back, and puts
+      # the scorecard in the job summary
+      - run: pnpm formats:check
+      # Writes every metadata carrier with exiftool, cleans the files with
+      # lib/metadata-removal, and reads them again with exiftool
+      - run: pnpm metadata:check

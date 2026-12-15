@@ -61,7 +61,7 @@ export interface Peer {
 
 // A session that stops heartbeating (closed laptop, crashed tab) disappears
 export const PRESENCE_STALE_MS = 15_000;
-export const PRESENCE_INTERVAL_MS = 100;
+const PRESENCE_INTERVAL_MS = 100;
 export const PRESENCE_HEARTBEAT_MS = 5000;
 
 const finite = z.number().finite();
@@ -132,7 +132,7 @@ export const peersOnPage = (
   firstPageId: string
 ): Peer[] => peers.filter((peer) => peerPageId(peer, firstPageId) === pageId);
 
-export interface PresenceSender {
+interface PresenceSender {
   update: (patch: Partial<PresenceState>) => void;
   dispose: () => void;
 }

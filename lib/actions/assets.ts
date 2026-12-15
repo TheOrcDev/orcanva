@@ -46,7 +46,7 @@ const createUploadInput = z.object({
 type CreateUploadInput = z.output<typeof createUploadInput>;
 export type CreateUploadSource = NonNullable<CreateUploadInput["source"]>;
 
-export type CreateUploadResult =
+type CreateUploadResult =
   | { status: "exists"; asset: EditorAsset }
   | { status: "upload"; assetId: string; uploadUrl: string };
 

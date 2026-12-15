@@ -38,7 +38,7 @@ export const editableSelection = (
   );
 };
 
-export const rectsIntersect = (a: Rect, b: Rect): boolean =>
+const rectsIntersect = (a: Rect, b: Rect): boolean =>
   a.x <= b.x + b.width &&
   b.x <= a.x + a.width &&
   a.y <= b.y + b.height &&

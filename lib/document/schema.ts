@@ -14,12 +14,20 @@ export const MAX_PAGES = 30;
 // every page added after
 export const pageIdSchema = z.string().min(1).max(64);
 
+// The id of a page being made. The app only makes UUIDs, and the design's
+// own id is one too, so new pages keep to letters, digits, "_" and "-":
+// characters JS and Postgres (COLLATE "C") sort the same way, so both agree
+// which page is first. Pages already stored keep whatever id they have, so
+// pageIdSchema still takes any id where a request names an existing page.
+export const NEW_PAGE_ID = /^[\w-]{1,64}$/u;
+export const newPageIdSchema = z.string().regex(NEW_PAGE_ID);
+
 const color = z.string().min(1).max(64);
 const canvasSize = z.number().int().min(MIN_CANVAS_SIZE).max(MAX_CANVAS_SIZE);
 const length = z.number().positive().max(100_000);
 const em = z.number().min(-10).max(10);
 
-export const solidBackgroundSchema = z.object({
+const solidBackgroundSchema = z.object({
   color,
   type: z.literal("solid"),
 });
@@ -29,7 +37,7 @@ export const gradientStopSchema = z.object({
   offset: z.number().min(0).max(1),
 });
 
-export const linearBackgroundSchema = z.object({
+const linearBackgroundSchema = z.object({
   angle: z.number().min(0).max(360),
   stops: z.array(gradientStopSchema).min(2).max(8),
   type: z.literal("linear"),
@@ -290,7 +298,7 @@ export const lineElementSchema = z.object({
   type: z.literal("line"),
 });
 
-export const arrowElementSchema = z.object({
+const arrowElementSchema = z.object({
   ...lineFields,
   type: z.literal("arrow"),
 });
@@ -457,9 +465,6 @@ export type ImageCrop = z.infer<typeof imageCropSchema>;
 export type FrameElement = z.infer<typeof frameElementSchema>;
 // Elements that show a photo
 export type PhotoElement = ImageElement | FrameElement;
-export type PhotoOutline = z.infer<typeof photoOutlineSchema>;
-export type PhotoGlow = z.infer<typeof photoGlowSchema>;
-export type PhotoShadow = z.infer<typeof photoShadowSchema>;
 export type PhotoEffects = Pick<PhotoElement, "glow" | "outline" | "shadow">;
 export type TextElement = z.infer<typeof textElementSchema>;
 export type TextAlign = z.infer<typeof textAlignSchema>;

@@ -25,6 +25,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { isInsidePopup } from "@/hooks/use-editor-shortcuts";
 import { useRestoreVersion } from "@/hooks/use-restore-version";
+import { holdImages } from "@/lib/editor/editor-images";
 import type { EditorStoreApi } from "@/lib/editor/store";
 import { fetchVersion, uploadVersionThumbnail } from "@/lib/versions/api";
 import { versionDocument } from "@/lib/versions/content";
@@ -220,6 +221,19 @@ const PreviewPanel = ({ versionId }: { versionId: string }) => {
       active = false;
     };
   }, [store, versionId]);
+
+  // The version's photos stay decoded while it's on screen, even ones the
+  // design no longer uses
+  useEffect(() => {
+    if (loaded.status !== "ready") {
+      return;
+    }
+    return holdImages(
+      `version:${versionId}`,
+      loaded.built.pages.map((page) => page.document),
+      loaded.preview.getState().assets
+    );
+  }, [loaded, versionId]);
 
   // Esc goes back to editing (the editor's own keys wait meanwhile)
   useEffect(() => {

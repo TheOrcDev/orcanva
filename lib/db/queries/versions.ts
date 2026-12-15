@@ -22,7 +22,7 @@ import type { VersionKind, VersionSummary } from "@/lib/versions/schema";
 const UUID_PATTERN =
   "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
 
-export interface VersionSource {
+interface VersionSource {
   // The CTE that found the design (its `id`) and checked who may do this.
   // `when`, `byName` and `restoredFromId` may use its columns.
   from: string;
@@ -290,7 +290,7 @@ export const saveNamedVersion = async ({
   return row?.found ? { id: row.id } : null;
 };
 
-export type RestoreOutcome =
+type RestoreOutcome =
   | { status: "restored"; txid: string; restoreVersionId: string }
   // No such version, or the viewer may not manage the design's history
   | { status: "not-found" }
@@ -448,7 +448,7 @@ export const restoreVersion = async ({
 
 // Thins out a design's history (see lib/versions/retention) and deletes
 // the dropped versions' thumbnails. Returns the storage keys to delete.
-export const pruneVersions = async (designId: string): Promise<string[]> => {
+const pruneVersions = async (designId: string): Promise<string[]> => {
   const db = getDb();
   const stored = await db
     .select({

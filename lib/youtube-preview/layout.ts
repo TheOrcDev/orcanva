@@ -51,14 +51,14 @@ export const DEFAULT_LAYOUT: LayoutId = "home";
 export const findLayout = (id: LayoutId): PreviewLayout =>
   LAYOUTS.find((layout) => layout.id === id) ?? LAYOUTS[0];
 
-export const THUMBNAIL_RATIO = 16 / 9;
+const THUMBNAIL_RATIO = 16 / 9;
 // Close enough to fill the frame: 1366×768 is 0.05% off
 const RATIO_TOLERANCE = 0.01;
 
 // Where a picture sits in the 16:9 thumbnail frame, in fractions of the
 // frame's width and height. Anything else is letterboxed, with black bars
 // above and below a wider picture, or beside a taller one.
-export interface ThumbnailFit {
+interface ThumbnailFit {
   exact: boolean;
   x: number;
   y: number;

@@ -48,7 +48,7 @@ export const listShares = async (id: string): Promise<SharePerson[]> => {
   return listDesignShares(parsed);
 };
 
-export type ShareResult =
+type ShareResult =
   | { ok: true; emailed: boolean; people: SharePerson[] }
   | { ok: false; error: string };
 

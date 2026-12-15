@@ -9,8 +9,6 @@ import { firstPageIdOf } from "@/lib/document/pages";
 import { thumbnailKey } from "@/lib/storage/keys";
 import { copyObject } from "@/lib/storage/s3";
 
-export { COPY_SUFFIX, copyDesignName } from "@/lib/document/copy-name";
-
 // A full copy (pages, elements, preview) of a design the viewer can open,
 // owned by them and private. Version history stays with the original.
 export const duplicateDesignForViewer = async (input: {

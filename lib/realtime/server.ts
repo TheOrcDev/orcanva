@@ -60,7 +60,7 @@ const commentsQuery = (designId: string) =>
 let instance: RealtimeServer<unknown> | null | undefined;
 
 // Null when Realtime isn't configured: the editor then works single-player
-export const getRealtime = (): RealtimeServer<unknown> | null => {
+const getRealtime = (): RealtimeServer<unknown> | null => {
   if (instance === undefined) {
     const env = getEnv();
     instance =

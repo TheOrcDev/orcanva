@@ -7,7 +7,7 @@ import type {
 
 // The editor's calls to the comment routes (app/api/designs/[id]/comments)
 
-export class CommentRequestError extends Error {
+class CommentRequestError extends Error {
   // The server's answer; null when it couldn't be reached
   readonly status: number | null;
 

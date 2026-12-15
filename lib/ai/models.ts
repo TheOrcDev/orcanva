@@ -104,7 +104,3 @@ export const MODELS: Readonly<Record<ModelId, ModelSpec>> = {
     subfolder: "onnx",
   },
 };
-
-// "28 MB", for telling people what a first run downloads
-export const downloadSize = (bytes: number): string =>
-  `${Math.max(1, Math.round(bytes / 1_000_000))} MB`;
