@@ -19,6 +19,7 @@ import type { CropKeyTarget } from "@/lib/editor/crop-keys";
 import { findElement } from "@/lib/editor/document-ops";
 import { setMockupCrop } from "@/lib/editor/mockups";
 import { TOOL_UI_NAME } from "@/lib/editor/node-names";
+import { createStageCursor } from "@/lib/editor/stage-cursor";
 import { selectDocument } from "@/lib/editor/store";
 import type { EditorStoreApi } from "@/lib/editor/store";
 import { distance, midpoint } from "@/lib/editor/viewport";
@@ -116,6 +117,8 @@ const Overlay = ({
   const groupRef = useRef<Konva.Group>(null);
   // Ends a drag in progress when the overlay goes away mid-gesture
   const stopDragRef = useRef<(() => void) | null>(null);
+  // "move" over the screen, put back when the overlay goes away mid-hover
+  const stageCursor = useMemo(() => createStageCursor(), []);
   const device = findDevice(element.deviceId);
   const photo = useEditor((state) =>
     state.assets.find((asset) => asset.id === element.assetId)
@@ -161,6 +164,10 @@ const Overlay = ({
   }, [device, id, photo, store]);
 
   useEffect(() => () => stopDragRef.current?.(), []);
+
+  // Enter or Escape can end adjusting with the pointer still on the screen,
+  // which never hears it leave
+  useEffect(() => () => stageCursor.reset(), [stageCursor]);
 
   // Two fingers landing on the screen zoom the picture around their
   // midpoint, which it follows, instead of zooming the page
@@ -275,12 +282,8 @@ const Overlay = ({
     );
   };
 
-  const setCursor = (cursor: string) => {
-    const container = groupRef.current?.getStage()?.container();
-    if (container) {
-      container.style.cursor = cursor;
-    }
-  };
+  const setCursor = (next: string) =>
+    stageCursor.set(groupRef.current?.getStage()?.container(), next);
 
   const points = screenQuad(device, box).flatMap(({ x, y }) => [x, y]);
 

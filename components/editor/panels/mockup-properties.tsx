@@ -14,6 +14,7 @@ import {
   useEditor,
   useEditorStoreApi,
 } from "@/components/editor/editor-store-context";
+import { DeleteImageEverywhere } from "@/components/editor/panels/delete-image-everywhere";
 import {
   DEVICE_GROUPS,
   DevicePreviews,
@@ -128,6 +129,9 @@ export const MockupProperties = ({ element }: { element: MockupElement }) => {
             : "Drop an image from Uploads or your computer onto the mockup to fill its screen."}
         </p>
       </PanelSection>
+      {/* An admin's Delete for everyone, as images and frames have it: an
+          upload shown only in a mockup can be taken down too */}
+      {assetId ? <DeleteImageEverywhere assetId={assetId} /> : null}
       <PanelSection title="Device">
         {DEVICE_GROUPS.map((group) => (
           <DevicePreviews

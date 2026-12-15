@@ -20,7 +20,14 @@ import {
   wheelFactor,
   zoomCropAt,
 } from "@/lib/mockups/placement";
-import { MockupWarp } from "@/lib/mockups/warp";
+import {
+  canvasPng,
+  closeCpuMockup,
+  createViewportWarp,
+  paintViewportOnCpu,
+} from "@/lib/mockups/viewport-cpu";
+import type { CpuMockup } from "@/lib/mockups/viewport-cpu";
+import type { MockupWarp } from "@/lib/mockups/warp";
 
 export interface MockupViewportHandle {
   png: () => Promise<Blob | null>;
@@ -169,7 +176,11 @@ export const MockupViewport = ({
   ref?: Ref<MockupViewportHandle>;
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // Null without WebGL2: the CPU draws instead (cpuRef)
   const warpRef = useRef<MockupWarp | null>(null);
+  const cpuRef = useRef<CpuMockup | null>(null);
+  // The CPU's next draw, one a frame however fast the framing changes
+  const frameRef = useRef<number | null>(null);
   const cropRef = useRef(crop);
   const onCropRef = useRef(onCrop);
   const inverseRef = useRef<Matrix3 | null>(null);
@@ -208,12 +219,22 @@ export const MockupViewport = ({
       png: async () => {
         const warp = warpRef.current;
         if (
-          !warp ||
           lostRef.current ||
           errorRef.current ||
           loadedSourceRef.current !== source
         ) {
           return null;
+        }
+        if (!warp) {
+          // The CPU draws the latest framing before it's read
+          const canvas = canvasRef.current;
+          const cpu = cpuRef.current;
+          if (
+            !(canvas && cpu && paintViewportOnCpu(canvas, cpu, cropRef.current))
+          ) {
+            return null;
+          }
+          return await canvasPng(canvas);
         }
         const blob = warp.png(cropRef.current);
         // The GPU failed the export's draw and dropped the pictures, so the
@@ -234,10 +255,9 @@ export const MockupViewport = ({
     if (!canvas) {
       return;
     }
-    try {
-      warpRef.current = MockupWarp.create(canvas);
-    } catch {
-      queueMicrotask(() => setError(GPU_MESSAGE));
+    const warp = createViewportWarp(canvas);
+    warpRef.current = warp;
+    if (!warp) {
       return;
     }
     const onLost = (event: Event) => {
@@ -260,11 +280,7 @@ export const MockupViewport = ({
     maskRef.current = null;
     gestureRef.current = null;
     pointersRef.current.clear();
-    if (!warp) {
-      queueMicrotask(() => setError(GPU_MESSAGE));
-      return;
-    }
-    if (warp.lost || lostRef.current) {
+    if (warp && (warp.lost || lostRef.current)) {
       return;
     }
     let cancelled = false;
@@ -296,6 +312,28 @@ export const MockupViewport = ({
       ) {
         closeRasters(loaded);
         throw new Error(DEVICE_MESSAGE);
+      }
+      if (!warp) {
+        // No WebGL2: composite on the CPU and keep the pictures for the
+        // next framing
+        const canvas = canvasRef.current;
+        const cpu: CpuMockup = {
+          base: base.source,
+          device,
+          mask: mask.source,
+          overlay: overlay.source,
+          photo: photo.source,
+        };
+        if (canvas && paintViewportOnCpu(canvas, cpu, cropRef.current)) {
+          cpuRef.current = cpu;
+          inverseRef.current = screenHomography(device.corners).inverse;
+          maskRef.current = maskPixels(mask.source);
+          loadedSourceRef.current = source;
+        } else {
+          closeRasters(loaded);
+          setError(GPU_MESSAGE);
+        }
+        return;
       }
       let problem: string | null = null;
       try {
@@ -332,15 +370,37 @@ export const MockupViewport = ({
     });
     return () => {
       cancelled = true;
+      if (frameRef.current !== null) {
+        cancelAnimationFrame(frameRef.current);
+        frameRef.current = null;
+      }
+      closeCpuMockup(cpuRef.current);
+      cpuRef.current = null;
     };
   }, [device, photoUrl, source]);
 
   // Until the device and the photo are on the GPU, the textures and the
   // canvas size can belong to the last device.
   useEffect(() => {
-    if (loadedSourceRef.current === source && !lostRef.current) {
-      warpRef.current?.draw(crop);
+    if (loadedSourceRef.current !== source || lostRef.current) {
+      return;
     }
+    const warp = warpRef.current;
+    if (warp) {
+      warp.draw(crop);
+      return;
+    }
+    if (frameRef.current !== null) {
+      return;
+    }
+    frameRef.current = requestAnimationFrame(() => {
+      frameRef.current = null;
+      const canvas = canvasRef.current;
+      const cpu = cpuRef.current;
+      if (canvas && cpu && !paintViewportOnCpu(canvas, cpu, cropRef.current)) {
+        setError(GPU_MESSAGE);
+      }
+    });
   }, [crop, source]);
 
   useEffect(() => {
