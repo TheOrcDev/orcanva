@@ -36,6 +36,8 @@ import type {
   MetadataExpectation,
 } from "@/lib/quality/metadata-gates";
 
+// Measured with 13.50 (Ubuntu 26.04, CI) and 13.68 (Arch)
+const EXIFTOOL_MAJOR = 13;
 const WIDTH = 64;
 const HEIGHT = 48;
 const RGB = 3;
@@ -232,8 +234,22 @@ const WRITTEN = [
 ];
 const REPORTED = ["content-credentials", "ai-tag", "location", "camera"];
 
+// What phones and editors leave after the end of the picture (Samsung's
+// edit history, Ultra HDR gain maps): no reader shows it, so it's found by
+// its bytes
+const TRAILER = "ORCANVA-SECRET-AFTER-THE-END";
+const DUCKY = "ORCANVA-SECRET-IN-APP12";
+// Long enough that exiftool -z compresses it into zTXt
+const ZIPPED = "ORCANVA-SECRET-IN-ZTXT ".repeat(20);
+
+const withTrailer = (bytes: Buffer) =>
+  Buffer.concat([bytes, Buffer.from(TRAILER, "latin1")]);
+
 const fixtures = async (dir: string): Promise<Fixture[]> => {
   const store = manifestStore(STORE_SIZE);
+  // EXIF's IFD1 thumbnail, a second copy of the picture
+  const thumbnail = path.join(dir, "thumbnail-source.jpg");
+  writeFileSync(thumbnail, await picture().resize(16, 12).jpeg().toBuffer());
   const written = (name: string, bytes: Buffer, extra: string[]) => {
     const file = path.join(dir, name);
     writeFileSync(file, bytes);
@@ -250,21 +266,40 @@ const fixtures = async (dir: string): Promise<Fixture[]> => {
   const jpeg = written(
     "phone.jpg",
     await picture().withIccProfile("p3").jpeg().toBuffer(),
-    ["-IPTC:Caption-Abstract=A caption", "-Comment=A comment"]
+    [
+      "-IPTC:Caption-Abstract=A caption",
+      "-Comment=A comment",
+      `-ThumbnailImage<=${thumbnail}`,
+      `-Ducky:Comment=${DUCKY}`,
+    ]
   );
-  const png = written("phone.png", await picture().png().toBuffer(), [
-    "-PNG:Comment=A comment",
-  ]);
-  const webp = written("phone.webp", await picture().webp().toBuffer(), []);
+  const png = written(
+    "phone.png",
+    await picture().withIccProfile("p3").png().toBuffer(),
+    ["-z", `-PNG:Comment=${ZIPPED}`, "-PNG:ModifyDate=2026:12:01 10:00:00"]
+  );
+  const webp = written(
+    "phone.webp",
+    await picture().withIccProfile("p3").webp().toBuffer(),
+    []
+  );
   const plainJpeg = await picture().jpeg().toBuffer();
   return [
     {
-      before: [...WRITTEN, "IPTC:Caption-Abstract", "File:Comment"],
-      bytes: withJpegManifest(jpeg, store),
+      before: [
+        ...WRITTEN,
+        "IPTC:Caption-Abstract",
+        "File:Comment",
+        "IFD1:ThumbnailImage",
+        "Ducky:Comment",
+        "ICC-header:ProfileVersion",
+      ],
+      bytes: withTrailer(withJpegManifest(jpeg, store)),
       clean: cleanJpeg,
-      found: REPORTED,
+      found: [...REPORTED, "other"],
       name: "phone.jpg",
       orientation: ROTATED,
+      secrets: [TRAILER, DUCKY],
     },
     {
       before: [
@@ -273,14 +308,17 @@ const fixtures = async (dir: string): Promise<Fixture[]> => {
         "GPS:GPSLatitude",
         "XMP-iptcExt:DigitalSourceType",
         "PNG:Comment",
+        "PNG:ModifyDate",
+        "ICC-header:ProfileVersion",
       ],
-      bytes: png,
+      bytes: withTrailer(png),
       clean: cleanPng,
-      found: ["ai-tag", "location", "camera"],
+      found: ["ai-tag", "location", "camera", "other"],
       name: "phone.png",
       // Dropped with the rest of eXIf, though Chromium turns a PNG by it:
       // waiting on the owner (plan 04, slice 2)
       orientation: null,
+      secrets: [TRAILER],
     },
     {
       before: ["JUMBF:JUMDLabel"],
@@ -289,16 +327,19 @@ const fixtures = async (dir: string): Promise<Fixture[]> => {
       found: ["content-credentials"],
       name: "c2pa.png",
       orientation: null,
+      secrets: [],
     },
     {
-      before: WRITTEN,
-      bytes: withWebpManifest(webp, store),
+      before: [...WRITTEN, "ICC-header:ProfileVersion"],
+      // After the RIFF chunk, which its size doesn't count
+      bytes: withTrailer(withWebpManifest(webp, store)),
       clean: cleanWebp,
-      found: REPORTED,
+      found: [...REPORTED, "other"],
       name: "phone.webp",
       // Chromium doesn't turn a WebP by its EXIF, so dropping it changes
       // nothing on screen
       orientation: null,
+      secrets: [TRAILER],
     },
     {
       before: ["JFIF:ThumbnailWidth"],
@@ -307,6 +348,7 @@ const fixtures = async (dir: string): Promise<Fixture[]> => {
       found: ["other"],
       name: "thumbnail.jpg",
       orientation: null,
+      secrets: [],
     },
   ];
 };
@@ -345,6 +387,7 @@ const check = async (dir: string, fixture: Fixture): Promise<FormatCheck> => {
     problems: metadataProblems(fixture, {
       after: readTags(output),
       before: readTags(input),
+      cleaned: cleaned.bytes,
       found: cleaned.found,
       samePixels: await samePixels(fixture.bytes, cleaned.bytes),
     }),
@@ -354,7 +397,15 @@ const check = async (dir: string, fixture: Fixture): Promise<FormatCheck> => {
 const main = async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "orcanva-metadata-"));
   try {
-    log(`exiftool ${exiftool(["-ver"]).trim()}`);
+    const version = exiftool(["-ver"]).trim();
+    log(`exiftool ${version}`);
+    // Tag names and -validate warnings change between major versions; a new
+    // one gets measured first (see .github/workflows/ci.yml)
+    if (Math.trunc(Number(version)) !== EXIFTOOL_MAJOR) {
+      throw new Error(
+        `exiftool ${version}: this gate was measured with ${EXIFTOOL_MAJOR}.x; check its tags and warnings with the new one, then update EXIFTOOL_MAJOR`
+      );
+    }
     const made = await fixtures(dir);
     const checks = await Promise.all(
       made.map((fixture) => check(dir, fixture))

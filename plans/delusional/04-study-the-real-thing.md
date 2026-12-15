@@ -211,17 +211,27 @@ It needs exiftool; if exiftool is missing, the check fails rather than skipping.
 
 14 of 14 caught by the final gate; the first version caught 12.
 
-Measured after (this branch): **3 / 5** modules checked by independent readers (`pdf.ts`, `zip.ts`, `lib/metadata-removal`); 2 more divergences fixed; 1 waiting on the owner; 126 test files (1,182 tests), all passing; `lib/` lines covered 68.19%.
+After Neon's review of PR #21 (PASS, 0 majors, 3 minor; Neon also ran 13 real files and variants and found pixels and ICC kept), each finding was fixed in the same PR:
+
+| Finding | Fix | Proof |
+| --- | --- | --- |
+| F1: no ICC profile in `phone.png` or `phone.webp`, so dropping `iCCP`/`ICCP` passed; MPF, JFXX, IFD1 thumbnail, APP12, PNG `zTXt`/`tIME` and bytes after the end not planted | `phone.png` and `phone.webp` carry a P3 profile, and the gate fails a dropped profile. exiftool now writes an IFD1 thumbnail, an APP12 Ducky comment, a compressed `zTXt` and a `tIME` chunk. Marker text goes after the end of each file, and the gate fails if planted text survives in the cleaned bytes (exiftool can't see JPEG trailers). MPF and JFXX are not planted: exiftool can't write them | 8 new seeded faults, all caught: `iCCP` dropped, `ICCP` dropped, APP12 kept, `tIME` kept, `zTXt` kept, bytes after the end kept in JPEG, PNG and WebP |
+| F2: tags of chunks kept on purpose failed the gate (`PNG:ProfileName`, APP14 `Adobe:*`, WebP alpha and animation tags) | Added to the allow-list, with a unit test | `passes the tags of what the cleaners keep` |
+| F3: `ubuntu-latest` floats exiftool's version | The Format conformance job runs on `ubuntu-26.04`, and the gate fails on an exiftool major other than 13 | passes with 13.50 (Ubuntu 26.04) and 13.68 (Arch) |
+
+Seeded faults after the review: **22 of 22 caught** (the 14 above, plus the 8 from F1).
+
+Measured after (this branch): **3 / 5** modules checked by independent readers (`pdf.ts`, `zip.ts`, `lib/metadata-removal`); 2 more divergences fixed; 1 waiting on the owner; 126 test files (1,185 tests after the review), all passing; `lib/` lines covered 68.23%.
 
 ## Result (fill in after the run)
 
 ```
 Prompt: go study how the real thing works
 Baseline: 0 of 5 hand-rolled format and reference modules checked against an independent reader or a fresh measurement (re-measured at 271f28f)
-After: 3 of 5 (PDF writer, ZIP writer, metadata removal), each read in CI by tools that share no code with it; 5 spec divergences found and fixed, 1 waiting on the owner; 25 seeded faults, 24 caught by the gates and 1 by a unit test
+After: 3 of 5 (PDF writer, ZIP writer, metadata removal), each read in CI by tools that share no code with it; 5 spec divergences found and fixed, 1 waiting on the owner; 33 seeded faults, 32 caught by the gates and 1 by a unit test
 Target: every system Orcanva models, each rule cited and guarded. Real gain: 3 of 5; the YouTube layouts and text layout weren't studied
 Why the gap: the YouTube home grid needs a signed-in browser (not measurable here), and text layout has no spec to read against, only Canva's behaviour
-Reviewed by: Gemini 4 Neon, findings closed: 3 (PR #20: 3 minor); PR #21 review pending
+Reviewed by: Gemini 4 Neon, findings closed: 6 (PR #20: 3 minor; PR #21: 3 minor)
 Tests added: 7 fail on old code (slice 1: 2; PR #20 review: 3; slice 2: 2), plus guard tests and lib/quality/{format,metadata}-gates.test.ts
 ```
 
@@ -237,11 +247,11 @@ Tests added: 7 fail on old code (slice 1: 2; PR #20 review: 3; slice 2: 2), plus
   - The orientation EXIF lacked YCbCrPositioning.
   - JFIF thumbnails were kept unreported.
   - **1** is waiting on the owner: PNG orientation is dropped, though Chromium turns PNGs by it.
-- Seeded faults: **25** (11 + 14). 24 were caught by the gates, and 1 (a stream `/Length` one short, which qpdf and poppler tolerate) by a unit test. 2 were missed by the first metadata gate and caught after it was tightened.
+- Seeded faults: **33** (11 + 22). 32 were caught by the gates, and 1 (a stream `/Length` one short, which qpdf and poppler tolerate) by a unit test. 2 were missed by the first metadata gate and caught after it was tightened; 8 more were added after PR #21's review.
 - Real gain vs target: the target was every system. Real: 3 of 5, the three whose output users download.
 - Not studied, stated plainly:
   - YouTube layouts (step 4): Home's 360 px is still not a measurement. It needs a signed-in session, which this machine doesn't have (by rule). Search, Up next and Mobile were measured signed-out on 2026-11-03 and not re-measured here. Protocol for whoever can: sign in at a 1440×900 window, open `youtube.com`, read the computed width of a home-grid thumbnail image in the browser's developer tools, and repeat signed-out for Search, Up next and a 390 px phone viewport. Record the date and window, and change `lib/youtube-preview/layout.ts` only with the owner's approval.
   - Text layout (`lib/text/`, `lib/editor/snapping.ts`): the baseline counted it, but the plan has no step for it, and there's no spec to check it against, only Canva's and Konva's behaviour.
 - Why the gap: a signed-in browser isn't available here, and text layout has no external reference to be tested against.
-- Review findings closed: PR #20 PASS with 3 minor findings, all fixed with tests that fail on `6bb3c09` (EOI and SOS before a frame header; Python's exit code; `multi.pdf` wording). PR #21: review pending.
+- Review findings closed: PR #20 PASS with 3 minor findings, all fixed with tests that fail on `6bb3c09` (EOI and SOS before a frame header; Python's exit code; `multi.pdf` wording). PR #21 PASS with 3 minor findings, all fixed in the same PR (ICC profiles and more carriers planted, kept chunks' tags allowed, runner and exiftool major pinned).
 - Follow-ups: the owner's call on PNG orientation; the YouTube measurements above.

@@ -67,7 +67,10 @@ jobs:
 
   formats:
     name: Format conformance
-    runs-on: ubuntu-latest
+    # Pinned: the readers come from this image's apt (exiftool 13.50, qpdf
+    # 12.3, poppler 26.01), and a new image can change what they report.
+    # Move it on purpose, after running both gates on the new one.
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0

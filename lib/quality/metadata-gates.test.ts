@@ -30,11 +30,13 @@ const EXPECTED: MetadataExpectation = {
   found: ["location", "camera"],
   name: "phone.jpg",
   orientation: 6,
+  secrets: ["AFTER-THE-END"],
 };
 
 const REPORT: MetadataReport = {
   after: CLEAN_JPEG,
   before: { "GPS:GPSLatitude": 48.8, "IFD0:Make": "Phone" },
+  cleaned: new TextEncoder().encode("JPEG bytes"),
   found: ["location", "camera", "other"],
   samePixels: true,
 };
@@ -42,6 +44,21 @@ const REPORT: MetadataReport = {
 describe("leftoverTags", () => {
   it("passes the picture's own tags, the colour profile and exiftool's notes", () => {
     expect(leftoverTags(CLEAN_JPEG)).toEqual([]);
+  });
+
+  // Chunks and segments the cleaners keep on purpose: iCCP's profile name,
+  // APP14's colour transform, WebP's alpha and animation
+  it("passes the tags of what the cleaners keep", () => {
+    expect(
+      leftoverTags({
+        "Adobe:ColorTransform": 2,
+        "Adobe:DCTEncodeVersion": 100,
+        "PNG:ProfileName": "ICC profile",
+        "RIFF:AlphaCompression": 1,
+        "RIFF:AnimationLoopCount": 3,
+        "RIFF:Duration": 0.3,
+      })
+    ).toEqual([]);
   });
 
   it("lists metadata, a JFIF thumbnail and a JPEG comment", () => {
@@ -135,6 +152,27 @@ describe("metadataProblems", () => {
       "Bad",
       "orientation null after cleaning, not 6",
     ]);
+  });
+
+  it("fails a dropped colour profile", () => {
+    const { "ICC-header:ProfileVersion": _, ...withoutProfile } = CLEAN_JPEG;
+    expect(
+      metadataProblems(EXPECTED, {
+        ...REPORT,
+        after: withoutProfile,
+        before: { ...REPORT.before, "ICC-header:ProfileVersion": 1024 },
+      })
+    ).toEqual(["colour profile dropped"]);
+  });
+
+  // What exiftool can't see, such as bytes after the end of the file
+  it("fails planted text left in the cleaned bytes", () => {
+    expect(
+      metadataProblems(EXPECTED, {
+        ...REPORT,
+        cleaned: new TextEncoder().encode("JPEG bytes AFTER-THE-END"),
+      })
+    ).toEqual(["still in the cleaned bytes: AFTER-THE-END"]);
   });
 
   it("fails different pixels, or a file that won't decode", () => {

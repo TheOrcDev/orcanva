@@ -30,6 +30,13 @@ const KEPT_GROUPS = /^ICC[-_]/u;
 const PICTURE_TAGS: Record<string, ReadonlySet<string>> = {
   // Kept by lib/metadata-removal/jpeg.ts so a rotated photo stays upright,
   // with the chroma position Exif 2.32 Table 17 requires
+  // APP14, kept: CMYK and YCCK JPEGs need its colour transform
+  Adobe: new Set([
+    "DCTEncodeVersion",
+    "APP14Flags0",
+    "APP14Flags1",
+    "ColorTransform",
+  ]),
   IFD0: new Set(["Orientation", "YCbCrPositioning"]),
   // JFIF's header, its thumbnail gone (ECMA TR/98, clause 10)
   JFIF: new Set([
@@ -61,6 +68,8 @@ const PICTURE_TAGS: Record<string, ReadonlySet<string>> = {
     "Palette",
     "Transparency",
     "SignificantBits",
+    // iCCP's name for the profile it holds
+    "ProfileName",
   ]),
   "PNG-pHYs": new Set(["PixelsPerUnitX", "PixelsPerUnitY", "PixelUnits"]),
   // The VP8 or VP8L bitstream's header, and VP8X's flags
@@ -72,6 +81,14 @@ const PICTURE_TAGS: Record<string, ReadonlySet<string>> = {
     "HorizontalScale",
     "VerticalScale",
     "AlphaIsUsed",
+    // ALPH, kept: the alpha channel of a lossy WebP
+    "AlphaPreprocessing",
+    "AlphaFiltering",
+    "AlphaCompression",
+    // ANIM and ANMF, kept: an animation's background, loops and length
+    "BackgroundColor",
+    "AnimationLoopCount",
+    "Duration",
   ]),
 };
 
@@ -140,12 +157,17 @@ export interface MetadataExpectation {
   found: string[];
   // Orientation the cleaned file must still have, or null for none
   orientation: number | null;
+  // Text planted in carriers exiftool can't see or can't write (bytes after
+  // the end of the file, say), which must not be in the cleaned bytes
+  secrets: string[];
 }
 
 export interface MetadataReport {
   before: ExiftoolTags;
   after: ExiftoolTags;
   found: string[];
+  // The cleaned file's bytes
+  cleaned: Uint8Array;
   // Whether the cleaned file decodes to the same pixels, or why it couldn't
   // be decoded
   samePixels: boolean | string;
@@ -180,6 +202,20 @@ export const metadataProblems = (
     problems.push(
       `orientation ${String(orientation)} after cleaning, not ${String(expected.orientation)}`
     );
+  }
+  const hadProfile = Object.keys(report.before).some((key) =>
+    KEPT_GROUPS.test(groupOf(key))
+  );
+  const hasProfile = Object.keys(report.after).some((key) =>
+    KEPT_GROUPS.test(groupOf(key))
+  );
+  if (hadProfile && !hasProfile) {
+    problems.push("colour profile dropped");
+  }
+  const text = Buffer.from(report.cleaned).toString("latin1");
+  const leaked = expected.secrets.filter((secret) => text.includes(secret));
+  if (leaked.length > 0) {
+    problems.push(`still in the cleaned bytes: ${leaked.join(", ")}`);
   }
   if (typeof report.samePixels === "string") {
     problems.push(`doesn't decode after cleaning: ${report.samePixels}`);
