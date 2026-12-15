@@ -155,7 +155,7 @@ Measured at `728e2e2` (latest `main`). `lib/editor/image-cache.ts` keeps one dec
 - Of everything not pinned, the 16 used most recently stay, so going back to the last design is quick; older ones are dropped from both maps. The trim runs when a decode finishes and whenever pins change.
 - Reading an image (`getLoadedImage`, or `loadImage` on a cached URL) marks it as used. Only decoded images are dropped, never a load in flight. Dropping the cache's reference never blanks a picture on screen: a mounted node holds its own element, and a remount decodes again from the browser's HTTP cache.
 
-**Tests.** `lib/editor/image-cache.test.ts` (7) and `lib/editor/editor-images.test.ts` (6, a real editor store).
+**Tests.** `lib/editor/image-cache.test.ts` (8) and `lib/editor/editor-images.test.ts` (6, a real editor store).
 
 - On `728e2e2`, the first cut's 6 cache tests gave **2 failed | 4 passed (6)**:
   - `forgets decoded images of designs no longer open past the limit`: main kept 40, not 16.
@@ -167,7 +167,7 @@ Measured at `728e2e2` (latest `main`). `lib/editor/image-cache.ts` keeps one dec
   - 5 more fail only because `pinImages` didn't exist yet.
 - Guards: the open design is kept however many photos it has; a closed design under the limit is kept whole; a load in flight is never dropped; a failed load can be tried again; exports find every asset's URL; another page's photos stay; a version preview's stay until it closes.
 
-Seeded breaks of the fix, each caught (tests failing, of 13):
+Seeded breaks of the fix, each caught (tests failing, of 13; the last two of 14):
 
 | Break                                               | Failing |
 | --------------------------------------------------- | ------- |
@@ -183,6 +183,8 @@ Seeded breaks of the fix, each caught (tests failing, of 13):
 | Lookup holding only what pages use                  | 1       |
 | A preview hold that pins nothing                    | 1       |
 | A new pin keeping the owner's old ones              | 3       |
+| Unpinning one owner with `pins.clear()`             | 1       |
+| Unpinning one owner's URLs from every owner         | 1       |
 
 The guard "a closed design that fits under the limit" was added after a first cut sliced with a negative count and dropped images under the limit; it fails on that cut.
 
@@ -191,12 +193,14 @@ After Neon's review of PR #23 (NOT PASS: 1 major, 1 minor), both findings were f
 - **F1 (major):** the first cut pinned every asset the editor knows, and for a signed-in viewer that is their whole library, so switching between their own designs evicted nothing (Neon: 40.06 MB on `880b643` with 200 library photos). Pins now come from what the pages use, plus a mounted version preview. The soak now uses the signed-in shape and shows the first cut at 40.12 MB.
 - **F2 (minor):** the first cut's tests on `728e2e2` are 2 failed | 4 passed (6), not "2 failed | 3 passed".
 
+Neon's re-review at `c46efe5` (PASS, 1 minor; it re-ran the soak independently: 40.11, 40.12 and 0.06 MB) found no test for two owners pinning one URL, so `unpinImages` calling `pins.clear()` would have passed every test: closing a version preview would have unpinned photos the editor behind it still draws. `keeps a photo two owners pin when one of them lets go` covers it, and fails on both `pins.clear()` and on dropping the owner's URLs from every owner (1 failed | 13 passed each).
+
 **Not in this slice.**
 
 - How much memory a browser really spends on a decoded image (it can discard decoded data itself) stays **not measurable** here: there's no `.env.local`, database or storage for the live editor.
 - The AI model's idle disposal (step 2); listener, animation-frame, object-URL and WebGL lifecycles (step 3); the store, collab and export soaks (step 1); the browser soak script (step 5).
 
-Measured after (this branch): 3 of 7 listed caches fixed, 3 shown bounded, 1 left (the resident AI model); 131 test files (1,207 tests and 1 expected fail), all passing; `lib/` lines covered 69.21%.
+Measured after (this branch): 3 of 7 listed caches fixed, 3 shown bounded, 1 left (the resident AI model); 131 test files (1,208 tests and 1 expected fail), all passing; `lib/` lines covered 69.21%.
 
 ## Result (fill in after the run)
 

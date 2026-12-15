@@ -129,6 +129,24 @@ describe("image cache", () => {
     expect(kept).toHaveLength(CLOSED_DESIGN_IMAGES);
   });
 
+  it("keeps a photo two owners pin when one of them lets go", async () => {
+    const cache = await freshCache();
+    const [shared, previewOnly] = design("version", 2).map(
+      (photo) => photo.url
+    );
+    // The editor draws the shared photo; a version preview over it draws both
+    cache.pinImages("editor", [shared ?? ""]);
+    cache.pinImages("version:v1", [shared ?? "", previewOnly ?? ""]);
+    await cache.loadImage(shared ?? "");
+    await cache.loadImage(previewOnly ?? "");
+    cache.unpinImages("version:v1");
+    const later = design("later", CLOSED_DESIGN_IMAGES + 4);
+    await Promise.all(later.map((photo) => cache.loadImage(photo.url)));
+
+    expect(cache.getLoadedImage(shared ?? "")).toBeDefined();
+    expect(cache.getLoadedImage(previewOnly ?? "")).toBeUndefined();
+  });
+
   it("never drops a load still in flight", async () => {
     const cache = await freshCache();
     const held = Promise.withResolvers<undefined>();
