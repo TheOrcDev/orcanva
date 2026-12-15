@@ -31,6 +31,12 @@ const nextConfig: NextConfig = {
   ],
   // A self-contained server in .next/standalone, which the Docker image runs
   output: "standalone",
+  // The catalog faces export_png draws text with, and their licence (OFL.txt,
+  // NOTICE.txt), which must ship with them. Vercel doesn't trace public/
+  // into a function, and without the faces text becomes tofu boxes.
+  outputFileTracingIncludes: {
+    "/api/mcp": ["./public/catalog-fonts/*"],
+  },
   redirects: () => [
     {
       destination: `${SITE_URL}/:path*`,

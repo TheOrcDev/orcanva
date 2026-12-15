@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -8,13 +8,13 @@ import { isAdminSql } from "@/lib/auth/admin";
 import { ownerOfNewDesign } from "@/lib/auth/new-design";
 import { requireViewer } from "@/lib/auth/server";
 import { getDb } from "@/lib/db/client";
+import { deleteDesignWhere } from "@/lib/db/queries/delete-design";
 import { visibleTo } from "@/lib/db/queries/designs";
 import { duplicateDesignForViewer } from "@/lib/db/queries/duplicate";
 import { insertNewDesign } from "@/lib/db/queries/new-design";
 import {
   designElements,
   designPages,
-  designVersions,
   designVisibility,
   designs,
 } from "@/lib/db/schema";
@@ -26,7 +26,6 @@ import {
 import type { ResizedCopyInput } from "@/lib/document/element-input";
 import { createDocument } from "@/lib/document/factories";
 import { documentVersionFor, sortPages } from "@/lib/document/pages";
-import { purgeStorageCache } from "@/lib/storage/cdn";
 import { thumbnailKey } from "@/lib/storage/keys";
 import { copyObject, deleteObject } from "@/lib/storage/s3";
 
@@ -87,45 +86,21 @@ export const renameDesign = async (
 };
 
 // Its owner's, or any public one for an admin (canDeleteDesign). Its
-// versions go with it (the foreign key cascades), and so do their pictures.
-// RETURNING runs before the cascade, so it still sees them.
+// versions go with it (the foreign key cascades), and so do their pictures
+// (deleteDesignWhere).
 export const deleteDesign = async (id: string): Promise<void> => {
   const designId = z.uuid().parse(id);
   const viewer = await requireViewer();
-  const [row] = await getDb()
-    .delete(designs)
-    .where(
-      and(
-        eq(designs.id, designId),
-        or(
-          eq(designs.ownerId, viewer.id),
-          and(eq(designs.visibility, "public"), isAdminSql(viewer.id))
-        )
-      )
+  const deleted = await deleteDesignWhere(
+    designId,
+    or(
+      eq(designs.ownerId, viewer.id),
+      and(eq(designs.visibility, "public"), isAdminSql(viewer.id))
     )
-    .returning({
-      thumbnailKey: designs.thumbnailKey,
-      versionKeys: sql<string[] | null>`(
-        SELECT array_agg(${designVersions.thumbnailKey})
-        FROM ${designVersions}
-        WHERE ${designVersions.designId} = ${designs.id}
-          AND ${designVersions.thumbnailKey} IS NOT NULL
-      )`,
-    });
-  if (!row) {
+  );
+  if (!deleted) {
     throw new Error("Design not found");
   }
-
-  if (row.thumbnailKey) {
-    await deleteObject(row.thumbnailKey);
-  }
-  const versionKeys = row.versionKeys ?? [];
-  await Promise.allSettled(versionKeys.map((key) => deleteObject(key)));
-  // An admin may be taking it down for what it shows
-  await purgeStorageCache([
-    ...(row.thumbnailKey ? [row.thumbnailKey] : []),
-    ...versionKeys,
-  ]).catch(() => null);
   refreshStudio();
 };
 
