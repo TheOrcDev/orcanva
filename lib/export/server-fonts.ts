@@ -1,8 +1,12 @@
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { parse as parseOpenType } from "opentype.js";
 import type { Font } from "opentype.js";
+// The ES build, by path. opentype.js has no exports map, so Node and tsx
+// (the stdio MCP server) would load its UMD build, whose named exports Node
+// can't see: `import { parse } from "opentype.js"` crashed `pnpm mcp` on
+// startup. Bundlers already pick this same file from its "module" field.
+import { parse as parseOpenType } from "opentype.js/dist/opentype.mjs";
 
 import type { DesignDocument } from "@/lib/document/schema";
 import { fontStylesheetUrl, getFont, nearestWeight } from "@/lib/fonts/catalog";
@@ -21,7 +25,7 @@ export type LoadedFont = Font;
 
 const memory = new Map<string, Promise<LoadedFont | null>>();
 
-export const catalogFontFileName = (
+const catalogFontFileName = (
   fontId: string,
   weight: number,
   italic: boolean
@@ -38,17 +42,14 @@ const moduleDir = (): string | null => {
   return typeof dir === "string" ? dir : null;
 };
 
+// One copy of the bundled faces, in public/: the Docker image copies public/,
+// next.config.ts traces it into the /api/mcp function on Vercel, the stdio
+// server runs from the repo, and the site serves it at /catalog-fonts.
 const localFontDirs = (): string[] => {
-  const dirs = [
-    path.join(process.cwd(), "assets", "catalog-fonts"),
-    path.join(process.cwd(), "public", "catalog-fonts"),
-  ];
+  const dirs = [path.join(process.cwd(), "public", "catalog-fonts")];
   const here = moduleDir();
   if (here) {
-    dirs.push(
-      path.resolve(here, "..", "..", "assets", "catalog-fonts"),
-      path.resolve(here, "..", "..", "public", "catalog-fonts")
-    );
+    dirs.push(path.resolve(here, "..", "..", "public", "catalog-fonts"));
   }
   return [...new Set(dirs)];
 };

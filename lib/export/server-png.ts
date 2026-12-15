@@ -60,7 +60,7 @@ const backgroundSvg = (background: Background, size: Size): string => {
   return `<defs><linearGradient id="${id}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stops}</linearGradient></defs><rect width="${size.width}" height="${size.height}" fill="url(#${id})"/>`;
 };
 
-export type FontMap = ReadonlyMap<string, LoadedFont>;
+type FontMap = ReadonlyMap<string, LoadedFont>;
 
 const faceOf = (
   fontId: string,

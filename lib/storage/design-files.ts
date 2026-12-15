@@ -1,7 +1,7 @@
 import { purgeStorageCache } from "@/lib/storage/cdn";
 import { deleteObject } from "@/lib/storage/s3";
 
-export interface DesignFileKeys {
+interface DesignFileKeys {
   thumbnailKey: string | null;
   versionKeys: readonly string[];
 }

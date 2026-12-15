@@ -271,6 +271,58 @@ describe("patchElement", () => {
     });
   });
 
+  it("takes outline width and highlight padding in em, or px by font size", () => {
+    const element = text({ fontSize: 80, text: "Hi" });
+    expect(
+      patchElement(element, {
+        highlight: { color: "#ffd60a", padding: 0.3, radiusEm: 0.1 },
+        stroke: { color: "#000000", width: 0.08 },
+      })
+    ).toMatchObject({
+      highlight: { paddingEm: 0.3 },
+      stroke: { widthEm: 0.08 },
+    });
+    const fromPx = patchElement(element, {
+      highlight: { color: "#ffd60a", padding: 16, radiusEm: 0.1 },
+      stroke: { color: "#000000", width: 8 },
+    });
+    expect(fromPx).toMatchObject({
+      highlight: { paddingEm: 0.2 },
+      stroke: { widthEm: 0.1 },
+    });
+    expect(fromPx).not.toHaveProperty("stroke.width");
+    expect(fromPx).not.toHaveProperty("highlight.padding");
+    // The em name wins when both are given
+    expect(
+      patchElement(element, {
+        stroke: { color: "#000000", width: 8, widthEm: 0.02 },
+      })
+    ).toMatchObject({ stroke: { widthEm: 0.02 } });
+  });
+
+  it("converts px by the font size the same patch sets", () => {
+    const element = text({ fontSize: 80, text: "Hi" });
+    expect(
+      patchElement(element, {
+        fontSize: 160,
+        shadow: { blur: 16, color: "#000000", offsetX: 0, offsetY: 32 },
+      })
+    ).toMatchObject({
+      fontSize: 160,
+      shadow: { blurEm: 0.1, offsetXEm: 0, offsetYEm: 0.2 },
+    });
+  });
+
+  it("clears text effects with null", () => {
+    const element = patchElement(text({ fontSize: 80, text: "Hi" }), {
+      shadow: { blurEm: 0.1, color: "#000000", offsetXEm: 0, offsetYEm: 0.1 },
+      stroke: { color: "#000000", widthEm: 0.05 },
+    });
+    expect(
+      patchElement(element, { highlight: null, shadow: null, stroke: null })
+    ).toMatchObject({ highlight: null, shadow: null, stroke: null });
+  });
+
   it("keeps image and frame shadows in pixels", () => {
     const image = buildImage(
       { source: "https://example.com/x.png", type: "image", width: 400 },

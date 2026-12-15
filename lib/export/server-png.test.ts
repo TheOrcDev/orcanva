@@ -41,6 +41,74 @@ const renderInk = async (elements: DesignElement[]): Promise<number> => {
   return inkPixels(await renderPagePng(document));
 };
 
+interface Point {
+  x: number;
+  y: number;
+}
+
+// The mean position of the inked pixels, or null when there are none
+const inkCentroid = async (png: Uint8Array): Promise<Point | null> => {
+  const { data, info } = await sharp(png)
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  let count = 0;
+  let sumX = 0;
+  let sumY = 0;
+  for (let i = 0; i < data.length; i += info.channels) {
+    if ((data[i] ?? 0) + (data[i + 1] ?? 0) + (data[i + 2] ?? 0) < 250 * 3) {
+      const pixel = i / info.channels;
+      sumX += pixel % info.width;
+      sumY += Math.floor(pixel / info.width);
+      count += 1;
+    }
+  }
+  return count === 0 ? null : { x: sumX / count, y: sumY / count };
+};
+
+// Where Konva puts a point of a group turned `degrees` about its top-left
+const turnedAbout = (point: Point, pivot: Point, degrees: number): Point => {
+  const angle = (degrees * Math.PI) / 180;
+  const dx = point.x - pivot.x;
+  const dy = point.y - pivot.y;
+  return {
+    x: pivot.x + dx * Math.cos(angle) - dy * Math.sin(angle),
+    y: pivot.y + dx * Math.sin(angle) + dy * Math.cos(angle),
+  };
+};
+
+// Rotation turns the ink about the element's top-left, as in the editor.
+// Counting ink alone can't see a wrong pivot: rotating about the page
+// position (the old bug) moves a centred element without leaving the page.
+const expectTurnedAboutTopLeft = async (
+  element: DesignElement,
+  render: (elements: DesignElement[]) => Promise<Uint8Array>
+): Promise<void> => {
+  const upright = await inkCentroid(await render([element]));
+  const turned = await inkCentroid(
+    await render([{ ...element, rotation: 32 }])
+  );
+  expect(upright).not.toBeNull();
+  expect(turned).not.toBeNull();
+  if (!(upright && turned)) {
+    return;
+  }
+  const expected = turnedAbout(upright, element, 32);
+  // Antialiasing moves the centroid by a fraction of a pixel; the old pivot
+  // moved these elements by hundreds
+  expect(Math.hypot(turned.x - expected.x, turned.y - expected.y)).toBeLessThan(
+    3
+  );
+};
+
+const renderPng = (
+  elements: DesignElement[],
+  images?: ReadonlyMap<string, { bytes: Uint8Array; mimeType: string }>
+): Promise<Uint8Array> => {
+  const document = createDocument(PAGE);
+  document.elements = elements;
+  return renderPagePng(document, images);
+};
+
 const catalogDir = path.join(
   process.cwd(),
   "public",
@@ -123,7 +191,10 @@ const renderText = (font: string): Promise<Uint8Array> => {
 
 describe("export_png text", () => {
   // Missing-glyph tofu on a serverless box is ~180 dark pixels for this
-  // string; a real Anton "HELLO" is an order of magnitude more.
+  // string; a real Anton "HELLO" is an order of magnitude more. A machine
+  // with system fonts draws a fallback face instead of tofu, so there the
+  // family test below is the one that fails when the catalog faces don't
+  // load.
   const TOFU_MAX = 400;
 
   it("draws real glyphs, not tofu boxes", async () => {
@@ -169,6 +240,7 @@ describe("export_png rotation", () => {
     expect(atRest).toBeGreaterThan(200);
     expect(turned).toBeGreaterThan(200);
     expect(turned).toBeGreaterThan(atRest * 0.4);
+    await expectTurnedAboutTopLeft(upright, renderPng);
   });
 
   it("rotates shapes, text and stickers around the same origin", async () => {
@@ -192,6 +264,11 @@ describe("export_png rotation", () => {
       expect(upright).toBeGreaterThan(200);
       expect(turned).toBeGreaterThan(200);
     }
+    await Promise.all(
+      [box, graphic, text].map((element) =>
+        expectTurnedAboutTopLeft(element, renderPng)
+      )
+    );
   });
 
   it("keeps a rotated image on the page", async () => {
@@ -220,5 +297,8 @@ describe("export_png rotation", () => {
     const turned = await inkPixels(await renderPagePng(document, images));
     expect(atRest).toBeGreaterThan(200);
     expect(turned).toBeGreaterThan(200);
+    await expectTurnedAboutTopLeft(image, (elements) =>
+      renderPng(elements, images)
+    );
   });
 });

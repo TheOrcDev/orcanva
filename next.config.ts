@@ -31,10 +31,10 @@ const nextConfig: NextConfig = {
   ],
   // A self-contained server in .next/standalone, which the Docker image runs
   output: "standalone",
-  // Catalog TTFs export_png registers on the serverless function. Without
-  // this, Vercel traces skip assets/ and text becomes tofu boxes.
+  // The catalog faces export_png draws text with. Vercel doesn't trace
+  // public/ into a function, and without them text becomes tofu boxes.
   outputFileTracingIncludes: {
-    "/api/mcp": ["./assets/catalog-fonts/**/*", "./public/catalog-fonts/**/*"],
+    "/api/mcp": ["./public/catalog-fonts/*.ttf"],
   },
   redirects: () => [
     {

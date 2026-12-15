@@ -458,10 +458,7 @@ const emFrom = (
   return value;
 };
 
-export const canonicalizeShadow = (
-  shadow: unknown,
-  fontSize?: number
-): unknown => {
+const canonicalizeShadow = (shadow: unknown, fontSize?: number): unknown => {
   const record = asRecord(shadow);
   if (!record) {
     return shadow;
@@ -485,10 +482,7 @@ export const canonicalizeShadow = (
   return next;
 };
 
-export const canonicalizeStroke = (
-  stroke: unknown,
-  fontSize?: number
-): unknown => {
+const canonicalizeStroke = (stroke: unknown, fontSize?: number): unknown => {
   const record = asRecord(stroke);
   if (!record) {
     return stroke;
@@ -502,7 +496,7 @@ export const canonicalizeStroke = (
   return next;
 };
 
-export const canonicalizeHighlight = (
+const canonicalizeHighlight = (
   highlight: unknown,
   fontSize?: number
 ): unknown => {
@@ -519,7 +513,7 @@ export const canonicalizeHighlight = (
   return next;
 };
 
-export const canonicalizeElementChanges = (
+const canonicalizeElementChanges = (
   changes: Record<string, unknown>,
   fontSize?: number
 ): Record<string, unknown> => {
