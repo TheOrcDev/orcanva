@@ -1,4 +1,5 @@
 import type { DesignDocument } from "@/lib/document/schema";
+import { drawsPicture } from "@/lib/editor/draws-picture";
 import { findDevice } from "@/lib/mockups/catalog";
 
 // The pictures a page's export draws, so preparing it fetches nothing it
@@ -12,8 +13,7 @@ export const drawnPictureIds = (document: DesignDocument): string[] => {
       (element.type === "image" ||
         element.type === "frame" ||
         element.type === "mockup") &&
-      element.visible &&
-      element.opacity > 0 &&
+      drawsPicture(element) &&
       element.assetId &&
       (element.type !== "mockup" || findDevice(element.deviceId))
     ) {

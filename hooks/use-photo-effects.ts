@@ -1,7 +1,7 @@
 "use client";
 
 import type Konva from "konva";
-import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 
 import { useEditor } from "@/components/editor/editor-store-context";
@@ -211,7 +211,11 @@ export const usePhotoEffects = (
     );
   }, [image, missing, paintKey, shapeKey, shapeRef, status, visible]);
 
-  useEffect(() => {
+  // Its work is cancelled as the node unmounts, in that same commit (before
+  // passive effects or the next frame), so a node that's gone (its element
+  // hidden or made fully transparent, an off-screen page drawn) never holds
+  // an export
+  useLayoutEffect(() => {
     const canvases = canvasesRef.current;
     return () => {
       photoEffectsScheduler.release(canvases);

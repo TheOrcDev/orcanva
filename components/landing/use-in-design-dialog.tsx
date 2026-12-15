@@ -4,6 +4,7 @@ import { RiAddLine, RiImageLine } from "@remixicon/react";
 import Image from "next/image";
 import { useEffect, useState } from "react";
 
+import { UNKEPT_MESSAGE } from "@/components/landing/handoff-flow";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -59,6 +60,19 @@ const useRecentDesigns = (): Designs => {
 // new design
 type Destination = string | null;
 
+// How a choice ended without leaving the dialog: "unkept" when the browser
+// wouldn't keep the picture for the editor, which stays on the page; the
+// viewer can go on without it. Otherwise "left": on the way, or the dialog
+// closed.
+export type Choosing = "left" | "unkept";
+
+// Goes to `destination`, with the picture or (`withPicture: false`, the
+// viewer's explicit choice) only the device
+type OnChoose = (
+  destination: Destination,
+  withPicture: boolean
+) => Promise<Choosing>;
+
 // The picture the mockup takes: the one showing ("ready"), one still being
 // taken back after signing up ("waiting": nothing can be chosen yet, or the
 // design would get an empty mockup), one that didn't come back ("lost"), or
@@ -81,7 +95,7 @@ const Choices = ({
   onChoosePicture,
 }: {
   picture: HandoffPicture;
-  onChoose: (destination: Destination) => Promise<void>;
+  onChoose: OnChoose;
   onChoosePicture: () => void;
 }) => {
   const designs = useRecentDesigns();
@@ -90,6 +104,11 @@ const Choices = ({
   const [leaving, setLeaving] = useState<string | null>(null);
   // The last choice didn't get there (the new design couldn't be made)
   const [failed, setFailed] = useState(false);
+  // Where the last choice was going when the browser wouldn't keep the
+  // picture, for "Continue without the picture"
+  const [unkept, setUnkept] = useState<{ destination: Destination } | null>(
+    null
+  );
 
   // Back from the editor out of the back/forward cache brings this state
   // back as it was left, tiles disabled; the viewer can choose again
@@ -107,16 +126,27 @@ const Choices = ({
   const disabled = waiting || leaving !== null;
   const missing = MISSING_MESSAGES[picture];
 
-  const choose = (destination: Destination) => {
+  const choose = (destination: Destination, withPicture = true) => {
     if (disabled) {
       return;
     }
     setLeaving(destination ?? NEW_DESIGN);
     setFailed(false);
-    onChoose(destination).catch(() => {
-      setLeaving(null);
-      setFailed(true);
-    });
+    setUnkept(null);
+    const go = async () => {
+      try {
+        // Unless the picture stays, the next page is on its way or the
+        // dialog closed
+        if ((await onChoose(destination, withPicture)) === "unkept") {
+          setLeaving(null);
+          setUnkept({ destination });
+        }
+      } catch {
+        setLeaving(null);
+        setFailed(true);
+      }
+    };
+    go().catch(() => null);
   };
 
   return (
@@ -142,6 +172,22 @@ const Choices = ({
             onClick={onChoosePicture}
           >
             Choose your picture
+          </Button>
+        </div>
+      ) : null}
+      {unkept ? (
+        <div
+          role="alert"
+          className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p className="text-destructive">{UNKEPT_MESSAGE}</p>
+          <Button
+            variant="outline"
+            className="shrink-0"
+            disabled={disabled}
+            onClick={() => choose(unkept.destination, false)}
+          >
+            Continue without the picture
           </Button>
         </div>
       ) : null}
@@ -225,8 +271,10 @@ const Choices = ({
 // "Use in a design": a new design made for the mockup (null), or one of
 // the viewer's recent ones (its id). `onChoose` keeps the picture for the
 // editor and goes there, or closes the dialog when the picture can't go; a
-// rejection lets the viewer choose again. `onChoosePicture` closes it to
-// pick the picture again, when it's "lost" or "unreadable".
+// picture the browser wouldn't keep ("unkept") stays, and the dialog
+// offers to go on without it; a rejection lets the viewer choose again.
+// `onChoosePicture` closes it to pick the picture again, when it's "lost"
+// or "unreadable".
 export const UseInDesignDialog = ({
   open,
   picture,
@@ -237,7 +285,7 @@ export const UseInDesignDialog = ({
   open: boolean;
   picture: HandoffPicture;
   onOpenChange: (open: boolean) => void;
-  onChoose: (destination: Destination) => Promise<void>;
+  onChoose: OnChoose;
   onChoosePicture: () => void;
 }) => (
   <Dialog open={open} onOpenChange={onOpenChange}>

@@ -95,6 +95,21 @@ describe("createEffectsScheduler", () => {
     expect(await isSettled(again)).toBe(true);
   });
 
+  it("doesn't wait for work cancelled before its frame came", async () => {
+    const frames = manualFrames();
+    const scheduler = createEffectsScheduler(frames.request);
+    const gone = {};
+    const work = vi.fn(() => false);
+    scheduler.request(gone, work);
+    const settled = scheduler.settled(60_000);
+    // Its node unmounted (see usePhotoEffects)
+    scheduler.release(gone);
+    expect(await isSettled(settled)).toBe(true);
+    frames.next();
+    expect(work).not.toHaveBeenCalled();
+    expect(frames.pending()).toBe(0);
+  });
+
   it("stops waiting after the timeout, and survives failing work", async () => {
     vi.useFakeTimers();
     const frames = manualFrames();

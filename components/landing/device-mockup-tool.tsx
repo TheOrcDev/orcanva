@@ -12,6 +12,14 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { DragEvent, ReactNode } from "react";
 
 import {
+  UNKEPT_MESSAGE,
+  goToDesign,
+  pickerStep,
+  stashPicture,
+  viewerOf,
+} from "@/components/landing/handoff-flow";
+import type { Stashed } from "@/components/landing/handoff-flow";
+import {
   ImageDropZone,
   useObjectUrl,
 } from "@/components/landing/image-drop-zone";
@@ -33,8 +41,12 @@ import type {
   RestoringEvent,
 } from "@/components/landing/picture-requests";
 import { UseInDesignDialog } from "@/components/landing/use-in-design-dialog";
-import type { HandoffPicture } from "@/components/landing/use-in-design-dialog";
+import type {
+  Choosing,
+  HandoffPicture,
+} from "@/components/landing/use-in-design-dialog";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { createMockupDesign } from "@/lib/actions/mockups";
 import { authClient } from "@/lib/auth/client";
 import { signUpUrl } from "@/lib/auth/redirect";
@@ -178,6 +190,12 @@ const save = (blob: Blob, name: string) => {
   setTimeout(() => URL.revokeObjectURL(url), SAVE_URL_LIFETIME);
 };
 
+// Signing up without the picture: back from it, the dialog says the
+// picture didn't come back ("lost"), as for any stash that's gone
+const signUpWithout = (shown: DeviceMockup) => {
+  window.location.assign(signUpUrl(mockupPagePath(shown.id, { use: true })));
+};
+
 // The device with its sample screen, where the photo will go
 const DevicePreview = ({ device }: { device: DeviceMockup }) => (
   <div className="flex min-w-0 flex-1 flex-col gap-3">
@@ -199,10 +217,14 @@ export const DeviceMockupTool = () => {
   const dropZone = useRef<ImageDropZoneHandle>(null);
   const region = useRef<HTMLElement>(null);
   const [state, setState] = useState<State>(INITIAL);
-  const [dialogOpen, setDialogOpen] = useState(false);
+  // The viewer asked for "Use in a design" and hasn't closed it: the
+  // picker once the session says they're signed in, sign-up for a guest
+  // (pickerStep)
+  const [asked, setAsked] = useState(false);
   const session = authClient.useSession();
-  const signedIn = Boolean(session.data?.user);
-  const isGuest = !(signedIn || session.isPending);
+  const viewer = viewerOf(session);
+  const signedIn = viewer === "signed-in";
+  const step = pickerStep(asked, viewer);
 
   const search = useSyncExternalStore(subscribeSearch, readSearch, noSearch);
   // An unknown id shows the gallery
@@ -404,6 +426,7 @@ export const DeviceMockupTool = () => {
   };
 
   const allMockups = () => {
+    setAsked(false);
     moveFocus.current = true;
     showDevice(null);
     setState((current) => ({ ...current, error: null, notice: null }));
@@ -412,6 +435,7 @@ export const DeviceMockupTool = () => {
   // Back to the prompt on the same mockup
   const another = () => {
     opening.cancel();
+    setAsked(false);
     if (state.photo) {
       URL.revokeObjectURL(state.photo.url);
     }
@@ -470,7 +494,7 @@ export const DeviceMockupTool = () => {
       // takes the viewer anywhere
       leaving.current += 1;
     }
-    setDialogOpen(open);
+    setAsked(open);
     if (resumeUse && device) {
       showDevice(device.id);
     }
@@ -504,77 +528,108 @@ export const DeviceMockupTool = () => {
   }, []);
 
   // Keeps the picture for the page `token` goes to, or without one (one
-  // that didn't come back, which the dialog said) just the device, for an
-  // empty mockup: the editor changes a design only for a stash, never for
-  // a link alone. False when the editor couldn't take the picture: it
-  // stays here, with a note (one pasted while the dialog was open).
-  // Without IndexedDB nothing is stashed, and a new design keeps the empty
-  // mockup it was made with while one of the viewer's gets none.
-  const stash = async (token: string, deviceId: string): Promise<boolean> => {
-    const entry = pictureToHandOn();
-    if (entry && !fitsInDesign(entry.blob)) {
-      refuseTooLarge();
-      return false;
-    }
-    await stashMockup(token, entry ?? { blob: null, deviceId }).catch(
-      () => null
+  // that didn't come back, which the dialog said, or `withPicture: false`,
+  // the viewer going on without one the browser wouldn't keep) just the
+  // device, for an empty mockup: the editor changes a design only for a
+  // stash, never for a link alone. A picture the editor couldn't take
+  // stays here, with a note (one pasted while the dialog was open); one
+  // the browser wouldn't keep ("unkept") stays too, for the caller to say
+  // so. Without IndexedDB a device alone isn't stashed, and a new design
+  // keeps the empty mockup it was made with while one of the viewer's gets
+  // none.
+  const stash = async (
+    token: string,
+    deviceId: string,
+    withPicture: boolean
+  ): Promise<Stashed> => {
+    const stashed = await stashPicture(
+      token,
+      deviceId,
+      withPicture ? pictureToHandOn() : null,
+      stashMockup
     );
-    return true;
+    if (stashed === "too-large") {
+      refuseTooLarge();
+    }
+    return stashed;
   };
 
   // Stashes the picture and goes to the design, `null` for a new one made
-  // for it. A design that can't be made rejects, so the dialog lets the
-  // viewer try again.
-  const leave = async (designId: string | null) => {
+  // for it, unless the dialog closes first (goToDesign). A design that
+  // can't be made rejects, so the dialog lets the viewer try again.
+  const leave = async (
+    designId: string | null,
+    withPicture: boolean
+  ): Promise<Choosing> => {
     if (!device) {
-      return;
+      return "left";
     }
+    const shown = device;
     leaving.current += 1;
     const choice = leaving.current;
     const token = handoffToken.current ?? newHandoffToken();
     handoffToken.current = token;
-    if (!(await stash(token, device.id))) {
-      return;
-    }
-    let destination = designId;
-    if (destination === null) {
-      const made = await createMockupDesign({
-        deviceId: device.id,
-        handoff: token,
-      });
-      destination = made.id;
-    }
-    if (choice !== leaving.current) {
-      return;
-    }
-    if (resumeUse) {
-      keepDialog(true);
-    }
-    window.location.assign(mockupDesignPath(destination, device.id, token));
+    const left = await goToDesign({
+      create: () => createMockupDesign({ deviceId: shown.id, handoff: token }),
+      destination: designId,
+      go: (destination) => {
+        if (resumeUse) {
+          keepDialog(true);
+        }
+        window.location.assign(mockupDesignPath(destination, shown.id, token));
+      },
+      isCurrent: () => choice === leaving.current,
+      stash: () => stash(token, shown.id, withPicture),
+    });
+    return left === "unkept" ? "unkept" : "left";
   };
 
   // Guests sign up first and come back to the dialog with their picture,
-  // under a token of its own
+  // under a token of its own. One the browser wouldn't keep stays here,
+  // with a note and the way to sign up without it.
   const signUpFirst = async (shown: DeviceMockup) => {
     const token = newHandoffToken();
-    if (await stash(token, shown.id)) {
+    const stashed = await stash(token, shown.id, true);
+    if (stashed === "stashed") {
       window.location.assign(
         signUpUrl(mockupPagePath(shown.id, { handoff: token, use: true }))
       );
+    } else if (stashed === "unkept") {
+      setState((current) => ({ ...current, notice: UNKEPT_MESSAGE }));
     }
   };
 
-  const openUseInDesign = (shown: DeviceMockup) => {
+  // A guest (or a picker left open when the session turns out to have no
+  // user) goes to sign-up once the session says so; until then the button
+  // waits (pickerStep)
+  const startSignUp = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    startSignUp.current = () => {
+      keepDialog(false);
+      if (device) {
+        signUpFirst(device).catch(() => null);
+      }
+    };
+  });
+  useEffect(() => {
+    if (step === "signing-up") {
+      startSignUp.current?.();
+    }
+  }, [step]);
+
+  const openUseInDesign = () => {
     if (state.photo && !fitsInDesign(state.photo.file)) {
       refuseTooLarge();
       return;
     }
-    if (isGuest) {
-      signUpFirst(shown).catch(() => null);
-      return;
+    if (!asked) {
+      handoffToken.current = null;
     }
-    handoffToken.current = null;
-    setDialogOpen(true);
+    // Trying again after the browser wouldn't keep the picture
+    setState((current) =>
+      current.notice === UNKEPT_MESSAGE ? { ...current, notice: null } : current
+    );
+    setAsked(true);
   };
 
   // One element around every view, which stays as they swap: what focus
@@ -648,9 +703,14 @@ export const DeviceMockupTool = () => {
       <Button
         variant="secondary"
         className="col-span-2 w-full lg:col-span-1"
-        onClick={() => openUseInDesign(device)}
+        aria-busy={step === "waiting"}
+        onClick={openUseInDesign}
       >
-        <RiArtboard2Line data-icon="inline-start" />
+        {step === "waiting" ? (
+          <Spinner aria-hidden data-icon="inline-start" />
+        ) : (
+          <RiArtboard2Line data-icon="inline-start" />
+        )}
         Use in a design
       </Button>
       {state.notice ? (
@@ -660,6 +720,15 @@ export const DeviceMockupTool = () => {
         >
           {state.notice}
         </p>
+      ) : null}
+      {state.notice === UNKEPT_MESSAGE ? (
+        <Button
+          variant="outline"
+          className="col-span-2 w-full lg:col-span-1"
+          onClick={() => signUpWithout(device)}
+        >
+          Sign up without the picture
+        </Button>
       ) : null}
     </div>
   ) : (
@@ -719,7 +788,7 @@ export const DeviceMockupTool = () => {
         )}
       </div>
       <UseInDesignDialog
-        open={dialogOpen || (resumeUse && signedIn)}
+        open={step === "choosing" || (resumeUse && signedIn)}
         picture={handoffPicture()}
         onOpenChange={keepDialog}
         onChoose={leave}
