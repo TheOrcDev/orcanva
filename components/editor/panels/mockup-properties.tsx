@@ -20,6 +20,7 @@ import {
   DevicePreviews,
 } from "@/components/editor/panels/mockups-panel";
 import { PanelSection } from "@/components/editor/panels/panel-section";
+import { PhotoEffectsProperties } from "@/components/editor/panels/photo-effects-properties";
 import { Button } from "@/components/ui/button";
 import {
   requestSidebarTab,
@@ -44,7 +45,11 @@ const ACCEPT = Object.keys(UPLOAD_MIME_TYPES).join(",");
 // The sidebar tab "Replace picture" opens
 const UPLOADS_TAB = "uploads";
 
-export const MockupProperties = ({ element }: { element: MockupElement }) => {
+export const MockupPictureProperties = ({
+  element,
+}: {
+  element: MockupElement;
+}) => {
   const store = useEditorStoreApi();
   const device = findDevice(element.deviceId);
   const { assetId, locked } = element;
@@ -55,15 +60,6 @@ export const MockupProperties = ({ element }: { element: MockupElement }) => {
   );
   const filled = assetId !== null;
 
-  // Same centre and width; the picture covers the new screen. The device
-  // showing stays as it is, framing and all. These keep an adjustment of
-  // the picture under way first, so cancelling it leaves them.
-  const switchTo = (next: DeviceMockup) => {
-    if (next.id === element.deviceId) {
-      return;
-    }
-    changeAfterAdjusting(store, (doc) => switchDevice(doc, element.id, next));
-  };
   const choosePicture = () => {
     store.getState().finishCrop(true);
     requestSidebarTab(UPLOADS_TAB, element.id);
@@ -125,13 +121,38 @@ export const MockupProperties = ({ element }: { element: MockupElement }) => {
         )}
         <p className="text-muted-foreground text-xs">
           {filled
-            ? "Double-click the mockup to adjust its picture, or drop another image on it to replace it."
-            : "Drop an image from Uploads or your computer onto the mockup to fill its screen."}
+            ? "Double-click the mockup to adjust its picture."
+            : "Choose Add picture to use an upload or a file from your device."}
         </p>
       </PanelSection>
       {/* An admin's Delete for everyone, as images and frames have it: an
           upload shown only in a mockup can be taken down too */}
       {assetId ? <DeleteImageEverywhere assetId={assetId} /> : null}
+    </>
+  );
+};
+
+export const MockupAppearanceProperties = ({
+  element,
+}: {
+  element: MockupElement;
+}) => {
+  const store = useEditorStoreApi();
+  const device = findDevice(element.deviceId);
+  const { locked } = element;
+  // Same centre and width; the picture covers the new screen. The device
+  // showing stays as it is, framing and all. These keep an adjustment of
+  // the picture under way first, so cancelling it leaves them.
+  const switchTo = (next: DeviceMockup) => {
+    if (next.id === device?.id) {
+      return;
+    }
+    changeAfterAdjusting(store, (doc) => switchDevice(doc, element.id, next));
+  };
+
+  return (
+    <>
+      {device ? <PhotoEffectsProperties element={element} /> : null}
       <PanelSection title="Device">
         {DEVICE_GROUPS.map((group) => (
           <DevicePreviews
@@ -139,7 +160,7 @@ export const MockupProperties = ({ element }: { element: MockupElement }) => {
             devices={group.devices}
             disabled={locked}
             label={group.title}
-            selectedId={element.deviceId}
+            selectedId={device?.id}
             onPick={switchTo}
           />
         ))}
@@ -179,6 +200,33 @@ export const useMockupPictureTarget = (): MockupElement | undefined => {
   });
 };
 
+// On phones the Edit tab holds the mockup controls. Keep the directions
+// outside the zoomed canvas, including when the device is only a few px wide.
+export const MobileMockupHint = () => {
+  const target = usePictureTarget();
+  const show = useEditor((state) => {
+    const [id] = state.selectedIds;
+    if (!id || state.selectedIds.length !== 1 || id === target) {
+      return false;
+    }
+    const element = findElement(selectDocument(state), id);
+    return (
+      element?.type === "mockup" &&
+      element.visible &&
+      !element.locked &&
+      !element.assetId
+    );
+  });
+  return show ? (
+    <p
+      aria-live="polite"
+      className="bg-background shrink-0 border-t px-3 py-1.5 text-center text-sm"
+    >
+      Tap Edit, then Add picture.
+    </p>
+  ) : null;
+};
+
 // Over the Uploads panel while it picks a picture for a mockup: how to put
 // one on it, and a button that uploads one straight onto it (a phone can't
 // drag from the panel, but tapping a picture below fills it too). A hidden
@@ -195,7 +243,7 @@ export const MockupPictureHint = () => {
   let hint = "Unlock the mockup to put a picture on it.";
   if (takes) {
     hint = mockup.visible
-      ? "Click a picture below to put it on the mockup, drag one onto it, or upload one for it."
+      ? "Click a picture below to put it on the mockup, or upload one for it."
       : "Click a picture below to put it on the hidden mockup, or upload one for it.";
   }
   return (

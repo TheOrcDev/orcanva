@@ -6,7 +6,7 @@ import type {
   DesignElement,
   GraphicElement,
   LinearElement,
-  PhotoElement,
+  EffectElement,
   TableElement,
   TextElement,
 } from "@/lib/document/schema";
@@ -63,7 +63,7 @@ const tableColors = (table: TableElement): Colors => {
 
 // An empty frame draws no effects; a zero-size outline or glow and a shadow
 // right behind the photo don't show
-const photoColors = (photo: PhotoElement): Colors => {
+const photoColors = (photo: EffectElement): Colors => {
   if (photo.type === "frame" && !photo.assetId) {
     return [];
   }
@@ -101,6 +101,7 @@ const elementColors = (element: DesignElement): Colors => {
     case "arrow": {
       return lineColors(element);
     }
+    case "mockup":
     case "image":
     case "frame": {
       return photoColors(element);
@@ -110,10 +111,6 @@ const elementColors = (element: DesignElement): Colors => {
     }
     case "table": {
       return tableColors(element);
-    }
-    case "mockup": {
-      // The device art and its picture are pictures, not paint
-      return [];
     }
     default: {
       // Unreachable while every type is listed; a new one fails to compile

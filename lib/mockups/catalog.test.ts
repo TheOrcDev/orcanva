@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 
 import type { Size } from "@/lib/document/geometry";
@@ -81,6 +82,32 @@ describe("device catalog", () => {
     expect(findDevice("not-a-device")).toBeUndefined();
   });
 
+  it("offers distinct new views and resolves old designs without a duplicate tile", () => {
+    expect(DEVICES.some((device) => device.id === "laptop-open")).toBe(false);
+    const retired = findDevice("laptop-open");
+    expect(retired?.id).toBe("laptop-open");
+    expect(retired?.bounds).toEqual({
+      height: 928,
+      width: 1183,
+      x: 185,
+      y: 147,
+    });
+    if (!retired) {
+      throw new Error("Missing legacy laptop");
+    }
+    for (const file of [retired.base, retired.mask, retired.overlay]) {
+      expect(webpSize(onDisk(file))).toEqual(retired.size);
+    }
+    for (const id of [
+      "phone-side",
+      "phone-isometric",
+      "laptop-left",
+      "laptop-above",
+    ]) {
+      expect(findDevice(id)?.id).toBe(id);
+    }
+  });
+
   it("gives each device a finite screen and its four pictures", () => {
     for (const device of DEVICES) {
       expect(device.screenAspect).toBeGreaterThan(0);
@@ -117,6 +144,32 @@ describe("device catalog", () => {
       }
     }
   });
+
+  it.each(DEVICES)(
+    "bounds $id at the outermost visible pixels of the shipped layer",
+    async (device) => {
+      const { data, info } = await sharp(onDisk(device.base))
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const columns = new Uint8Array(info.width);
+      const rows = new Uint8Array(info.height);
+      for (let i = 0; i < info.height * info.width; i += 1) {
+        if (data[i * 4 + 3]) {
+          columns[i % info.width] = 1;
+          rows[Math.floor(i / info.width)] = 1;
+        }
+      }
+      const x = columns.indexOf(1);
+      const y = rows.indexOf(1);
+      expect(device.bounds, device.id).toEqual({
+        height: rows.lastIndexOf(1) - y + 1,
+        width: columns.lastIndexOf(1) - x + 1,
+        x,
+        y,
+      });
+    }
+  );
 
   it("keeps previews small, at the device's proportions", () => {
     for (const device of DEVICES) {

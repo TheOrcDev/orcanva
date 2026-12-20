@@ -212,6 +212,9 @@ const scaleElementEvenly = <T extends DesignElement>(
       );
       return {
         ...next,
+        ...(next.type === "mockup"
+          ? scalePhotoEffects(next, bounded.width / next.width)
+          : {}),
         ...bounded,
         x: x + shift.x,
         y: y + shift.y,

@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 import { TABS } from "@/components/editor/editor-sidebar";
 import type { SidebarTab } from "@/components/editor/editor-sidebar";
 import { useEditor } from "@/components/editor/editor-store-context";
+import { MobileMockupHint } from "@/components/editor/panels/mockup-properties";
 import { SelectedProperties } from "@/components/editor/panels/properties-panel";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -34,12 +35,16 @@ export const MobileToolPanel = ({
   open: string;
   onClose: () => void;
 }) => {
-  const hasSelection = useEditor((state) => state.selectedIds.length > 0);
+  const selectedIds = useEditor((state) => state.selectedIds);
   const tab = MOBILE_TABS.find((item) => item.value === open);
   if (!tab) {
     return null;
   }
-  const title = tab === EDIT && !hasSelection ? "Page" : tab.label;
+  const title = tab === EDIT && selectedIds.length === 0 ? "Page" : tab.label;
+  // Start Edit at the top for a new selection. Keep the picker scrolled
+  // to the chosen item as selections change.
+  const viewportKey =
+    tab === EDIT ? JSON.stringify([tab.value, ...selectedIds]) : tab.value;
 
   return (
     <section
@@ -61,7 +66,7 @@ export const MobileToolPanel = ({
           <RiArrowDownSLine />
         </Button>
       </header>
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea key={viewportKey} className="min-h-0 flex-1">
         <div className="flex flex-col gap-6 p-4">{tab.panel}</div>
       </ScrollArea>
     </section>
@@ -93,39 +98,42 @@ export const MobileTabBar = ({
   }, [onOpenChange, request]);
 
   return (
-    <nav
-      aria-label="Tools"
-      className="bg-background flex shrink-0 overflow-x-auto border-t p-1"
-    >
-      <ToggleGroup
+    <>
+      {open === EDIT_TAB ? null : <MobileMockupHint />}
+      <nav
         aria-label="Tools"
-        spacing={0.5}
-        className="w-full"
-        value={open ? [open] : []}
-        onValueChange={(value) => {
-          const [next = null] = value;
-          // Leaving or closing the panel ends a "Replace picture"; opening
-          // Uploads by hand never picks for a mockup
-          endPictureTarget();
-          onOpenChange(next);
-        }}
+        className="bg-background flex shrink-0 overflow-x-auto border-t p-1"
       >
-        {MOBILE_TABS.map((tab) => {
-          const label = tab === EDIT && !hasSelection ? "Page" : tab.label;
-          return (
-            <ToggleGroupItem
-              key={tab.value}
-              value={tab.value}
-              aria-label={label}
-              className="relative h-14 min-w-15 flex-1 flex-col"
-            >
-              <tab.icon />
-              <span className="text-xs">{label}</span>
-              {tab.badge}
-            </ToggleGroupItem>
-          );
-        })}
-      </ToggleGroup>
-    </nav>
+        <ToggleGroup
+          aria-label="Tools"
+          spacing={0.5}
+          className="w-full"
+          value={open ? [open] : []}
+          onValueChange={(value) => {
+            const [next = null] = value;
+            // Leaving or closing the panel ends a "Replace picture"; opening
+            // Uploads by hand never picks for a mockup
+            endPictureTarget();
+            onOpenChange(next);
+          }}
+        >
+          {MOBILE_TABS.map((tab) => {
+            const label = tab === EDIT && !hasSelection ? "Page" : tab.label;
+            return (
+              <ToggleGroupItem
+                key={tab.value}
+                value={tab.value}
+                aria-label={label}
+                className="relative h-14 min-w-15 flex-1 flex-col"
+              >
+                <tab.icon />
+                <span className="text-xs">{label}</span>
+                {tab.badge}
+              </ToggleGroupItem>
+            );
+          })}
+        </ToggleGroup>
+      </nav>
+    </>
   );
 };

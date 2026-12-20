@@ -8,6 +8,7 @@ import {
 } from "@/components/editor/editor-store-context";
 import { PanelSection } from "@/components/editor/panels/panel-section";
 import { useInsertElement } from "@/hooks/use-insert-element";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { createMockupElement } from "@/lib/document/factories";
 import type { ImageElement } from "@/lib/document/schema";
 import { findElement } from "@/lib/editor/document-ops";
@@ -101,11 +102,13 @@ export const MockupsPanel = () => {
   const insert = useInsertElement();
   const image = useEditor(selectedImage);
 
-  let hint =
-    "Pick a device to add it to the page, then drop an image on its screen. Select an image first to put it on the device.";
+  const isMobile = useIsMobile();
+  let hint = isMobile
+    ? "Pick a device, then tap Edit and Add picture. You can also select an image on the page first."
+    : "Pick a device, then choose Add picture. You can also select an image on the page first.";
   if (image) {
     hint = mockupDropsLook(image)
-      ? "Pick a device to put the selected image on its screen. The device shows the picture without its mirroring, filter or effects."
+      ? "Pick a device to put the selected image on its screen. The device shows the picture without its mirroring or filter."
       : "Pick a device to put the selected image on its screen.";
   }
 

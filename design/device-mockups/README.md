@@ -1,6 +1,6 @@
 # Mockups
 
-The art behind `/mockups` and the editor's Mockups panel. Every mockup the site ships is drawn by Google's Nano Banana 3 and measured by `scripts/generate-device-mockup.ts`.
+The art behind `/mockups` and the editor's Mockups panel. The original views were drawn by Google's Nano Banana 3 and measured by `scripts/generate-device-mockup.ts`. Four more views use the Blender workflow below. The build records the bounds of the visible pixels of each base layer in `devices.json`. The editor uses these bounds for placement, effects and selection. The standalone tool keeps the full render.
 
 ## The source art lives outside the repository
 
@@ -10,8 +10,8 @@ Git holds only what the site ships (`public/mockup-files/`) and the small files 
 
 | What | Where |
 | --- | --- |
-| The list the site ships, in order, with labels | `catalog.json` |
-| The prompt each mockup was drawn from | `prompts/<id>.txt` |
+| The list the site ships, including the retired `laptop-open` art for existing designs and links | `catalog.json` |
+| Prompts for the generated views | `prompts/<id>.txt` |
 | Each mockup's source and layers | `renders/<id>/` (outside the repository, see above) |
 | What the page and the editor load | `public/mockup-files/<id>/{base,mask,overlay,preview}.webp` |
 | What the code reads (generated) | `lib/mockups/devices.json`, through `lib/mockups/catalog.ts` |
@@ -51,13 +51,13 @@ Rerunning costs nothing: the script reuses `source.png`, and `screen-off.png` wh
 
 Generated pictures carry Google's invisible SynthID watermark.
 
-## The Blender renders (reference)
+## The Blender renders
 
 The files this section uses (`blender/`, `sources/`, `affinity/`) are in the copy kept outside the repository.
 
-`blender/<view>/` holds the four views rendered from the CC0 [Grab3D smartphone](https://grab3d.com/models/electronics/smartphone/) and [Grab3D laptop](https://grab3d.com/models/electronics/laptop/) models (licences in `sources/`), with their own materials, lighting, and screen geometry. `affinity/<view>/` holds layered Affinity documents made from them. Neither ships any more.
+`blender/<view>/` holds the views rendered from the CC0 [Grab3D smartphone](https://grab3d.com/models/electronics/smartphone/) and [Grab3D laptop](https://grab3d.com/models/electronics/laptop/) models (licences in `sources/`), with their own materials, lighting, and screen geometry. `affinity/<view>/` holds layered Affinity documents made from them. The catalog uses `phone-side`, `phone-isometric`, `laptop-left` and `laptop-above`. The Blender front and angle views are for reference.
 
-To re-render: `/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python scripts/render-real-device-mockups.py` (`MOCKUP_DEVICE=phone-angle` renders one view). It writes the same passes and `metadata.json` into `blender/<view>/`. To ship one again, copy its folder into `renders/`.
+To re-render: `/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python scripts/render-real-device-mockups.py` (`MOCKUP_DEVICE=phone-angle` renders one view). It writes the same passes and `metadata.json` into `blender/<view>/`. To rebuild a catalog view, copy its `base.png`, `mask.png`, `glass.png` and `metadata.json` into `renders/<view>/`, then run `pnpm mockups:build <view>`. Keep the scenes and source layers in the ignored directories.
 
 To rebuild the Affinity documents: run `node scripts/prepare-real-device-mockups.mjs`, which copies the layers to `~/Desktop/Orcanva Mockups/` (Affinity's scripting can only read the Desktop). Refresh `METADATA` in `create-affinity-mockups.js` from `blender/metadata.json` and run that script through Affinity's MCP `execute_script` tool. Then run `node scripts/install-real-device-mockups.mjs` to copy the documents and exports into `affinity/<view>/`. The two laptop documents predate the 2026-12-14 fix that centred the laptop's screen on its lid.
 

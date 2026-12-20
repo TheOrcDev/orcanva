@@ -3,11 +3,13 @@
 // whether that's ready to download (undrawn.ts). useMockupCanvas runs it
 // whenever the mockup's look changes; it's apart from the hook so it can
 // be tested without React or a DOM.
-import type { Size } from "@/lib/document/geometry";
+import { cropToPixels } from "@/lib/document/crop";
+import type { Rect, Size } from "@/lib/document/geometry";
 import type { ImageCrop } from "@/lib/document/schema";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
 import { compositeKey } from "@/lib/mockups/composites";
 import type { CompositeCache } from "@/lib/mockups/composites";
+import { deviceCrop } from "@/lib/mockups/device-box";
 import type { DeviceImages, MockupSources } from "@/lib/mockups/render";
 import {
   isUndrawnMockup,
@@ -18,6 +20,8 @@ import type { CompositeState, PictureState } from "@/lib/mockups/undrawn";
 
 export interface MockupComposite {
   canvas: HTMLCanvasElement;
+  // The window on the pixels currently in the canvas, kept until repaint.
+  paintedCrop: Rect | null;
   // What it shows, or is about to
   sources: MockupSources | null;
   size: Size;
@@ -38,6 +42,7 @@ export interface HeldComposite {
 
 // What it needs of the node's Konva.Image
 export interface CompositeNode {
+  crop: (rect: Rect) => unknown;
   image: {
     (): CanvasImageSource | undefined;
     (canvas: CanvasImageSource): unknown;
@@ -73,6 +78,19 @@ const compositeState = (composite: MockupComposite): CompositeState => {
   return isUndrawnMockup(composite.canvas) ? "undrawn" : "drawn";
 };
 
+// The requested size may have changed while a replacement picture loads.
+// Update the window only when the actual pixels change, even on a reused canvas.
+export const finishCompositePaint = (
+  composite: MockupComposite,
+  device: DeviceMockup
+) => {
+  composite.paintedCrop = cropToPixels(deviceCrop(device), composite.canvas);
+  composite.painted = true;
+  for (const redraw of composite.viewers) {
+    redraw();
+  }
+};
+
 // Puts the held composite on the node (a node remounted after its device
 // art reloaded starts with no image) and marks whether it's ready to
 // download. Also run when the composite is painted.
@@ -91,6 +109,9 @@ export const showComposite = (
       picture: held.picture,
     })
   );
+  if (held.composite.paintedCrop) {
+    node.crop(held.composite.paintedCrop);
+  }
   if (node.image() !== held.composite.canvas) {
     node.image(held.composite.canvas);
     node.getLayer()?.batchDraw();

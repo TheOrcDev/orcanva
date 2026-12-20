@@ -4,6 +4,7 @@ import type Konva from "konva";
 import { useRef } from "react";
 import { Image as KonvaImage, Rect, Text } from "react-konva";
 
+import { PhotoEffectsNode } from "@/components/editor/canvas/photo-effects-node";
 import { useEditor } from "@/components/editor/editor-store-context";
 import { useAssetImage } from "@/hooks/use-asset-image";
 import { useDeviceImages, useMockupCanvas } from "@/hooks/use-mockup-canvas";
@@ -15,6 +16,7 @@ import {
   rasterSizeAt,
   screenPixelRatio,
 } from "@/lib/mockups/composites";
+import { deviceBox } from "@/lib/mockups/device-box";
 import {
   markMockupNode,
   mockupPictureState,
@@ -98,13 +100,15 @@ const DeviceNode = ({
   // Pixels enough for the largest download and for the screen at this zoom,
   // up to the art's own (a number, so zooming re-renders only when the
   // composite's size changes)
+  const art = deviceBox(device);
   const scale = useEditor((state) =>
     mockupRasterScale(
-      device.size,
+      art,
       { height, width },
       screenPixelRatio(state.zoom, globalThis.devicePixelRatio)
     )
   );
+  const size = rasterSizeAt(device.size, scale);
   useMockupCanvas(imageRef, {
     crop: element.crop,
     device,
@@ -113,7 +117,7 @@ const DeviceNode = ({
     photo: picture.image ?? null,
     // A picture that failed or is gone shows an empty screen
     picture: pictureState,
-    size: rasterSizeAt(device.size, scale),
+    size,
   });
 
   if (images.status !== "ready") {
@@ -143,15 +147,17 @@ const DeviceNode = ({
       />
     );
   }
-  // The device art keeps the box's aspect, so it fills it exactly. The
-  // image is the mockup's composite, which useMockupCanvas sets.
+  // useMockupCanvas installs the composite and its matching pixel crop together.
   return (
-    <KonvaImage
-      ref={imageRef}
-      image={undefined}
-      width={element.width}
-      height={element.height}
-    />
+    <>
+      <PhotoEffectsNode element={element} deviceBase={images.images.base} />
+      <KonvaImage
+        ref={imageRef}
+        image={undefined}
+        width={element.width}
+        height={element.height}
+      />
+    </>
   );
 };
 

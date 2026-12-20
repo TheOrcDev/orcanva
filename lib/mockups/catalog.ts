@@ -1,4 +1,4 @@
-import type { Point, Size } from "@/lib/document/geometry";
+import type { Point, Rect, Size } from "@/lib/document/geometry";
 import built from "@/lib/mockups/devices.json";
 
 export type DeviceKind = "phone" | "laptop";
@@ -13,6 +13,8 @@ export interface DeviceMockup {
   // Pixel size shared by the base, the mask, and the overlay. The canvas
   // takes this size before the pictures load, so the page does not jump.
   size: Size;
+  // Visible art in layer pixels, used for tight boxes in designs.
+  bounds?: Rect;
   // Base-image pixels, top-left origin: top-left, top-right, bottom-right,
   // bottom-left.
   corners: readonly [Point, Point, Point, Point];
@@ -32,6 +34,8 @@ interface BuiltDevice {
   label: string;
   screenAspect: number;
   size: Size;
+  // Visible art in layer pixels, used for tight boxes in designs.
+  bounds?: Rect;
 }
 
 const KINDS: readonly DeviceKind[] = ["phone", "laptop"];
@@ -40,6 +44,7 @@ const isKind = (kind: string): kind is DeviceKind =>
   KINDS.some((known) => known === kind);
 
 const toDevice = ({
+  bounds,
   corners,
   id,
   kind,
@@ -54,6 +59,7 @@ const toDevice = ({
   const folder = `/mockup-files/${id}`;
   return {
     base: `${folder}/base.webp`,
+    bounds,
     corners: [topLeft, topRight, bottomRight, bottomLeft],
     id,
     kind,
@@ -67,7 +73,11 @@ const toDevice = ({
 };
 
 // In catalog.json's order; the first is the one the page opens with.
-export const DEVICES: readonly DeviceMockup[] = built.map(toDevice);
+const allDevices = built.map(toDevice);
+// Keep retired art available to existing designs, versions and handoffs.
+export const DEVICES: readonly DeviceMockup[] = allDevices.filter(
+  (device) => device.id !== "laptop-open"
+);
 
 const [first] = DEVICES;
 if (!first) {
@@ -76,6 +86,5 @@ if (!first) {
 
 export const DEFAULT_DEVICE: DeviceMockup = first;
 
-// Undefined for an id this build doesn't ship (documents keep any id)
 export const findDevice = (id: string): DeviceMockup | undefined =>
-  DEVICES.find((device) => device.id === id);
+  allDevices.find((device) => device.id === id);

@@ -38,6 +38,7 @@ import {
   setMockupCrop,
   switchDevice,
 } from "@/lib/editor/mockups";
+import { effectSource, photoClip } from "@/lib/photo-effects/mask";
 
 // Looked up when a test runs, after the devices exist
 vi.mock("@/lib/mockups/catalog", () => ({
@@ -94,6 +95,18 @@ describe("createMockupElement", () => {
     expect(mockup.width / mockup.height).toBeCloseTo(0.6);
     expect(centreOf(mockup).x).toBeCloseTo(PAGE.width / 2);
     expect(centreOf(mockup).y).toBeCloseTo(PAGE.height / 2);
+  });
+
+  it("uses the whole device for effects, independent of its screen crop", () => {
+    const empty = createMockupElement(PAGE, TEST_PHONE);
+    const filled = createMockupElement(PAGE, TEST_PHONE, PHOTO.id, PHOTO);
+    expect(filled.crop).not.toBeNull();
+    expect(effectSource(filled)).toEqual(effectSource(empty));
+    expect(effectSource(filled)).toMatchObject({
+      assetId: null,
+      crop: { height: 1, width: 1, x: 0, y: 0 },
+    });
+    expect(photoClip(filled)).toEqual({ kind: "box", radius: 0 });
   });
 
   it("crops a picture to cover the device's screen", () => {
@@ -323,6 +336,36 @@ describe("mockupFromImage", () => {
     expect(mockupFromImage(gone, image.id, TEST_PHONE)).toBe(gone);
   });
 
+  it("keeps effects on the whole device through conversion, saving and resizing", () => {
+    const styled = {
+      ...image,
+      glow: { color: "#123456", size: 4 },
+      outline: { color: "#ffffff", width: 3 },
+      shadow: { blur: 6, color: "#111111", offsetX: 1, offsetY: 4 },
+    };
+    expect(mockupDropsLook(styled)).toBe(false);
+    const saved = mockupElementSchema.parse(
+      mockupFromImage(documentWith(styled), styled.id, TEST_PHONE).elements[0]
+    );
+    expect(saved).toMatchObject({
+      glow: styled.glow,
+      outline: styled.outline,
+      shadow: styled.shadow,
+    });
+    const scaled = bakeMockupTransform(saved, {
+      rotation: 0,
+      scaleX: 2,
+      scaleY: 2,
+      x: 10,
+      y: 30,
+    });
+    expect(scaled).toMatchObject({
+      glow: { size: 8 },
+      outline: { width: 6 },
+      shadow: { blur: 12, offsetX: 2, offsetY: 8 },
+    });
+  });
+
   it("shows the picture without the image's mirroring or filter", () => {
     const styled: ImageElement = {
       ...image,
@@ -341,7 +384,7 @@ describe("mockupFromImage", () => {
         ...image,
         shadow: { blur: 8, color: "#000000", offsetX: 0, offsetY: 4 },
       })
-    ).toBe(true);
+    ).toBe(false);
     const [mockup] = mockupFromImage(
       documentWith(styled),
       styled.id,

@@ -4,7 +4,11 @@
   { "id": "phone-hand", "label": "Phone, in hand" },
   { "id": "phone-tilt", "label": "Phone, tilted" },
   { "id": "phone-thumb", "label": "Phone, thumb" },
+  { "id": "phone-side", "label": "Phone, side" },
+  { "id": "phone-isometric", "label": "Phone, isometric" },
   { "id": "laptop-front", "label": "Laptop, front" },
   { "id": "laptop-angle", "label": "Laptop, angle" },
-  { "id": "laptop-open", "label": "Laptop, open" }
+  { "id": "laptop-open", "label": "Laptop, open" },
+  { "id": "laptop-left", "label": "Laptop, left" },
+  { "id": "laptop-above", "label": "Laptop, from above" }
 ]

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { findDevice } from "@/lib/mockups/catalog";
 import {
   HANDOFF_MAX_AGE,
   fitsInDesign,
@@ -56,6 +57,16 @@ const entry = (name = "screen.png") => ({
 });
 
 describe("mockup handoff", () => {
+  it("resumes a guest picture on the device resolved from the retired laptop URL", async () => {
+    const { store } = memoryStore();
+    const deviceId = "laptop-open";
+    const picture = { ...entry(), deviceId };
+    await stashMockup(TOKEN, picture, { now: NOW, store });
+    const device = findDevice(deviceId);
+    expect(
+      await takeMockup(TOKEN, device?.id ?? "", { now: NOW, store })
+    ).toMatchObject(picture);
+  });
   it("hands back what was stashed under the token for the same device, once", async () => {
     const { slots, store } = memoryStore();
     const stashed = entry();
