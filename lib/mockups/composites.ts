@@ -5,7 +5,6 @@
 import type { Size } from "@/lib/document/geometry";
 import type { DesignDocument, ImageCrop } from "@/lib/document/schema";
 import { drawsPicture } from "@/lib/editor/draws-picture";
-import { findDevice } from "@/lib/mockups/catalog";
 
 // The largest pixel ratio a download draws a page at: 2× for PNG, JPG and
 // WebP and for a PDF's pages (components/editor/export-popover.tsx), and up
@@ -214,7 +213,7 @@ export const pageMockupTags = (document: DesignDocument): ReadonlySet<string> =>
   new Set(
     document.elements.flatMap((element) =>
       element.type === "mockup" && drawsPicture(element)
-        ? [element.id, findDevice(element.deviceId)?.id ?? element.deviceId]
+        ? [element.id, element.deviceId]
         : []
     )
   );

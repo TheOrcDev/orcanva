@@ -171,6 +171,30 @@ describe("device catalog", () => {
     }
   );
 
+  it("keeps the side phone's glass from washing out dark screens", async () => {
+    const device = findDevice("phone-side");
+    if (!device) {
+      throw new Error("Missing side phone");
+    }
+    const [mask, overlay] = await Promise.all(
+      [device.mask, device.overlay].map((file) =>
+        sharp(onDisk(file)).extractChannel("alpha").raw().toBuffer()
+      )
+    );
+    let pixels = 0;
+    let reflection = 0;
+    for (let i = 0; i < mask.length; i += 1) {
+      if (mask[i] === 255) {
+        pixels += 1;
+        reflection += overlay[i];
+      }
+    }
+    expect(pixels).toBeGreaterThan(0);
+    // The other views average at most 8% white over the screen. Allow
+    // local highlights but keep the average below 10% after a re-render.
+    expect(reflection / (pixels * 255)).toBeLessThan(0.1);
+  });
+
   it("keeps previews small, at the device's proportions", () => {
     for (const device of DEVICES) {
       const preview = webpSize(onDisk(device.preview));

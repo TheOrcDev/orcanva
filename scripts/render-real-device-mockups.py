@@ -167,6 +167,11 @@ for kind in ['phone','laptop']:
         folder = OUTPUT/id
         folder.mkdir(exist_ok=True)
         if kind=='phone':
+            # The side camera sees the entire edge softbox in the glass.
+            # Move it off the reflection axis, restoring it for other views.
+            edge = scene.objects['Edge softbox']
+            edge.location = (.4, -.18 if angle == 'side' else .2, .4)
+            aim(edge, target)
             scene.render.resolution_x,scene.render.resolution_y = (1000,1600) if angle=='front' else (1200,1600)
         else:
             scene.render.resolution_x,scene.render.resolution_y = 1600,1200

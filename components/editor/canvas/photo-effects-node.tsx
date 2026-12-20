@@ -89,7 +89,10 @@ export const PhotoEffectsNode = ({
   deviceBase?: ImageBitmap;
 }) => {
   const shapeRef = useRef<Konva.Shape>(null);
-  const cropping = useEditor((state) => state.cropTargetId === element.id);
+  // Adjusting a mockup's screen leaves the device silhouette unchanged.
+  const cropping = useEditor(
+    (state) => element.type !== "mockup" && state.cropTargetId === element.id
+  );
   const clipKey = JSON.stringify(photoClip(element));
   const clip = useMemo(() => JSON.parse(clipKey) as PhotoClip, [clipKey]);
   usePhotoEffects(shapeRef, element, clip, !cropping, deviceBase);

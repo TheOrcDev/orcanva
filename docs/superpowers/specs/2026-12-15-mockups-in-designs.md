@@ -81,6 +81,8 @@ It joins `elementSchema`; `MockupElement` is exported. The box fits the visible 
 
 `lib/document/factories.ts`: `createMockupElement(page: Size, device: DeviceMockup, assetId: string | null = null, photo?: Size)` makes a mockup centred on the page, as large as fits in 70% of it, with a cover crop when a photo is given.
 
+When a mockup starts a new design, the page fits the visible device edge to edge. Effects stay visible while the picture inside the screen is adjusted. The page clips effects at its edges, so shrink the device or enlarge the page to leave room for an outline, glow or shadow.
+
 `lib/editor/mockups.ts` (pure document operations, unit-tested):
 
 - `fillMockup(doc, id, assetId, photo: Size)`: sets the picture and a cover crop for the device's screen aspect.
