@@ -44,13 +44,15 @@ Browsers upload straight to the private bucket with short-lived presigned URLs. 
 
 ### Rolling out mockup version 4
 
-Apply migration `0018_tight_mockup_version` to the shared database before serving editors that write tight mockup bounds. Schedule it for a quiet period. [PostgreSQL locks](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-TABLES) `design_elements` when it creates the trigger, so saves that write elements wait until the transaction finishes scanning existing elements and snapshots and repairing any incorrect version labels.
+Serving the version 4 editor enables tight mockup writes immediately. There is no separate switch.
 
-The trigger protects saves and copies from retained version 3 deployments. Padded mockups alone still work with version 3.
+1. During a quiet period, apply `0018_tight_mockup_version` and confirm the migration committed on the shared database. [PostgreSQL locks](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-TABLES) `design_elements` when it creates the trigger, so element writes wait while the transaction scans existing elements and snapshots and repairs incorrect version labels.
+2. Pause new requests to the version 3 editor pages and `/api/mcp`, including retained deployments. Stop local stdio MCP servers that use this database. Let in-flight reads and copies finish.
+3. Route editor and hosted MCP requests to version 4 and resume traffic. Restart local stdio servers from the updated checkout. Open a design in the editor and check that `get_design` returns the same pages.
 
-Before enabling version 4 writes, stop routing MCP requests to version 3 deployments, let in-flight requests finish, and restart local stdio servers against the updated checkout. The migration cannot change how an older process reads data. It can mix old metadata with new elements during an export or report a failed copy after the database committed it. If this happened, check `list_designs` for the private copy before retrying.
+The trigger protects the version labels on saves and copies from older handlers. A version 3 page load or export that spans a format change can still combine old metadata with new geometry. Reload that design in version 4. An older MCP server can also report failure after committing a copy. Check `list_designs` for the private copy before retrying.
 
-Keep the migration in place during a rollback. Version 3 readers cannot open a version 4 design. Restore a version 4 capable editor and MCP server to regain access. Lowering the stored version does not convert the coordinates.
+Keep the migration in place during a rollback. Padded mockups alone still work with version 3, but version 3 readers cannot open version 4 designs. Keep compatible editor and MCP readers available for those designs. Lowering the stored version does not convert the coordinates.
 
 ### Accounts
 
