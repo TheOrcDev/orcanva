@@ -68,7 +68,8 @@ const uvAtClient = (
   device: DeviceMockup,
   inverse: Matrix3,
   box: Size,
-  client: Point
+  client: Point,
+  starting = false
 ): Point | null => {
   const stage = group?.getStage();
   if (!(group && stage)) {
@@ -80,6 +81,13 @@ const uvAtClient = (
     .copy()
     .invert()
     .point({ x: client.x - bounds.left, y: client.y - bounds.top });
+  // Only the initial hit is bounded. A drag can continue off the device.
+  if (
+    starting &&
+    (local.x < 0 || local.y < 0 || local.x > box.width || local.y > box.height)
+  ) {
+    return null;
+  }
   return screenUv(device, inverse, box, local);
 };
 
@@ -179,7 +187,14 @@ const Overlay = ({
     const uvOf = (a: Point, b: Point) =>
       uvAtClient(groupRef.current, device, inverse, box, midpoint(a, b));
     pinchRef.current = (a, b) => {
-      const start = uvOf(a, b);
+      const start = uvAtClient(
+        groupRef.current,
+        device,
+        inverse,
+        box,
+        midpoint(a, b),
+        true
+      );
       if (!(start && isOnScreenUv(start))) {
         return null;
       }
@@ -219,11 +234,22 @@ const Overlay = ({
   const box = { height: element.height, width: element.width };
 
   // A point in the window, on the screen (UV)
-  const uvAt = (clientX: number, clientY: number): Point | null =>
-    uvAtClient(groupRef.current, device, inverse, box, {
-      x: clientX,
-      y: clientY,
-    });
+  const uvAt = (
+    clientX: number,
+    clientY: number,
+    starting = false
+  ): Point | null =>
+    uvAtClient(
+      groupRef.current,
+      device,
+      inverse,
+      box,
+      {
+        x: clientX,
+        y: clientY,
+      },
+      starting
+    );
   const currentCrop = () => currentCropOf(store, element.id, photo, device);
 
   const write = (crop: ImageCrop) =>
@@ -234,7 +260,7 @@ const Overlay = ({
     if (pointerType === "mouse" && button !== 0) {
       return;
     }
-    const start = uvAt(clientX, clientY);
+    const start = uvAt(clientX, clientY, true);
     if (!(start && isOnScreenUv(start))) {
       return;
     }
@@ -269,7 +295,7 @@ const Overlay = ({
 
   const zoomAt = (event: Konva.KonvaEventObject<WheelEvent>) => {
     const { clientX, clientY, deltaMode, deltaY } = event.evt;
-    const uv = uvAt(clientX, clientY);
+    const uv = uvAt(clientX, clientY, true);
     const crop = currentCrop();
     if (!(uv && crop && isOnScreenUv(uv))) {
       // Off the screen the wheel scrolls the workspace as usual

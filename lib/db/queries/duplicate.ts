@@ -3,9 +3,10 @@ import { and, eq, sql } from "drizzle-orm";
 
 import { getDb } from "@/lib/db/client";
 import { pagesOrLegacy, visibleTo } from "@/lib/db/queries/designs";
+import { elementVersion } from "@/lib/db/queries/pages";
 import { designElements, designPages, designs } from "@/lib/db/schema";
 import { copyDesignName } from "@/lib/document/copy-name";
-import { MOCKUPS_VERSION, firstPageIdOf } from "@/lib/document/pages";
+import { firstPageIdOf } from "@/lib/document/pages";
 import { thumbnailKey } from "@/lib/storage/keys";
 import { copyObject } from "@/lib/storage/s3";
 
@@ -79,22 +80,18 @@ export const duplicateDesignForViewer = async (input: {
         .from(designElements)
         .where(eq(designElements.designId, input.sourceId))
     ),
-    // The source's version was read before the batch, so a mockup someone
-    // added since can be in the copy: raise the copy's version from the rows
-    // it got, in the same transaction (MOCKUPS_VERSION)
+    // A mockup may have arrived since the source version was read. Apply
+    // documentVersionFor to the rows actually copied in this transaction.
     db
       .update(designs)
-      .set({ version: sql`GREATEST(${designs.version}, ${MOCKUPS_VERSION})` })
-      .where(
-        and(
-          eq(designs.id, copy.id),
-          sql`EXISTS (
-            SELECT 1 FROM ${designElements}
-            WHERE ${designElements.designId} = ${copy.id}::uuid
-              AND ${designElements.data}->>'type' = 'mockup'
-          )`
-        )
-      ),
+      .set({
+        version: sql`GREATEST(${designs.version}, (
+          SELECT MAX(${elementVersion(sql`${designElements.data}`)})
+          FROM ${designElements}
+          WHERE ${designElements.designId} = ${copy.id}::uuid
+        ))`,
+      })
+      .where(eq(designs.id, copy.id)),
   ]);
 
   if (source.thumbnailKey) {

@@ -13,14 +13,9 @@ import { useEditorStoreApi } from "@/components/editor/editor-store-context";
 import { MAX_DRAG_MOVES } from "@/lib/collab/presence";
 import type { Point, Rect } from "@/lib/document/geometry";
 import type { DesignDocument } from "@/lib/document/schema";
-import {
-  findElement,
-  removeElements,
-  updateElement,
-} from "@/lib/editor/document-ops";
+import { findElement, updateElement } from "@/lib/editor/document-ops";
 import { photoIntoFrame } from "@/lib/editor/frames";
-import { fillMockup } from "@/lib/editor/mockups";
-import { fillTargetAtDrop, isFillTarget } from "@/lib/editor/photo-drop";
+import { fillTargetAtDrop, hoveredFrame } from "@/lib/editor/photo-drop";
 import { editableSelection } from "@/lib/editor/selection";
 import {
   NO_SNAP,
@@ -50,37 +45,30 @@ interface DragGesture {
   targets: Rect[];
   // Drop positions, collected as Konva ends each node's drag
   dropped: Map<string, Point>;
-  // A lone image being dragged: dropped on a frame or a mockup, its photo
+  // A lone image being dragged: dropped on a frame, its photo
   // fills it
   photoId: string | null;
 }
 
-// The topmost frame or mockup an image may fill (isFillTarget) under a point
+// The topmost frame an image may fill under a point
 // in stage pixels
 const fillTargetUnder = (
   page: Konva.Group,
   document: DesignDocument,
   point: Point,
   exclude: string
-): string | null => {
-  for (const element of document.elements.toReversed()) {
-    if (!isFillTarget(element, exclude)) {
-      continue;
-    }
+): string | null =>
+  hoveredFrame(document, exclude, (element) => {
     const node = page.findOne(`#${element.id}`);
     const local = node?.getAbsoluteTransform().copy().invert().point(point);
-    if (
-      local &&
+    return (
+      local !== undefined &&
       local.x >= 0 &&
       local.y >= 0 &&
       local.x <= element.width &&
       local.y <= element.height
-    ) {
-      return element.id;
-    }
-  }
-  return null;
-};
+    );
+  });
 
 // Moving elements on the canvas: snapping, the live preview others see, and
 // one committed change (one undo step) for everything that moved
@@ -214,13 +202,25 @@ export const useElementDrag = () => {
       const state = store.getState();
       // The hovered target is checked again: it may have been locked, hidden
       // or deleted since the last pointer move
-      const target = gesture.photoId
-        ? fillTargetAtDrop(
-            selectDocument(state),
-            state.dropTargetId,
-            gesture.photoId
-          )
-        : undefined;
+      const page = pageNodeRef.current;
+      const pointer = page?.getStage()?.getPointerPosition();
+      const target =
+        gesture.photoId &&
+        state.dropTargetId &&
+        page &&
+        pointer &&
+        fillTargetUnder(
+          page,
+          selectDocument(state),
+          pointer,
+          gesture.photoId
+        ) === state.dropTargetId
+          ? fillTargetAtDrop(
+              selectDocument(state),
+              state.dropTargetId,
+              gesture.photoId
+            )
+          : undefined;
       const image = gesture.photoId
         ? findElement(selectDocument(state), gesture.photoId)
         : undefined;
@@ -229,15 +229,7 @@ export const useElementDrag = () => {
           ? state.assets.find((asset) => asset.id === image.assetId)
           : undefined;
       if (target && image?.type === "image" && photo) {
-        // Into the frame or onto the mockup's screen: one change, one undo
-        // step
-        state.change((doc) =>
-          target.type === "mockup"
-            ? removeElements(fillMockup(doc, target.id, image.assetId, photo), [
-                image.id,
-              ])
-            : photoIntoFrame(doc, image.id, target.id, photo)
-        );
+        state.change((doc) => photoIntoFrame(doc, image.id, target.id, photo));
         state.select([target.id]);
       } else {
         state.change((doc) => {
@@ -256,7 +248,7 @@ export const useElementDrag = () => {
         store.getState().setDragPreview(null);
       }, DRAG_PREVIEW_LINGER_MS);
     },
-    [store]
+    [pageNodeRef, store]
   );
 
   // Konva ends every node of a selection drag in one loop, so the drop is

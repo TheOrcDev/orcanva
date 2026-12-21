@@ -238,7 +238,7 @@ export interface EditorState {
   pageCropRatio: PageCropRatio;
   // Lines shown while something snaps during a drag
   guides: SnapGuide[];
-  // The frame or mockup a dragged photo would drop into
+  // The frame a dragged photo would drop into
   dropTargetId: string | null;
   zoom: number;
   zoomMode: "fit" | "manual";

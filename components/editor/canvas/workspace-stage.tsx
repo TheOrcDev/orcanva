@@ -77,7 +77,6 @@ import type { Point } from "@/lib/document/geometry";
 import type {
   DesignElement,
   FrameElement,
-  MockupElement,
   TableElement,
 } from "@/lib/document/schema";
 import {
@@ -685,15 +684,14 @@ export const WorkspaceStage = () => {
       : undefined;
   };
 
-  // The unlocked frame or mockup under a point in the window, if any:
+  // The unlocked frame under a point in the window, if any:
   // pictures dropped there fill it
   const fillTargetAt = (
     clientX: number,
     clientY: number
-  ): FrameElement | MockupElement | null => {
+  ): FrameElement | null => {
     const element = elementAt(clientX, clientY);
-    return (element?.type === "frame" || element?.type === "mockup") &&
-      !element.locked
+    return element?.type === "frame" && element.visible && !element.locked
       ? element
       : null;
   };
@@ -930,7 +928,7 @@ export const WorkspaceStage = () => {
                     onDragBound={boundDrag}
                     preview={previews.get(element.id) ?? null}
                   />
-                  {element.type === "mockup" ? (
+                  {!isMobile && element.type === "mockup" ? (
                     <MockupHint
                       element={element}
                       moving={previews.has(element.id)}
@@ -986,7 +984,7 @@ export const WorkspaceStage = () => {
             <RemoteSelections />
             <SnapGuides origin={origin} zoom={zoom} />
             <SelectionOutline ids={outlinedIds} />
-            {/* The frame or mockup a dragged photo would fill */}
+            {/* The frame a dragged photo would fill */}
             <SelectionOutline ids={dropTargetId ? [dropTargetId] : []} />
             <SelectionTransformer
               elements={transformTargets}

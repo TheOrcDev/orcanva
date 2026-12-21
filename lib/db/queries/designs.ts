@@ -224,7 +224,11 @@ export const getDesignContent = async (
     return null;
   }
   const db = getDb();
-  const [rows, pageRows, elementRows] = await db.batch([
+  // neon-http runs the batch in one transaction. Pin its snapshot before
+  // the first SELECT so a concurrent format upgrade cannot pair the old
+  // version with newer element geometry in the editor or MCP export.
+  const [, rows, pageRows, elementRows] = await db.batch([
+    db.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`),
     db.select().from(designs).where(eq(designs.id, id)).limit(1),
     db
       .select({

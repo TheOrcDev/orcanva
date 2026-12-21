@@ -16,6 +16,8 @@ const upgrades: Upgrade[] = [
   (raw) => ({ ...raw, version: 2 }),
   // 2 → 3: mockup elements arrived; nothing in a document changes
   (raw) => ({ ...raw, version: 3 }),
+  // 3 → 4: parseElement converts padded mockups individually, also for live rows.
+  (raw) => ({ ...raw, version: 4 }),
 ];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

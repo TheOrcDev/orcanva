@@ -8,10 +8,23 @@ import { EffectToggle } from "@/components/editor/panels/effect-toggle";
 import { PanelSection } from "@/components/editor/panels/panel-section";
 import { TransactionSlider } from "@/components/editor/panels/transaction-slider";
 import { useAssetImage } from "@/hooks/use-asset-image";
+import { useDeviceImages } from "@/hooks/use-mockup-canvas";
 import { useUpdateElement } from "@/hooks/use-selected-element";
-import type { ImageCrop, PhotoElement } from "@/lib/document/schema";
+import {
+  MAX_PHOTO_EFFECT_SIZE,
+  MAX_PHOTO_EFFECT_OFFSET,
+} from "@/lib/document/schema";
+import type {
+  ImageCrop,
+  EffectElement,
+  MockupElement,
+} from "@/lib/document/schema";
+import type { DeviceMockup } from "@/lib/mockups/catalog";
+import { findDevice } from "@/lib/mockups/catalog";
+import { deviceCrop } from "@/lib/mockups/device-box";
+import { createMockupPreview } from "@/lib/mockups/paint";
 import { DEFAULT_EFFECTS, effectsAtSize } from "@/lib/photo-effects/geometry";
-import { photoClip } from "@/lib/photo-effects/mask";
+import { photoClip, effectSource } from "@/lib/photo-effects/mask";
 import type { PhotoClip } from "@/lib/photo-effects/mask";
 import {
   PHOTO_EFFECT_PRESETS,
@@ -29,8 +42,18 @@ const px = (value: number) => `${Math.round(value)}px`;
 
 // Sliders reach a share of the photo's shorter side, and always as far as
 // the current value (a photo scaled down keeps its thick outline)
-const sliderMax = (side: number, share: number, value: number) =>
-  Math.max(10, Math.round(side * share), Math.ceil(Math.abs(value)));
+const sliderMax = (
+  side: number,
+  share: number,
+  value: number,
+  limit = MAX_PHOTO_EFFECT_SIZE
+) =>
+  Math.min(
+    limit,
+    Math.max(10, Math.round(side * share), Math.ceil(Math.abs(value)))
+  );
+
+type TilePhoto = PreviewPhoto | (() => PreviewPhoto) | null;
 
 const PresetTile = ({
   photo,
@@ -38,7 +61,7 @@ const PresetTile = ({
   pressed,
   onPick,
 }: {
-  photo: PreviewPhoto | null;
+  photo: TilePhoto;
   preset: PhotoEffectPreset;
   pressed: boolean;
   onPick: () => void;
@@ -48,7 +71,13 @@ const PresetTile = ({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (canvas && photo) {
-      drawEffectsPreview(canvas, photo, preset.effects);
+      drawEffectsPreview(
+        canvas,
+        typeof photo === "function" ? photo() : photo,
+        preset.effects
+      );
+    } else if (canvas) {
+      canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
     }
   }, [photo, preset]);
 
@@ -75,8 +104,8 @@ const PresetTile = ({
 
 // The photo as the page shows it (crop, flips, shape), for the tiles. It
 // changes only when those do, so editing effects doesn't redraw them.
-const usePreviewPhoto = (element: PhotoElement): PreviewPhoto | null => {
-  const { assetId, crop, flipX, flipY } = element;
+const usePreviewPhoto = (element: EffectElement): PreviewPhoto | null => {
+  const { assetId, crop, flipX, flipY } = effectSource(element);
   const url = useEditor((state) =>
     assetId
       ? state.assets.find((asset) => asset.id === assetId)?.url
@@ -105,9 +134,14 @@ const usePreviewPhoto = (element: PhotoElement): PreviewPhoto | null => {
 };
 
 // One-tap looks previewed on this photo, sized for it
-const EffectPresets = ({ element }: { element: PhotoElement }) => {
+const PresetGrid = ({
+  element,
+  photo,
+}: {
+  element: EffectElement;
+  photo: TilePhoto;
+}) => {
   const update = useUpdateElement(element.id);
-  const photo = usePreviewPhoto(element);
   const chosen = matchingPreset(element, element);
 
   return (
@@ -127,12 +161,66 @@ const EffectPresets = ({ element }: { element: PhotoElement }) => {
   );
 };
 
-// Outline, glow and shadow for an image or a frame's photo, in page px.
+const MockupPresets = ({
+  element,
+  device,
+}: {
+  element: MockupElement;
+  device: DeviceMockup;
+}) => {
+  const images = useDeviceImages(device);
+  const { assetId, crop } = element;
+  const url = useEditor((state) =>
+    assetId
+      ? state.assets.find((asset) => asset.id === assetId)?.url
+      : undefined
+  );
+  const { image } = useAssetImage(url);
+  const ratio = element.height / element.width;
+  const photo = useMemo<TilePhoto>(() => {
+    if (images.status !== "ready") {
+      return null;
+    }
+    const preview = createMockupPreview(
+      {
+        ...images.images,
+        crop,
+        device,
+        photo: image ?? null,
+      },
+      EFFECT_PREVIEW_SIZE * 2
+    );
+    return () => ({
+      aspect: { height: ratio, width: 1 },
+      clip: { kind: "box", radius: 0 },
+      crop: deviceCrop(device),
+      flipX: false,
+      flipY: false,
+      source: preview(),
+    });
+  }, [images, device, image, crop, ratio]);
+  return <PresetGrid element={element} photo={photo} />;
+};
+
+const ImagePresets = ({ element }: { element: EffectElement }) => {
+  const photo = usePreviewPhoto(element);
+  return <PresetGrid element={element} photo={photo} />;
+};
+
+const EffectPresets = ({ element }: { element: EffectElement }) => {
+  if (element.type !== "mockup") {
+    return <ImagePresets element={element} />;
+  }
+  const device = findDevice(element.deviceId);
+  return device ? <MockupPresets element={element} device={device} /> : null;
+};
+
+// Outline, glow and shadow for an image, a frame’s photo or a device, in page px.
 // Each slider scrub and colour-picker session is one undo step.
 export const PhotoEffectsProperties = ({
   element,
 }: {
-  element: PhotoElement;
+  element: EffectElement;
 }) => {
   const update = useUpdateElement(element.id);
   const { glow, outline, shadow } = element;
@@ -141,7 +229,8 @@ export const PhotoEffectsProperties = ({
   const offsetMax = sliderMax(
     side,
     0.25,
-    Math.max(Math.abs(shadow?.offsetX ?? 0), Math.abs(shadow?.offsetY ?? 0))
+    Math.max(Math.abs(shadow?.offsetX ?? 0), Math.abs(shadow?.offsetY ?? 0)),
+    MAX_PHOTO_EFFECT_OFFSET
   );
 
   return (

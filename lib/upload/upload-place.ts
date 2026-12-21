@@ -16,7 +16,7 @@ import { changedInOpenStep, selectDocument } from "@/lib/editor/store";
 import { findDevice } from "@/lib/mockups/catalog";
 
 // Where an upload goes, worked out when it starts: the page on screen then
-// and, when it was dropped on one, the frame or mockup it fills as it was
+// and the frame it was dropped on or the mockup picked in the panel as it was
 // then. The upload takes a while, and by the time it's done the viewer may
 // be on another page and the target may have changed, so the picture goes
 // by these and not by what's on screen at the end (as a mockups-page
@@ -138,7 +138,7 @@ const placementOn = (
     };
   }
   const device =
-    target?.type === "mockup" && target.deviceId
+    aim === "panel" && target?.type === "mockup" && target.deviceId
       ? findDevice(target.deviceId)
       : undefined;
   const fresh = device

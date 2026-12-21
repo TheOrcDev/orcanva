@@ -3,14 +3,14 @@ import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { visibleTo } from "@/lib/db/queries/designs";
-import { PAGE_ORDER, pagesOf } from "@/lib/db/queries/pages";
+import { elementVersion, PAGE_ORDER, pagesOf } from "@/lib/db/queries/pages";
 import {
   autoVersionDue,
   insertVersion,
   writerName,
 } from "@/lib/db/queries/versions";
 import type { ChangesWrites } from "@/lib/document/changes-payload";
-import { MOCKUPS_VERSION, PAGES_VERSION } from "@/lib/document/pages";
+import { PAGES_VERSION } from "@/lib/document/pages";
 import { MAX_ELEMENTS, MAX_PAGES } from "@/lib/document/schema";
 
 interface ChangesInput extends ChangesWrites {
@@ -28,10 +28,9 @@ interface ChangesInput extends ChangesWrites {
 // element or page someone deleted stays deleted.
 //
 // Access is checked inside the statement: `locked` locks the design row
-// when the viewer may edit it, the row is only updated through it, and every
-// write joins that update.
-// Postgres runs every data-modifying CTE whether or not anything reads it,
-// so a write that didn't join `design` would bypass the check. Only the
+// when the viewer may edit it. Only `writable` passes that row on after
+// checking the editor version. Postgres runs every data-modifying CTE,
+// so each write must join either `writable` or its update `design`. Only the
 // owner's name changes stick; others' are ignored rather than refused,
 // since a refusal would drop the element writes batched with it.
 //
@@ -58,9 +57,7 @@ interface ChangesInput extends ChangesWrites {
 // page query reads, until 10.10 drops it. A batch that creates a page
 // raises the design's version to PAGES_VERSION, so tabs from before pages
 // stop (G2) rather than show and save only its first page. One that writes
-// a mockup raises it to MOCKUPS_VERSION, so tabs from before mockups stop
-// rather than delete a mockup they can't see (with its page) and lose it
-// from their undo.
+// a mockup raises it to at least 3 for padded boxes or 4 for tight ones.
 //
 // Version history: when an auto version is due (autoVersionDue), the
 // `snapshot` CTE copies the design as it was before this batch into
@@ -179,6 +176,50 @@ export const changesStatement = ({
       WHERE id = ${id} AND ${visibleTo(viewerId)}
       FOR UPDATE
     ),
+    writable AS (
+      SELECT id FROM locked WHERE version <= ${clientVersion}
+    ),
+    input AS (
+      SELECT * FROM jsonb_to_recordset(${elementInput}::jsonb)
+        AS t(id text, position text, data jsonb, mode text, page_id text)
+    ),
+    placed AS (
+      SELECT input.id, input.position, input.data, input.mode,
+        COALESCE(input.page_id, current.page_id, (SELECT id FROM first_after)) AS page_id
+      FROM input
+      LEFT JOIN design_elements AS current
+        ON current.design_id = ${id} AND current.id = input.id
+      WHERE COALESCE(input.page_id, current.page_id, (SELECT id FROM first_after))
+        IN (SELECT id FROM after_pages)
+    ),
+    created AS (
+      INSERT INTO design_elements (design_id, id, position, data, page_id, updated_by)
+      SELECT design.id, placed.id, placed.position, placed.data, placed.page_id, ${clientId}::uuid
+      FROM placed, writable AS design
+      WHERE placed.mode = 'create'
+        AND (SELECT count(*) FROM design_elements WHERE design_id = design.id)
+          + (SELECT count(*) FROM input WHERE mode = 'create') <= ${MAX_ELEMENTS}
+      ON CONFLICT (design_id, id) DO UPDATE SET
+        position = excluded.position,
+        data = excluded.data,
+        page_id = excluded.page_id,
+        updated_by = excluded.updated_by,
+        updated_at = now()
+      RETURNING ${elementVersion(sql`design_elements.data`)} AS required_version
+    ),
+    updated AS (
+      UPDATE design_elements AS element SET
+        position = placed.position,
+        data = placed.data,
+        page_id = placed.page_id,
+        updated_by = ${clientId}::uuid,
+        updated_at = now()
+      FROM placed, writable AS design
+      WHERE placed.mode = 'update'
+        AND element.design_id = design.id
+        AND element.id = placed.id
+      RETURNING ${elementVersion(sql`element.data`)} AS required_version
+    ),
     design AS (
       UPDATE designs SET
         updated_at = now(),
@@ -197,14 +238,13 @@ export const changesStatement = ({
             SELECT 1 FROM page_writes
             WHERE id NOT IN (SELECT id FROM before_pages)
           ) THEN ${PAGES_VERSION} ELSE 0 END,
-          CASE WHEN EXISTS (
-            SELECT 1 FROM jsonb_array_elements(${elementInput}::jsonb) AS element_write
-            WHERE element_write->'data'->>'type' = 'mockup'
-          ) THEN ${MOCKUPS_VERSION} ELSE 0 END
+          -- Stale updates, missing pages and refused creates return no rows.
+          (SELECT MAX(required_version) FROM created),
+          (SELECT MAX(required_version) FROM updated)
         )
       -- Checked on the locked row, so a batch queued before another tab
       -- raised the version is refused too
-      WHERE id IN (SELECT id FROM locked WHERE version <= ${clientVersion})
+      WHERE id IN (SELECT id FROM writable)
       RETURNING id, COALESCE(last_version_at = now(), false) AS snapshot_due
     ),
     snapshot AS (${insertVersion({
@@ -230,47 +270,6 @@ export const changesStatement = ({
       USING design
       WHERE page.design_id = design.id
         AND page.id IN (SELECT id FROM dropped_pages)
-      RETURNING 1
-    ),
-    input AS (
-      SELECT * FROM jsonb_to_recordset(${elementInput}::jsonb)
-        AS t(id text, position text, data jsonb, mode text, page_id text)
-    ),
-    placed AS (
-      SELECT input.id, input.position, input.data, input.mode,
-        COALESCE(input.page_id, current.page_id, (SELECT id FROM first_after)) AS page_id
-      FROM input
-      LEFT JOIN design_elements AS current
-        ON current.design_id = ${id} AND current.id = input.id
-      WHERE COALESCE(input.page_id, current.page_id, (SELECT id FROM first_after))
-        IN (SELECT id FROM after_pages)
-    ),
-    created AS (
-      INSERT INTO design_elements (design_id, id, position, data, page_id, updated_by)
-      SELECT design.id, placed.id, placed.position, placed.data, placed.page_id, ${clientId}::uuid
-      FROM placed, design
-      WHERE placed.mode = 'create'
-        AND (SELECT count(*) FROM design_elements WHERE design_id = design.id)
-          + (SELECT count(*) FROM input WHERE mode = 'create') <= ${MAX_ELEMENTS}
-      ON CONFLICT (design_id, id) DO UPDATE SET
-        position = excluded.position,
-        data = excluded.data,
-        page_id = excluded.page_id,
-        updated_by = excluded.updated_by,
-        updated_at = now()
-      RETURNING 1
-    ),
-    updated AS (
-      UPDATE design_elements AS element SET
-        position = placed.position,
-        data = placed.data,
-        page_id = placed.page_id,
-        updated_by = ${clientId}::uuid,
-        updated_at = now()
-      FROM placed, design
-      WHERE placed.mode = 'update'
-        AND element.design_id = design.id
-        AND element.id = placed.id
       RETURNING 1
     ),
     deleted AS (

@@ -7,7 +7,7 @@ import type { RefObject } from "react";
 import { useEditor } from "@/components/editor/editor-store-context";
 import { useAssetImage } from "@/hooks/use-asset-image";
 import type { Rect, Size } from "@/lib/document/geometry";
-import type { PhotoEffects, PhotoElement } from "@/lib/document/schema";
+import type { PhotoEffects, EffectElement } from "@/lib/document/schema";
 import { photoNodeOf } from "@/lib/editor/node-names";
 import { resolveFilter, toUniforms } from "@/lib/image-filters/resolve";
 import { effectRgba } from "@/lib/photo-effects/color";
@@ -16,6 +16,7 @@ import {
   effectsPaint,
   regionOnPage,
 } from "@/lib/photo-effects/geometry";
+import { effectSource } from "@/lib/photo-effects/mask";
 import type { PhotoClip } from "@/lib/photo-effects/mask";
 import {
   effectsMaxSide,
@@ -80,18 +81,22 @@ const showsEffects = ({ glow, outline, shadow }: PhotoEffects): boolean =>
 // false while the photo is being cropped.
 export const usePhotoEffects = (
   shapeRef: RefObject<Konva.Shape | null>,
-  element: PhotoElement,
+  element: EffectElement,
   clip: PhotoClip,
-  active: boolean
+  active: boolean,
+  deviceBase?: ImageBitmap
 ) => {
-  const { assetId, crop, filter, flipX, flipY, height, id, width } = element;
+  const { height, id, width } = element;
+  const { assetId, crop, filter, flipX, flipY } = effectSource(element);
   const url = useEditor((state) =>
     assetId ? state.assets.find((asset) => asset.id === assetId)?.url : null
   );
   const missing = useEditor(
     (state) => assetId !== null && state.missingAssetIds.includes(assetId)
   );
-  const { image, status } = useAssetImage(url ?? undefined);
+  const asset = useAssetImage(url ?? undefined);
+  const image = deviceBase ?? asset.image;
+  const status = deviceBase ? "ready" : asset.status;
   const canvasesRef = useRef<Canvases>({ halo: null, shadow: null });
 
   const effects: PhotoEffects = {
@@ -116,25 +121,31 @@ export const usePhotoEffects = (
     blur: blur ? toUniforms(blur).blur : 0,
     clip,
     crop,
+    deviceId: element.type === "mockup" ? element.deviceId : null,
     flipX,
     flipY,
     height,
     url,
     width,
   });
-  const visible = active && showsEffects(effects) && url !== null;
+  const visible =
+    active &&
+    showsEffects(effects) &&
+    (deviceBase !== undefined || url !== null);
 
   const draw = useEffectEvent(
     (shape: Konva.Shape, paintJson: string, fieldShape: string): boolean => {
       const canvases = canvasesRef.current;
       const group = shape.getParent();
-      const source = group ? photoNodeOf(group)?.image() : undefined;
-      if (
-        !(
-          source instanceof HTMLImageElement ||
-          source instanceof HTMLCanvasElement
-        )
-      ) {
+      const picture =
+        group && !deviceBase ? photoNodeOf(group)?.image() : undefined;
+      const source =
+        deviceBase ??
+        (picture instanceof HTMLImageElement ||
+        picture instanceof HTMLCanvasElement
+          ? picture
+          : null);
+      if (!source) {
         return false;
       }
       const box = { height, width };

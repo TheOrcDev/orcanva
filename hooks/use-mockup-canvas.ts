@@ -10,7 +10,11 @@ import type { ImageCrop } from "@/lib/document/schema";
 import { PREPARE_TIMEOUT_MS, registerPaintWaiter } from "@/lib/export/prepare";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
 import { createCompositeCache, pageMockupTags } from "@/lib/mockups/composites";
-import { holdMockupComposite, showComposite } from "@/lib/mockups/node-canvas";
+import {
+  finishCompositePaint,
+  holdMockupComposite,
+  showComposite,
+} from "@/lib/mockups/node-canvas";
 import type { HeldComposite, MockupComposite } from "@/lib/mockups/node-canvas";
 import { paintMockup } from "@/lib/mockups/paint";
 import {
@@ -138,6 +142,7 @@ const composites = createCompositeCache<MockupComposite>({
     return {
       canvas,
       painted: false,
+      paintedCrop: previous?.painted ? previous.paintedCrop : null,
       size: { height: canvas.height, width: canvas.width },
       sources: null,
       viewers: new Set(),
@@ -171,10 +176,7 @@ const requestPaint = (composite: MockupComposite) => {
         if (paintMockup(composite.canvas, sources, size) === "failed") {
           warnFailure();
         }
-        composite.painted = true;
-        for (const redraw of composite.viewers) {
-          redraw();
-        }
+        finishCompositePaint(composite, sources.device);
       }
       return true;
     },

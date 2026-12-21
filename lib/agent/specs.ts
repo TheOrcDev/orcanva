@@ -388,7 +388,12 @@ const estimateTextHeight = (
 
 // Fields an agent may never set: they'd turn the element into another one,
 // or (with an id already in use) make a new element overwrite that one
-const FIXED_FIELDS = new Set(["id", "type"]);
+const FIXED_FIELDS = new Set([
+  "id",
+  "type",
+  "tightBox",
+  "legacyAnchorDeviceId",
+]);
 
 // Validates a built element as the save route would, keeping fields this
 // version of the schema doesn't know (like the route does). Fields the

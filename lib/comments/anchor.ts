@@ -1,6 +1,8 @@
 import type { CommentAnchor, DesignComment } from "@/lib/comments/schema";
 import type { Point } from "@/lib/document/geometry";
 import type { DesignElement, LinearElement } from "@/lib/document/schema";
+import { findDevice } from "@/lib/mockups/catalog";
+import { deviceCrop } from "@/lib/mockups/device-box";
 
 // A pin on an element follows it. The pin is kept in the element's own
 // frame: boxes and text from their top-left corner, unrotated (they turn
@@ -62,6 +64,16 @@ const anchorSize = (
   }
 };
 
+// Comment rows live separately from elements. On a migrated mockup both
+// old and new pins use the original layer's fractions, even after a swap.
+const anchorWindow = (element: DesignElement) => {
+  const device =
+    element.type === "mockup" && element.legacyAnchorDeviceId
+      ? findDevice(element.legacyAnchorDeviceId)
+      : undefined;
+  return device ? deviceCrop(device) : null;
+};
+
 // A pin at `point` (page coordinates) on the element. Null when the element
 // has no size to keep it by (a line of zero length).
 export const anchorFor = (
@@ -86,11 +98,15 @@ export const anchorFor = (
     };
   }
   const local = rotate(relative, -element.rotation);
+  const crop = anchorWindow(element);
   return {
     anchorHeight: height !== null && height > 0 ? height : null,
     anchorWidth: width,
-    anchorX: local.x,
-    anchorY: local.y,
+    anchorX: crop ? crop.x * width + local.x * crop.width : local.x,
+    anchorY:
+      crop && height !== null
+        ? crop.y * height + local.y * crop.height
+        : local.y,
     elementId: element.id,
   };
 };
@@ -143,7 +159,16 @@ export const anchorLocal = (
       y: start.y + unit.y * along + unit.x * across,
     };
   }
-  return { x: anchor.anchorX * scaleX, y: anchor.anchorY * scaleY };
+  const x = anchor.anchorX * scaleX;
+  const y = anchor.anchorY * scaleY;
+  const crop = anchorWindow(element);
+  if (crop && height !== null) {
+    return {
+      x: (x - crop.x * width) / crop.width,
+      y: (y - crop.y * height) / crop.height,
+    };
+  }
+  return { x, y };
 };
 
 // "page": pinned to the page. "element": following its element.

@@ -102,10 +102,10 @@ export const MockupsPanel = () => {
   const image = useEditor(selectedImage);
 
   let hint =
-    "Pick a device to add it to the page, then drop an image on its screen. Select an image first to put it on the device.";
+    "Pick a device, then choose Add picture. You can also select an image on the page first.";
   if (image) {
     hint = mockupDropsLook(image)
-      ? "Pick a device to put the selected image on its screen. The device shows the picture without its mirroring, filter or effects."
+      ? "Pick a device to put the selected image on its screen. The device shows the picture without its mirroring or filter."
       : "Pick a device to put the selected image on its screen.";
   }
 

@@ -42,6 +42,18 @@ pnpm storage:setup https://my.app   # or restrict uploads to specific origins
 
 Browsers upload straight to the private bucket with short-lived presigned URLs. If the bucket's CORS doesn't allow the page's origin, uploads fall back to going through the app (`PUT /api/assets/[id]/file`), so they work on any dev port. Images are read back through the same-origin `/api/storage/*` route, which keeps exports from being tainted.
 
+### Rolling out mockup version 4
+
+Merging deploys production, and the build does not run database migrations. Complete steps 1 and 2 before merging, or hold production promotion until both steps are complete. Serving the version 4 editor enables tight mockup writes immediately.
+
+1. During a quiet period, apply `0018_tight_mockup_version` and confirm the migration committed on the shared database. [PostgreSQL locks](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-TABLES) `design_elements` when it creates the trigger, so element writes wait while the transaction scans existing elements and snapshots and repairs incorrect version labels.
+2. Pause new requests to the version 3 editor pages and `/api/mcp`, including retained deployments. Stop local stdio MCP servers that use this database. Let in-flight reads and copies finish.
+3. Route editor and hosted MCP requests to version 4 and resume traffic. Restart local stdio servers from the updated checkout. Open a design in the editor and check that `get_design` returns the same pages.
+
+The trigger protects the version labels on saves and copies from older handlers. A version 3 page load or export that spans a format change can still combine old metadata with new geometry. Reload that design in version 4. An older MCP server can also report failure after committing a copy. Check `list_designs` for the private copy before retrying.
+
+Keep the migration in place during a rollback. Padded mockups alone still work with version 3, but version 3 readers cannot open version 4 designs. Keep compatible editor and MCP readers available for those designs. Lowering the stored version does not convert the coordinates.
+
 ### Accounts
 
 Sign-in uses [Neon Auth](https://neon.com/docs/auth/overview) (Managed Better Auth), with Google and email + password. Users live in the branch's own `neon_auth` schema. Enable it on the branch, add the app's domain, and copy the base URL into `NEON_AUTH_BASE_URL`:
