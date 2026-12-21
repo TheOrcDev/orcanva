@@ -44,7 +44,9 @@ Browsers upload straight to the private bucket with short-lived presigned URLs. 
 
 ### Rolling out mockup version 4
 
-Apply migration `0018_tight_mockup_version` to the shared database before serving editors that write tight mockup bounds. It checks existing elements and snapshots for mislabeled designs, so allow time for that scan on large databases. It also protects saves and copies from retained version 3 deployments. Padded mockups alone still work with version 3.
+Apply migration `0018_tight_mockup_version` to the shared database before serving editors that write tight mockup bounds. Schedule it for a quiet period. [PostgreSQL locks](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-TABLES) `design_elements` when it creates the trigger, so saves that write elements wait until the transaction finishes scanning existing elements and snapshots and repairing any incorrect version labels.
+
+The trigger protects saves and copies from retained version 3 deployments. Padded mockups alone still work with version 3.
 
 Keep the migration in place during a rollback. Version 3 readers cannot open a version 4 design. Restore a version 4 capable editor and MCP server to regain access. Lowering the stored version does not convert the coordinates.
 

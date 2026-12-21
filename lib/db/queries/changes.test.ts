@@ -77,7 +77,10 @@ const elementIds = async () => {
 
 beforeEach(async () => {
   db = await migratedDatabase();
+  // Test the save statement on its own. The fallback for retained servers
+  // has separate coverage in mockup-version.test.ts.
   await db.exec(`
+    ALTER TABLE design_elements DISABLE TRIGGER require_tight_mockup_version;
     INSERT INTO designs (id, name, width, height, background, version, visibility)
     VALUES ('${DESIGN}', 'Design', 800, 800, '{"type":"solid","color":"#ffffff"}', 1, 'public');
     INSERT INTO design_pages (design_id, id, position, background)
