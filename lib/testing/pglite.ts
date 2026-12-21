@@ -13,13 +13,16 @@ const MIGRATIONS = path.join(import.meta.dirname, "../../drizzle");
 const BREAKPOINT = "--> statement-breakpoint";
 const UNSUPPORTED = /SET COMPRESSION lz4/u;
 
-export const migratedDatabase = async (): Promise<PGlite> => {
+// Stop just before a migration to test it against populated tables.
+export const migratedDatabase = async (before?: string): Promise<PGlite> => {
   const db = new PGlite();
   await db.exec(
     `CREATE SCHEMA neon_auth; CREATE TABLE neon_auth."user" (id uuid PRIMARY KEY, name text, email text, "emailVerified" boolean NOT NULL DEFAULT false, image text);`
   );
   const names = await readdir(MIGRATIONS);
-  const files = names.filter((file) => file.endsWith(".sql")).toSorted();
+  const files = names
+    .filter((file) => file.endsWith(".sql") && (!before || file < before))
+    .toSorted();
   const texts = await Promise.all(
     files.map((file) => readFile(path.join(MIGRATIONS, file), "utf-8"))
   );

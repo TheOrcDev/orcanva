@@ -5,11 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { PageNodeProvider } from "@/components/editor/canvas-context";
 import { EditorStoreProvider } from "@/components/editor/editor-store-context";
+import { MobileTabBar } from "@/components/editor/mobile-tools";
 import { ElementProperties } from "@/components/editor/panels/element-properties";
-import {
-  MockupAppearanceProperties,
-  MobileMockupHint,
-} from "@/components/editor/panels/mockup-properties";
+import { MockupAppearanceProperties } from "@/components/editor/panels/mockup-properties";
 import { putImageOnDevice } from "@/components/editor/panels/mockups-panel";
 import {
   createDocument,
@@ -28,6 +26,10 @@ import { DEFAULT_DEVICE } from "@/lib/mockups/catalog";
 
 vi.mock("@/hooks/use-brand-kit", () => ({ useBrandKitChange: () => null }));
 vi.mock("@/lib/actions/assets", () => ({}));
+vi.mock("@/components/editor/editor-sidebar", () => ({ TABS: [] }));
+vi.mock("@/components/editor/panels/properties-panel", () => ({
+  SelectedProperties: () => null,
+}));
 
 const PAGE = { height: 720, width: 1280 };
 const PHOTO = {
@@ -98,7 +100,11 @@ describe("picking a device in the Mockups tab during a crop", () => {
 describe("mockup properties", () => {
   it("points mobile users to Edit for a single empty, unlocked device, independent of zoom", () => {
     const mockup = { ...createMockupElement(PAGE, DEFAULT_DEVICE), id: "a" };
-    const render = (item: typeof mockup, selectedIds: string[]) => {
+    const render = (
+      item: typeof mockup,
+      selectedIds: string[],
+      open: string | null = null
+    ) => {
       const editor = storeWith(item);
       const initial = { ...editor.getState(), selectedIds, zoom: 0.25 };
       const props = {
@@ -108,15 +114,19 @@ describe("mockup properties", () => {
         createElement(
           EditorStoreProvider,
           props,
-          createElement(MobileMockupHint)
+          createElement(MobileTabBar, { onOpenChange: () => null, open })
         )
       );
     };
-    expect(render(mockup, ["a"])).toContain("Tap Edit, then Add picture.");
-    expect(render({ ...mockup, locked: true }, ["a"])).toBe("");
-    expect(render({ ...mockup, assetId: PHOTO.id }, ["a"])).toBe("");
-    expect(render(mockup, [])).toBe("");
-    expect(render(mockup, ["a", "b"])).toBe("");
+    const hint = "Tap Edit, then Add picture.";
+    expect(render(mockup, ["a"])).toContain(hint);
+    expect(render(mockup, ["a"], "mockups")).toContain(hint);
+    expect(render(mockup, ["a"], "edit")).not.toContain(hint);
+    expect(render({ ...mockup, locked: true }, ["a"])).not.toContain(hint);
+    expect(render({ ...mockup, visible: false }, ["a"])).not.toContain(hint);
+    expect(render({ ...mockup, assetId: PHOTO.id }, ["a"])).not.toContain(hint);
+    expect(render(mockup, [])).not.toContain(hint);
+    expect(render(mockup, ["a", "b"])).not.toContain(hint);
   });
   it("keeps the effect sliders within the save limits on an oversized mockup", () => {
     const mockup = {

@@ -42,6 +42,12 @@ pnpm storage:setup https://my.app   # or restrict uploads to specific origins
 
 Browsers upload straight to the private bucket with short-lived presigned URLs. If the bucket's CORS doesn't allow the page's origin, uploads fall back to going through the app (`PUT /api/assets/[id]/file`), so they work on any dev port. Images are read back through the same-origin `/api/storage/*` route, which keeps exports from being tainted.
 
+### Rolling out mockup version 4
+
+Apply migration `0018_tight_mockup_version` to the shared database before serving editors that write tight mockup bounds. It checks existing elements and snapshots for mislabeled designs, so allow time for that scan on large databases. It also protects saves and copies from retained version 3 deployments. Padded mockups alone still work with version 3.
+
+Keep the migration in place during a rollback. Version 3 readers cannot open a version 4 design. Restore a version 4 capable editor and MCP server to regain access. Lowering the stored version does not convert the coordinates.
+
 ### Accounts
 
 Sign-in uses [Neon Auth](https://neon.com/docs/auth/overview) (Managed Better Auth), with Google and email + password. Users live in the branch's own `neon_auth` schema. Enable it on the branch, add the app's domain, and copy the base URL into `NEON_AUTH_BASE_URL`:

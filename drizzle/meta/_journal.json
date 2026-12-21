@@ -127,6 +127,13 @@
       "when": 1796667314941,
       "tag": "0017_api_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797840970336,
+      "tag": "0018_tight_mockup_version",
+      "breakpoints": true
     }
   ]
 }
