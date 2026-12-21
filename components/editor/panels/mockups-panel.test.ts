@@ -98,7 +98,7 @@ describe("picking a device in the Mockups tab during a crop", () => {
 });
 
 describe("mockup properties", () => {
-  it("points mobile users to Edit for a single empty, unlocked device, independent of zoom", () => {
+  it("keeps Add picture in the mobile tool row without resizing the canvas on selection", () => {
     const mockup = { ...createMockupElement(PAGE, DEFAULT_DEVICE), id: "a" };
     const render = (
       item: typeof mockup,
@@ -118,15 +118,27 @@ describe("mockup properties", () => {
         )
       );
     };
-    const hint = "Tap Edit, then Add picture.";
-    expect(render(mockup, ["a"])).toContain(hint);
-    expect(render(mockup, ["a"], "mockups")).toContain(hint);
-    expect(render(mockup, ["a"], "edit")).not.toContain(hint);
-    expect(render({ ...mockup, locked: true }, ["a"])).not.toContain(hint);
-    expect(render({ ...mockup, visible: false }, ["a"])).not.toContain(hint);
-    expect(render({ ...mockup, assetId: PHOTO.id }, ["a"])).not.toContain(hint);
-    expect(render(mockup, [])).not.toContain(hint);
-    expect(render(mockup, ["a", "b"])).not.toContain(hint);
+    const action = "Add picture";
+    // Selection happens on touch-down. A row outside the nav would resize
+    // the workspace before the first drag move, shifting the page.
+    for (const open of [null, "mockups"]) {
+      const bar = render(mockup, ["a"], open);
+      const row = bar.slice(0, bar.indexOf(">"));
+      expect(row.startsWith("<nav ")).toBe(true);
+      expect(row).toContain(" flex ");
+      expect(row).not.toContain("flex-col");
+      const scroll = bar.indexOf("overflow-x-scroll");
+      expect(scroll).toBeGreaterThan(0);
+      expect(bar.slice(0, scroll)).toContain(action);
+    }
+    expect(render(mockup, ["a"], "edit")).not.toContain(action);
+    expect(render({ ...mockup, locked: true }, ["a"])).not.toContain(action);
+    expect(render({ ...mockup, visible: false }, ["a"])).not.toContain(action);
+    expect(render({ ...mockup, assetId: PHOTO.id }, ["a"])).not.toContain(
+      action
+    );
+    expect(render(mockup, [])).not.toContain(action);
+    expect(render(mockup, ["a", "b"])).not.toContain(action);
   });
   it("keeps the effect sliders within the save limits on an oversized mockup", () => {
     const mockup = {

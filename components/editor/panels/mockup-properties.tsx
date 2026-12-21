@@ -34,7 +34,7 @@ import { clearMockup, switchDevice } from "@/lib/editor/mockups";
 import { STARTS_ADJUSTING } from "@/lib/editor/panel-adjusting";
 import { takesPicture } from "@/lib/editor/photo-drop";
 import { selectDocument } from "@/lib/editor/store";
-import type { EditorStore } from "@/lib/editor/store";
+import type { EditorStore, EditorStoreApi } from "@/lib/editor/store";
 import { changeAfterAdjusting } from "@/lib/mockups/adjust-picture";
 import { findDevice } from "@/lib/mockups/catalog";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
@@ -44,6 +44,11 @@ const ACCEPT = Object.keys(UPLOAD_MIME_TYPES).join(",");
 
 // The sidebar tab "Replace picture" opens
 const UPLOADS_TAB = "uploads";
+
+const choosePicture = (store: EditorStoreApi, id: string) => {
+  store.getState().finishCrop(true);
+  requestSidebarTab(UPLOADS_TAB, id);
+};
 
 export const MockupPictureProperties = ({
   element,
@@ -60,10 +65,6 @@ export const MockupPictureProperties = ({
   );
   const filled = assetId !== null;
 
-  const choosePicture = () => {
-    store.getState().finishCrop(true);
-    requestSidebarTab(UPLOADS_TAB, element.id);
-  };
   const remove = () =>
     changeAfterAdjusting(store, (doc) => clearMockup(doc, element.id));
 
@@ -92,7 +93,7 @@ export const MockupPictureProperties = ({
               variant="outline"
               size="sm"
               disabled={locked}
-              onClick={choosePicture}
+              onClick={() => choosePicture(store, element.id)}
             >
               <RiImageEditLine data-icon="inline-start" />
               Replace picture
@@ -113,7 +114,7 @@ export const MockupPictureProperties = ({
             variant="outline"
             size="sm"
             disabled={locked}
-            onClick={choosePicture}
+            onClick={() => choosePicture(store, element.id)}
           >
             <RiImageAddLine data-icon="inline-start" />
             Add picture
@@ -200,30 +201,33 @@ export const useMockupPictureTarget = (): MockupElement | undefined => {
   });
 };
 
-// On phones the Edit tab holds the mockup controls. Keep the directions
-// outside the zoomed canvas, including when the device is only a few px wide.
-export const MobileMockupHint = () => {
+// Stay within the existing tool row. Selecting a device on touch-down
+// must not change the workspace height and refit the page under a finger.
+export const MobileAddPicture = () => {
+  const store = useEditorStoreApi();
   const target = usePictureTarget();
-  const show = useEditor((state) => {
+  const mockupId = useEditor((state) => {
     const [id] = state.selectedIds;
     if (!id || state.selectedIds.length !== 1 || id === target) {
-      return false;
+      return null;
     }
     const element = findElement(selectDocument(state), id);
-    return (
-      element?.type === "mockup" &&
+    return element?.type === "mockup" &&
       element.visible &&
       !element.locked &&
       !element.assetId
-    );
+      ? id
+      : null;
   });
-  return show ? (
-    <p
-      aria-live="polite"
-      className="bg-background shrink-0 border-t px-3 py-1.5 text-center text-sm"
+  return mockupId ? (
+    <Button
+      size="lg"
+      className="ml-1"
+      onClick={() => choosePicture(store, mockupId)}
     >
-      Tap Edit, then Add picture.
-    </p>
+      <RiImageAddLine data-icon="inline-start" />
+      Add picture
+    </Button>
   ) : null;
 };
 

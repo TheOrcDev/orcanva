@@ -17,7 +17,7 @@ vi.mock("@/components/editor/panels/properties-panel", () => ({
   SelectedProperties: () => null,
 }));
 vi.mock("@/components/editor/panels/mockup-properties", () => ({
-  MobileMockupHint: () => null,
+  MobileAddPicture: () => null,
 }));
 
 // React keeps the viewport (and scrollTop) when its type and key match.

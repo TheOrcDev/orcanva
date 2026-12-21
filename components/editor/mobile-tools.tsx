@@ -6,7 +6,7 @@ import { useEffect, useRef } from "react";
 import { TABS } from "@/components/editor/editor-sidebar";
 import type { SidebarTab } from "@/components/editor/editor-sidebar";
 import { useEditor } from "@/components/editor/editor-store-context";
-import { MobileMockupHint } from "@/components/editor/panels/mockup-properties";
+import { MobileAddPicture } from "@/components/editor/panels/mockup-properties";
 import { SelectedProperties } from "@/components/editor/panels/properties-panel";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -98,12 +98,15 @@ export const MobileTabBar = ({
   }, [onOpenChange, request]);
 
   return (
-    <>
-      {open === EDIT_TAB ? null : <MobileMockupHint />}
-      <nav
-        aria-label="Tools"
-        className="bg-background flex shrink-0 overflow-x-auto border-t p-1"
-      >
+    <nav
+      aria-label="Tools"
+      className="bg-background flex shrink-0 items-center border-t"
+    >
+      <div aria-live="polite" className="shrink-0">
+        {open === EDIT_TAB ? null : <MobileAddPicture />}
+      </div>
+      {/* Keep the scrollbar height stable even on non-overlay scrollbars. */}
+      <div className="min-w-0 flex-1 overflow-x-scroll p-1">
         <ToggleGroup
           aria-label="Tools"
           spacing={0.5}
@@ -133,7 +136,7 @@ export const MobileTabBar = ({
             );
           })}
         </ToggleGroup>
-      </nav>
-    </>
+      </div>
+    </nav>
   );
 };
