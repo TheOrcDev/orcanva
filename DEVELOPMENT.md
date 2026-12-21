@@ -44,7 +44,7 @@ Browsers upload straight to the private bucket with short-lived presigned URLs. 
 
 ### Rolling out mockup version 4
 
-Serving the version 4 editor enables tight mockup writes immediately. There is no separate switch.
+Merging deploys production, and the build does not run database migrations. Complete steps 1 and 2 before merging, or hold production promotion until both steps are complete. Serving the version 4 editor enables tight mockup writes immediately.
 
 1. During a quiet period, apply `0018_tight_mockup_version` and confirm the migration committed on the shared database. [PostgreSQL locks](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-TABLES) `design_elements` when it creates the trigger, so element writes wait while the transaction scans existing elements and snapshots and repairs incorrect version labels.
 2. Pause new requests to the version 3 editor pages and `/api/mcp`, including retained deployments. Stop local stdio MCP servers that use this database. Let in-flight reads and copies finish.
