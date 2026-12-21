@@ -569,7 +569,18 @@ export const createServer = (): McpServer => {
     tool(async ({ design_id, name }) => {
       await readDesign(design_id);
       const { id } = await duplicateDesign({ name, sourceId: design_id });
-      return json(await describeDesign(id));
+      // The copy is already committed. A concurrent format upgrade may
+      // prevent this server from describing it. Don't invite a second copy.
+      try {
+        return json(await describeDesign(id));
+      } catch {
+        return json({
+          id,
+          message:
+            "Copy created. Its details could not be loaded. Use get_design to read it later.",
+          url: designUrl(id),
+        });
+      }
     })
   );
 

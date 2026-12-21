@@ -48,6 +48,8 @@ Apply migration `0018_tight_mockup_version` to the shared database before servin
 
 The trigger protects saves and copies from retained version 3 deployments. Padded mockups alone still work with version 3.
 
+Before enabling version 4 writes, stop routing MCP requests to version 3 deployments, let in-flight requests finish, and restart local stdio servers against the updated checkout. The migration cannot change how an older process reads data. It can mix old metadata with new elements during an export or report a failed copy after the database committed it. If this happened, check `list_designs` for the private copy before retrying.
+
 Keep the migration in place during a rollback. Version 3 readers cannot open a version 4 design. Restore a version 4 capable editor and MCP server to regain access. Lowering the stored version does not convert the coordinates.
 
 ### Accounts
