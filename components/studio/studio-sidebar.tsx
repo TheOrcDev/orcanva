@@ -49,7 +49,7 @@ export const StudioSidebar = ({
       </SidebarMenu>
     </SidebarHeader>
     <SidebarContent>
-      <StudioNav />
+      <StudioNav signedIn={viewer !== null} />
     </SidebarContent>
     <SidebarFooter>
       <NavUser viewer={viewer} />

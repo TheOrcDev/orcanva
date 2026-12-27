@@ -16,7 +16,7 @@ const UNSUPPORTED = /SET COMPRESSION lz4/u;
 export const migratedDatabase = async (): Promise<PGlite> => {
   const db = new PGlite();
   await db.exec(
-    `CREATE SCHEMA neon_auth; CREATE TABLE neon_auth."user" (id uuid PRIMARY KEY, name text, email text, "emailVerified" boolean NOT NULL DEFAULT false, image text);`
+    `CREATE SCHEMA neon_auth; CREATE TABLE neon_auth."user" (id uuid PRIMARY KEY, name text, email text, "emailVerified" boolean NOT NULL DEFAULT false, image text, role text, banned boolean);`
   );
   const names = await readdir(MIGRATIONS);
   const files = names.filter((file) => file.endsWith(".sql")).toSorted();

@@ -6,6 +6,7 @@ import { useId, useState, useTransition } from "react";
 import type { FormEvent, ReactElement, ReactNode } from "react";
 
 import { SizePicker, parseCanvasDimension } from "@/components/size-picker";
+import { MyTemplatesPicker } from "@/components/templates/my-templates-picker";
 import { TemplatePicker } from "@/components/templates/template-picker";
 import { Button } from "@/components/ui/button";
 import {
@@ -126,6 +127,7 @@ export const NewDesignDialog = ({
           </DialogHeader>
 
           <FieldGroup>
+            {signedIn ? <MyTemplatesPicker name={name} /> : null}
             <Field>
               <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
               <Input

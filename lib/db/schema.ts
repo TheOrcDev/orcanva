@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   foreignKey,
   index,
@@ -55,6 +56,9 @@ export const designs = pgTable(
     document: jsonb("document").$type<DesignDocument>(),
     height: integer("height").notNull(),
     id: uuid("id").primaryKey().defaultRandom(),
+    // One of its owner's templates (My templates): opening it from there
+    // starts a new design with its content. A copy never is one itself.
+    isTemplate: boolean("is_template").notNull().default(false),
     // When the newest version history snapshot was due; null before the
     // first (see the changes route)
     lastVersionAt: timestamp("last_version_at", { withTimezone: true }),

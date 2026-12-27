@@ -2,21 +2,21 @@
 
 import {
   RiDeleteBinLine,
-  RiEditLine,
   RiFileCopy2Line,
   RiGlobalLine,
-  RiImageLine,
   RiLockLine,
   RiMoreLine,
   RiPencilLine,
   RiUserLine,
 } from "@remixicon/react";
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
 import type { FormEvent } from "react";
 
+import { CardOpenItems, CardOpener } from "@/components/gallery/card-opener";
+import { CardPreview } from "@/components/gallery/card-preview";
+import { MyTemplateItem } from "@/components/gallery/my-template-item";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -56,6 +56,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
+import { useStartFromTemplate } from "@/hooks/use-start-from-template";
 import {
   deleteDesign,
   duplicateDesign,
@@ -78,11 +79,23 @@ export interface DesignCardProps {
   ownerName: string | null;
   // The viewer owns it: rename, delete, and change visibility
   canManage: boolean;
+  // One of the viewer's own templates: the card starts a new design from
+  // it, and changing the template itself is in its menu
+  isTemplate: boolean;
   // The owner, or an admin on a public design (canDeleteDesign)
   canDelete: boolean;
   // Copies belong to an account, so guests are sent to sign in first
   signedIn: boolean;
 }
+
+const deleteNote = (canManage: boolean, isTemplate: boolean): string => {
+  if (!canManage) {
+    return "You're deleting it as an admin: it's gone for everyone, its owner too, with its preview and version history. Images uploaded to it stay.";
+  }
+  return isTemplate
+    ? "This removes the template and its preview. Designs you started from it stay, and so do uploaded images."
+    : "This removes the design and its preview. Uploaded images stay in your library.";
+};
 
 export const DesignCard = ({
   id,
@@ -94,6 +107,7 @@ export const DesignCard = ({
   visibility,
   ownerName,
   canManage,
+  isTemplate,
   canDelete,
   signedIn,
 }: DesignCardProps) => {
@@ -103,7 +117,9 @@ export const DesignCard = ({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [draftName, setDraftName] = useState(name);
   const [isPending, startTransition] = useTransition();
+  const { isPending: isStarting, start } = useStartFromTemplate();
   const href = `/design/${id}`;
+  const handleStart = isTemplate ? () => start(id) : undefined;
 
   const handleRename = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -166,35 +182,32 @@ export const DesignCard = ({
   return (
     <Card size="sm">
       <CardContent>
-        <Link
+        <CardOpener
           href={href}
-          className="bg-muted relative flex aspect-video items-center justify-center overflow-hidden rounded-2xl"
-          aria-label={`Open ${name}`}
+          onStart={handleStart}
+          disabled={isStarting}
+          className="group/opener bg-muted focus-visible:ring-ring relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-2xl outline-none focus-visible:ring-2"
+          label={isTemplate ? `New design from ${name}` : `Open ${name}`}
         >
-          {thumbnailUrl ? (
-            <Image
-              src={thumbnailUrl}
-              alt={`Preview of ${name}`}
-              fill
-              unoptimized
-              sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
-              className="object-contain"
-            />
-          ) : (
-            <RiImageLine className="text-muted-foreground" aria-hidden />
-          )}
-          {pageCount > 1 ? (
-            <span className="absolute right-2 bottom-2">
-              <Badge variant="secondary">{pageCount} pages</Badge>
-            </span>
-          ) : null}
-        </Link>
+          <CardPreview
+            isStarting={isStarting}
+            isTemplate={isTemplate}
+            name={name}
+            pageCount={pageCount}
+            thumbnailUrl={thumbnailUrl}
+          />
+        </CardOpener>
       </CardContent>
       <CardHeader>
         <CardTitle>
-          <Link href={href} className="block truncate">
+          <CardOpener
+            href={href}
+            onStart={handleStart}
+            disabled={isStarting}
+            className="block max-w-full truncate"
+          >
             {name}
-          </Link>
+          </CardOpener>
         </CardTitle>
         <CardDescription>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -224,13 +237,15 @@ export const DesignCard = ({
             >
               <RiMoreLine />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent align="end" className="min-w-60">
               <DropdownMenuGroup>
-                <DropdownMenuItem render={<Link href={href} />}>
-                  <RiEditLine />
-                  Open
-                </DropdownMenuItem>
-                {signedIn ? (
+                <CardOpenItems
+                  disabled={isStarting}
+                  href={href}
+                  onStart={handleStart}
+                />
+                {/* New design from this is a template's copy */}
+                {signedIn && !isTemplate ? (
                   <DropdownMenuItem
                     disabled={isPending}
                     onClick={handleMakeCopy}
@@ -238,7 +253,8 @@ export const DesignCard = ({
                     <RiFileCopy2Line />
                     Make a copy
                   </DropdownMenuItem>
-                ) : (
+                ) : null}
+                {signedIn ? null : (
                   <DropdownMenuItem
                     render={<Link href={signInUrl(STUDIO_PATH)} />}
                   >
@@ -268,6 +284,11 @@ export const DesignCard = ({
                       )}
                       {visibility === "public" ? "Make private" : "Make public"}
                     </DropdownMenuItem>
+                    <MyTemplateItem
+                      id={id}
+                      isTemplate={isTemplate}
+                      name={name}
+                    />
                   </>
                 ) : null}
               </DropdownMenuGroup>
@@ -322,9 +343,7 @@ export const DesignCard = ({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete “{name}”?</AlertDialogTitle>
             <AlertDialogDescription>
-              {canManage
-                ? "This removes the design and its preview. Uploaded images stay in your library."
-                : "You're deleting it as an admin: it's gone for everyone, its owner too, with its preview and version history. Images uploaded to it stay."}
+              {deleteNote(canManage, isTemplate)}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -28,6 +28,7 @@ import { HistorySheet } from "@/components/editor/history/history-sheet";
 import { SAVE_LABELS, SaveStatus } from "@/components/editor/save-status";
 import { SharePopover } from "@/components/editor/share-popover";
 import { useYouTubePreview } from "@/components/editor/youtube-preview-context";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -266,6 +267,7 @@ export const EditorToolbar = ({
       state.previewVersionId === null &&
       state.eraseTargetId === null
   );
+  const isTemplate = useEditor((state) => state.isTemplate);
   const [isLeaving, startLeaving] = useTransition();
 
   const leave = () => {
@@ -330,6 +332,8 @@ export const EditorToolbar = ({
         <TooltipContent>Back to studio</TooltipContent>
       </Tooltip>
       <DesignNameInput />
+      {/* Edits here change the template, not a design made from it */}
+      {isTemplate ? <Badge variant="secondary">Template</Badge> : null}
       <Separator orientation="vertical" className="mx-1 h-6" />
       <ToolbarButton
         label="Undo (⌘Z)"
