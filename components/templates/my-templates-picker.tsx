@@ -5,26 +5,32 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 
 import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Spinner } from "@/components/ui/spinner";
-import { useStartFromTemplate } from "@/hooks/use-start-from-template";
 import { listMyTemplates } from "@/lib/actions/templates";
 import type { MyTemplate } from "@/lib/actions/templates";
 import { formatSize } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const PLACEHOLDERS = ["first", "second", "third", "fourth"];
-const GRID_CLASS_NAME = "grid grid-cols-2 gap-3 sm:grid-cols-4";
+const COLUMNS = "grid-cols-2 sm:grid-cols-4";
 
 // The viewer's own templates, whatever their size, read each time the
-// dialog around it opens. Picking one makes the design at once: its size
-// comes with it, so there's nothing else to choose. `name` is the new
-// design's, when one was typed.
-export const MyTemplatesPicker = ({ name }: { name: string }) => {
+// dialog around it opens. Like the starter templates below, picking one only
+// selects it; `value` is its id, or null when none is.
+export const MyTemplatesPicker = ({
+  disabled,
+  idPrefix,
+  onValueChange,
+  value,
+}: {
+  disabled: boolean;
+  idPrefix: string;
+  onValueChange: (template: MyTemplate) => void;
+  value: string | null;
+}) => {
   const [templates, setTemplates] = useState<MyTemplate[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const [pickedId, setPickedId] = useState<string | null>(null);
-  const { isPending, start } = useStartFromTemplate();
 
   useEffect(() => {
     let isCurrent = true;
@@ -56,7 +62,7 @@ export const MyTemplatesPicker = ({ name }: { name: string }) => {
     }
     if (templates === null) {
       return (
-        <div className={GRID_CLASS_NAME} aria-busy>
+        <div className={cn("grid gap-3", COLUMNS)} aria-busy>
           <span className="sr-only">Loading your templates</span>
           {PLACEHOLDERS.map((key) => (
             <Skeleton key={key} className="aspect-video" />
@@ -73,59 +79,56 @@ export const MyTemplatesPicker = ({ name }: { name: string }) => {
       );
     }
     return (
-      <>
-        <FieldDescription>
-          Pick one to start a new private design from it, at its own size.
-        </FieldDescription>
-        {/* Three rows, and a peek at a fourth */}
-        <ul
-          className={cn(GRID_CLASS_NAME, "-m-1 max-h-108 overflow-y-auto p-1")}
+      // Three rows, and a peek at a fourth
+      <div className="-m-1 max-h-108 overflow-y-auto p-1">
+        <RadioGroup
+          aria-label="My templates"
+          className={COLUMNS}
+          disabled={disabled}
+          value={value ?? ""}
+          onValueChange={(next) => {
+            const picked = templates.find((template) => template.id === next);
+            if (picked) {
+              onValueChange(picked);
+            }
+          }}
         >
           {templates.map((template) => (
-            <li key={template.id}>
-              <button
-                type="button"
-                disabled={isPending}
-                aria-label={`New design from ${template.name}`}
-                onClick={() => {
-                  setPickedId(template.id);
-                  start(template.id, name.trim() || undefined);
-                }}
-                className="hover:ring-ring focus-visible:ring-ring flex w-full flex-col gap-1 rounded-xl text-left transition-shadow outline-none hover:ring-2 focus-visible:ring-2 disabled:cursor-wait"
-              >
-                <span className="bg-muted relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl">
-                  {template.thumbnailUrl ? (
-                    <Image
-                      src={template.thumbnailUrl}
-                      alt=""
-                      fill
-                      unoptimized
-                      sizes="160px"
-                      className="object-contain"
-                    />
-                  ) : (
-                    <RiImageLine
-                      className="text-muted-foreground"
-                      aria-hidden
-                    />
-                  )}
-                  {isPending && pickedId === template.id ? (
-                    <span className="bg-background/60 absolute inset-0 flex items-center justify-center">
-                      <Spinner />
-                    </span>
-                  ) : null}
-                </span>
-                <span className="flex flex-col px-1 pb-1 text-xs">
+            <label
+              key={template.id}
+              htmlFor={`${idPrefix}-mine-${template.id}`}
+              className="hover:ring-ring has-data-checked:ring-primary flex min-w-0 cursor-pointer flex-col gap-1 rounded-xl transition-shadow hover:ring-2 has-data-checked:ring-2"
+            >
+              <span className="bg-muted relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl">
+                {template.thumbnailUrl ? (
+                  <Image
+                    src={template.thumbnailUrl}
+                    alt=""
+                    fill
+                    unoptimized
+                    sizes="160px"
+                    className="object-contain"
+                  />
+                ) : (
+                  <RiImageLine className="text-muted-foreground" aria-hidden />
+                )}
+              </span>
+              <span className="flex items-center justify-between gap-2 px-1.5 pb-1.5 text-xs">
+                <span className="flex min-w-0 flex-col">
                   <span className="truncate font-medium">{template.name}</span>
                   <span className="text-muted-foreground truncate">
                     {formatSize(template.width, template.height)}
                   </span>
                 </span>
-              </button>
-            </li>
+                <RadioGroupItem
+                  value={template.id}
+                  id={`${idPrefix}-mine-${template.id}`}
+                />
+              </span>
+            </label>
           ))}
-        </ul>
-      </>
+        </RadioGroup>
+      </div>
     );
   };
 

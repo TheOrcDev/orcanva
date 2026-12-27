@@ -8,6 +8,7 @@ import {
   RiEyeLine,
   RiFullscreenLine,
   RiHistoryLine,
+  RiLayoutMasonryLine,
   RiMore2Line,
   RiZoomInLine,
   RiZoomOutLine,
@@ -279,7 +280,7 @@ export const EditorToolbar = ({
 
   if (compact) {
     return (
-      <header className="bg-background flex h-14 shrink-0 items-center gap-0.5 border-b px-1.5">
+      <header className="bg-background relative flex h-14 shrink-0 items-center gap-0.5 border-b px-1.5">
         <Button
           variant="ghost"
           size="icon-lg"
@@ -309,6 +310,15 @@ export const EditorToolbar = ({
         <SharePopover compact />
         {actions}
         <MoreMenu />
+        {/* Hangs below the bar, over the canvas: the bar has no room for it */}
+        {isTemplate ? (
+          <span className="pointer-events-none absolute top-full left-2 z-10 mt-2">
+            <Badge variant="secondary">
+              <RiLayoutMasonryLine />
+              Template
+            </Badge>
+          </span>
+        ) : null}
       </header>
     );
   }

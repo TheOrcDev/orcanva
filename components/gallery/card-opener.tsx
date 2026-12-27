@@ -5,7 +5,10 @@ import type { ReactNode } from "react";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 
 // What a design card's preview and name do: open the design or, on one of
-// the viewer's templates (`onStart`), start a new design from it
+// the viewer's templates (`onStart`), start a new design from it. That one
+// is a button, not a link: it makes something, so there's no page to open in
+// a new tab (Edit template in the menu is one). CardPreview's badge follows
+// `data-start`.
 export const CardOpener = ({
   children,
   className,
@@ -25,6 +28,7 @@ export const CardOpener = ({
   onStart ? (
     <button
       type="button"
+      data-start
       className={className}
       disabled={disabled}
       aria-label={label}

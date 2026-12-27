@@ -1,6 +1,7 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 
+import type { Visibility } from "@/lib/auth/access";
 import { getDb } from "@/lib/db/client";
 import { ownTemplate } from "@/lib/db/queries/designs";
 import { duplicateDesignForViewer } from "@/lib/db/queries/duplicate";
@@ -29,13 +30,14 @@ export const setOwnTemplate = async (input: {
 // Enough of a long name to find the ones numbered after it
 const NAME_PREFIX_LENGTH = 100;
 
-// A new private design with everything on one of the viewer's own templates.
+// A new design with everything on one of the viewer's own templates.
 // It's a full copy, and photos point at uploads, which outlive the designs
 // that show them: changing or deleting the template never reaches it.
 export const startFromOwnTemplate = async (input: {
   name?: string;
   templateId: string;
   viewerId: string;
+  visibility: Visibility;
 }): Promise<{ id: string }> => {
   const db = getDb();
   const [template] = await db
@@ -67,5 +69,6 @@ export const startFromOwnTemplate = async (input: {
       ),
     sourceId: input.templateId,
     viewerId: input.viewerId,
+    visibility: input.visibility,
   });
 };

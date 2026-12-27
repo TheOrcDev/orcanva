@@ -56,13 +56,14 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
-import { useStartFromTemplate } from "@/hooks/use-start-from-template";
+import { useCreateDesign } from "@/hooks/use-create-design";
 import {
   deleteDesign,
   duplicateDesign,
   renameDesign,
   setDesignVisibility,
 } from "@/lib/actions/designs";
+import { createDesignFromMyTemplate } from "@/lib/actions/templates";
 import type { Visibility } from "@/lib/auth/access";
 import { signInUrl } from "@/lib/auth/redirect";
 import { STUDIO_PATH } from "@/lib/routes";
@@ -117,9 +118,15 @@ export const DesignCard = ({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [draftName, setDraftName] = useState(name);
   const [isPending, startTransition] = useTransition();
-  const { isPending: isStarting, start } = useStartFromTemplate();
+  const { create, isPending: isStarting } = useCreateDesign();
   const href = `/design/${id}`;
-  const handleStart = isTemplate ? () => start(id) : undefined;
+  const handleStart = isTemplate
+    ? () =>
+        create(() => createDesignFromMyTemplate({ templateId: id }), {
+          description: "Check your connection and try again.",
+          title: "Could not start from this template",
+        })
+    : undefined;
 
   const handleRename = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -186,7 +193,7 @@ export const DesignCard = ({
           href={href}
           onStart={handleStart}
           disabled={isStarting}
-          className="group/opener bg-muted focus-visible:ring-ring relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-2xl outline-none focus-visible:ring-2"
+          className="bg-muted focus-visible:ring-ring relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-2xl outline-none focus-visible:ring-2"
           label={isTemplate ? `New design from ${name}` : `Open ${name}`}
         >
           <CardPreview
@@ -204,7 +211,8 @@ export const DesignCard = ({
             href={href}
             onStart={handleStart}
             disabled={isStarting}
-            className="block max-w-full truncate"
+            className="focus-visible:ring-ring block max-w-full truncate rounded-sm outline-none focus-visible:ring-2"
+            label={isTemplate ? `New design from ${name}` : undefined}
           >
             {name}
           </CardOpener>
@@ -286,8 +294,10 @@ export const DesignCard = ({
                     </DropdownMenuItem>
                     <MyTemplateItem
                       id={id}
+                      isPending={isPending}
                       isTemplate={isTemplate}
                       name={name}
+                      startTransition={startTransition}
                     />
                   </>
                 ) : null}

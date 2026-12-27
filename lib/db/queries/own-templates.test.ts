@@ -4,7 +4,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { PgliteDatabase } from "drizzle-orm/pglite";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createBoxElement, createImageElement } from "@/lib/document/factories";
 import { migratedDatabase } from "@/lib/testing/pglite";
@@ -82,13 +82,21 @@ const countDesigns = async () => {
 beforeEach(async () => {
   copyObject.mockReset().mockResolvedValue();
   db = await migratedDatabase();
-  // neon-http's batch is one transaction; here the statements run in order
+  // neon-http's batch is one transaction, so here it is too. One connection
+  // means one at a time: the tests never run two batches at once.
   database = Object.assign(drizzle({ client: db }), {
     batch: async (queries: readonly PromiseLike<unknown>[]) => {
       const results: unknown[] = [];
-      for (const query of queries) {
-        // oxlint-disable-next-line no-await-in-loop -- in order, as a batch runs
-        results.push(await query);
+      await db.exec("BEGIN");
+      try {
+        for (const query of queries) {
+          // oxlint-disable-next-line no-await-in-loop -- in order, as a batch runs
+          results.push(await query);
+        }
+        await db.exec("COMMIT");
+      } catch (error) {
+        await db.exec("ROLLBACK");
+        throw error;
       }
       return results;
     },
@@ -125,6 +133,8 @@ beforeEach(async () => {
   );
   as(OWNER);
 }, 30_000);
+
+afterEach(() => db.close());
 
 describe("setDesignTemplate", () => {
   it("lets the owner mark and unmark a design", async () => {
@@ -181,10 +191,8 @@ describe("createDesignFromMyTemplate", () => {
 
   it("copies every page, in order, into a private design that is no template", async () => {
     const { id } = await createDesignFromMyTemplate({ templateId: TEMPLATE });
-    const [copy, template] = await Promise.all([
-      getDesignContent(id),
-      getDesignContent(TEMPLATE),
-    ]);
+    const copy = await getDesignContent(id);
+    const template = await getDesignContent(TEMPLATE);
     expect(copy?.row).toMatchObject({
       height: 720,
       isTemplate: false,
@@ -219,6 +227,19 @@ describe("createDesignFromMyTemplate", () => {
       "Surprised face (2)",
       "Episode 12",
     ]);
+  });
+
+  it("is public only when asked, and still no template", async () => {
+    const { id } = await createDesignFromMyTemplate({
+      templateId: TEMPLATE,
+      visibility: "public",
+    });
+    const copy = await getDesignContent(id);
+    expect(copy?.row).toMatchObject({
+      isTemplate: false,
+      ownerId: OWNER,
+      visibility: "public",
+    });
   });
 
   it("leaves the template alone when the new design changes", async () => {

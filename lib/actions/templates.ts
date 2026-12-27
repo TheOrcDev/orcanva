@@ -131,19 +131,21 @@ export const listMyTemplates = async (): Promise<MyTemplate[]> => {
 const startInput = z.object({
   name: designName.optional(),
   templateId: z.uuid(),
+  visibility: z.enum(designVisibility.enumValues).default("private"),
 });
 
-// A new private design from one of the viewer's own templates, every page
-// at the template's size
+// A new design from one of the viewer's own templates, every page at the
+// template's size; private unless they chose public
 export const createDesignFromMyTemplate = async (
   input: z.input<typeof startInput>
 ): Promise<{ id: string }> => {
-  const { name, templateId } = startInput.parse(input);
+  const { name, templateId, visibility } = startInput.parse(input);
   const viewer = await requireViewer();
   const design = await startFromOwnTemplate({
     name,
     templateId,
     viewerId: viewer.id,
+    visibility,
   });
   revalidatePath("/(studio)", "layout");
   return design;

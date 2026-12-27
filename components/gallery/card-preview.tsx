@@ -4,10 +4,10 @@ import Image from "next/image";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 
-// What a design card shows inside its opener (CardOpener, whose
-// `group/opener` the template's badge follows): the gallery preview, how
-// many pages there are, and that it's a template, which on hover, focus and
-// while it works says what a click does
+// What a design card shows inside its opener: the gallery preview, how many
+// pages there are, and that it's a template. While either of the card's
+// openers is pointed at, focused or working, and always on touch screens,
+// which have no hover, that badge says what a click does instead.
 export const CardPreview = ({
   isStarting,
   isTemplate,
@@ -41,16 +41,16 @@ export const CardPreview = ({
     ) : null}
     {isTemplate ? (
       <span className="absolute bottom-2 left-2">
-        <span className="group-hover/opener:hidden group-focus-visible/opener:hidden group-disabled/opener:hidden">
+        <span className="group-has-[[data-start]:disabled]/card:hidden group-has-[[data-start]:focus-visible]/card:hidden group-has-[[data-start]:hover]/card:hidden pointer-coarse:hidden">
           <Badge variant="secondary">
             <RiLayoutMasonryLine />
             Template
           </Badge>
         </span>
-        <span className="hidden group-hover/opener:block group-focus-visible/opener:block group-disabled/opener:block">
+        <span className="hidden group-has-[[data-start]:disabled]/card:block group-has-[[data-start]:focus-visible]/card:block group-has-[[data-start]:hover]/card:block pointer-coarse:block">
           <Badge>
             {isStarting ? <Spinner /> : <RiAddLine />}
-            New design
+            New from template
           </Badge>
         </span>
       </span>

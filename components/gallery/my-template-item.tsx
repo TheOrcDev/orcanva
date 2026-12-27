@@ -2,7 +2,7 @@
 
 import { RiLayoutMasonryLine } from "@remixicon/react";
 import { useRouter } from "next/navigation";
-import { useTransition } from "react";
+import type { TransitionStartFunction } from "react";
 
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { toast } from "@/components/ui/toast";
@@ -10,18 +10,22 @@ import { setDesignTemplate } from "@/lib/actions/templates";
 import { MY_TEMPLATES_PATH } from "@/lib/routes";
 
 // In the owner's design menu: keep the design as one of their templates, or
-// stop
+// stop. The card owns the transition: the menu closes on the click, and this
+// goes with it.
 export const MyTemplateItem = ({
   id,
+  isPending,
   isTemplate,
   name,
+  startTransition,
 }: {
   id: string;
+  isPending: boolean;
   isTemplate: boolean;
   name: string;
+  startTransition: TransitionStartFunction;
 }) => {
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
 
   const handleClick = () => {
     startTransition(async () => {
