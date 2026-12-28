@@ -19,6 +19,10 @@ import thumbnailSunset from "@/components/landing/assets/bento/thumbnail-sunset.
 import { BentoCard } from "@/components/landing/bento-card";
 import { Container } from "@/components/landing/container";
 import { MagicBento } from "@/components/landing/magic-bento";
+import {
+  SOFT_PLACEHOLDER,
+  softThumbnail,
+} from "@/components/landing/soft-placeholder";
 import { ThemedImage } from "@/components/landing/themed-image";
 import { Badge } from "@/components/ui/badge";
 import { FONT_CATALOG } from "@/lib/fonts/catalog";
@@ -36,9 +40,9 @@ const RemoveBackground = () => (
       src={orcPainter}
       alt="A watercolor of an orc painter by a lake at sunset"
       fill
-      placeholder="blur"
+      style={{ "--soft": softThumbnail(orcPainter) }}
       sizes="(min-width: 1024px) 600px, 100vw"
-      className="object-cover"
+      className={cn("object-cover", SOFT_PLACEHOLDER)}
     />
     <Badge variant="secondary" className="absolute top-4 left-4">
       Before

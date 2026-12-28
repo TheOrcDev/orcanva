@@ -23,6 +23,7 @@ const config: GateConfig = {
   baseline: "test",
   budgets: {
     clientJsGzipBytes: { limit: 100 * KB, measured: 90 * KB },
+    landingFirstLoadGzipBytes: { limit: 80 * KB, measured: 70 * KB },
     largestChunkGzipBytes: { limit: 50 * KB, measured: 45 * KB },
     pageFirstLoadGzipBytes: { limit: 80 * KB, measured: 70 * KB },
   },
@@ -34,13 +35,26 @@ const config: GateConfig = {
 const page = (name: string, overrides: Partial<PageFacts> = {}): PageFacts => ({
   canonical: `${SITE}/${name}`,
   description: `About ${name}`,
+  firstImages: [],
   jsonLdBlocks: 1,
   jsonLdInvalid: 0,
   ogImage: `${SITE}/${name}/opengraph-image-abc?123`,
   scripts: ["a.js", "b.js"],
+  svgBlurs: 0,
   title: `Title of ${name}`,
   ...overrides,
 });
+
+const DARK = "(prefers-color-scheme: dark)";
+const LIGHT = "(prefers-color-scheme: light)";
+
+const landing = (overrides: Partial<PageFacts> = {}): PageFacts =>
+  page("", {
+    canonical: SITE,
+    firstImages: [LIGHT, DARK],
+    ogImage: `${SITE}/opengraph-image-x`,
+    ...overrides,
+  });
 
 const facts = (
   overrides: {
@@ -50,7 +64,7 @@ const facts = (
   } = {}
 ): BuildFacts => {
   const pages: Record<string, PageFacts | undefined> = {
-    "/": page("", { canonical: SITE, ogImage: `${SITE}/opengraph-image-x` }),
+    "/": landing(),
     "/magic-eraser": page("magic-eraser"),
     "/sponsors": page("sponsors", { jsonLdBlocks: 0 }),
     ...overrides.pages,
@@ -101,14 +115,22 @@ describe("readPage", () => {
       <script src="/_next/static/chunks/a.js" async=""></script>
       <link rel="preload" as="script" href="/_next/static/chunks/b.js?dpl=1"/>
       <script src="/_next/static/chunks/a.js"></script>
-    </head></html>`);
+      <link rel="preload" as="image" fetchPriority="high" imageSrcSet="/a.webp 1x" media="(prefers-color-scheme: dark)"/>
+      <link rel="preload" as="image" fetchPriority="auto" imageSrcSet="/b.webp 1x"/>
+      </head><body>
+      <img style="background-image:url(&quot;data:image/svg+xml;charset=utf-8,%3Csvg%3E%3Cfilter%3E%3CfeGaussianBlur stdDeviation=&#x27;20&#x27;/%3E&quot;)"/>
+      <img style="background-image:url(&quot;data:image/svg+xml;charset=utf-8,%3Csvg/%3E&quot;)"/>
+      <svg><filter><feGaussianBlur stdDeviation="2"></feGaussianBlur></filter></svg>
+    </body></html>`);
     expect(read).toEqual({
       canonical: "https://www.orcanva.app/x",
       description: "Strip C2PA 'tags'",
+      firstImages: [DARK],
       jsonLdBlocks: 2,
       jsonLdInvalid: 1,
       ogImage: "https://www.orcanva.app/x/opengraph-image-1?h",
       scripts: ["a.js", "b.js"],
+      svgBlurs: 1,
       title: "Remove AI metadata & more",
     });
   });
@@ -117,10 +139,12 @@ describe("readPage", () => {
     expect(readPage("<html><body>Hi</body></html>")).toEqual({
       canonical: "",
       description: "",
+      firstImages: [],
       jsonLdBlocks: 0,
       jsonLdInvalid: 0,
       ogImage: "",
       scripts: [],
+      svgBlurs: 0,
       title: "",
     });
   });
@@ -361,7 +385,38 @@ describe("runGates", () => {
     ).toEqual(["a.js: 51.0 KB, over the 50.0 KB limit"]);
     expect(
       failures(facts({ chunks: { "a.js": 45 * KB, "b.js": 36 * KB } }))
-    ).toEqual(["/: 81.0 KB, over the 80.0 KB limit"]);
+    ).toEqual([
+      "/: 81.0 KB, over the 80.0 KB limit",
+      "/: 81.0 KB, over the 80.0 KB limit",
+    ]);
+  });
+
+  it("fails a landing over its own limit though under the one for every page", () => {
+    const landingFirstLoadGzipBytes = { limit: 69 * KB, measured: 65 * KB };
+    const budgets = { ...config.budgets, landingFirstLoadGzipBytes };
+    expect(
+      runGates(facts(), { ...config, budgets }).flatMap((gate) => gate.failing)
+    ).toEqual(["/: 70.0 KB, over the 69.0 KB limit"]);
+  });
+
+  it("fails a landing whose hero painting isn't preloaded once per theme", () => {
+    for (const firstImages of [[], [LIGHT], [""], [LIGHT, DARK, ""]]) {
+      expect(
+        failures(facts({ pages: { "/": landing({ firstImages }) } }))
+      ).toEqual([
+        `/: high-priority image preloads for [${firstImages.toSorted().join(", ")}], not one per theme`,
+      ]);
+    }
+  });
+
+  it("fails a page with an SVG blur placeholder", () => {
+    expect(
+      failures(
+        facts({
+          pages: { "/magic-eraser": page("magic-eraser", { svgBlurs: 2 }) },
+        })
+      )
+    ).toEqual(["/magic-eraser: 2 placeholder(s) with an SVG blur filter"]);
   });
 
   it("fails a build with no client chunks", () => {

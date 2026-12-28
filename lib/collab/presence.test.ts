@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  initials,
   parseProfile,
   randomProfile,
   PROFILE_COLORS,
@@ -14,6 +13,7 @@ import {
   PRESENCE_STALE_MS,
 } from "@/lib/collab/presence";
 import type { LivePresenceRow, PresenceState } from "@/lib/collab/presence";
+import { initials } from "@/lib/initials";
 
 const NOW = Date.UTC(2026, 9, 30, 12);
 

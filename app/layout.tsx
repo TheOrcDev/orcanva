@@ -20,6 +20,8 @@ const instrumentSans = Instrument_Sans({
 });
 
 const fontMono = Geist_Mono({
+  // Only the studio and settings use it, so other pages don't fetch it
+  preload: false,
   subsets: ["latin"],
   variable: "--font-mono",
 });

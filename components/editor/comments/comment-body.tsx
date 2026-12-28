@@ -1,9 +1,9 @@
 "use client";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { initials } from "@/lib/collab/identity";
 import { bodyParts } from "@/lib/comments/body";
 import type { DesignComment } from "@/lib/comments/schema";
+import { initials } from "@/lib/initials";
 import { cn } from "@/lib/utils";
 
 // The author's picture, or their initials. Decorative: their name is

@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { initials } from "@/lib/collab/identity";
+import { initials } from "@/lib/initials";
 import { UploadError } from "@/lib/upload/prepare-image";
 import { channelAvatar } from "@/lib/youtube-preview/avatar";
 import {

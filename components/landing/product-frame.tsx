@@ -19,6 +19,7 @@ export const ProductFrame = ({ className }: { className?: string }) => (
           light={studioEditor}
           dark={studioEditorDark}
           alt={ALT}
+          early="auto"
           sizes="(min-width: 1200px) 1152px, 100vw"
           className="size-full object-cover sm:h-auto"
         />

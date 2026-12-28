@@ -9,6 +9,7 @@ export const HeroLandscape = ({ className }: { className?: string }) => (
     light={heroLandscape}
     dark={heroLandscapeDark}
     alt=""
+    early="high"
     fill
     sizes="100vw"
     className={className}

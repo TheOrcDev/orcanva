@@ -3,7 +3,7 @@ import Image from "next/image";
 import type { StaticImageData } from "next/image";
 
 import { DurationBadge } from "@/components/youtube-preview/duration-badge";
-import { initials } from "@/lib/collab/identity";
+import { initials } from "@/lib/initials";
 import { cn } from "@/lib/utils";
 
 // A blob, data or same-origin URL, or one of Orcanva's own pictures

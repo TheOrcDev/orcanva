@@ -95,15 +95,6 @@ export const loadProfile = (storage: Storage | undefined): Profile => {
   return profile;
 };
 
-export const initials = (name: string): string => {
-  const words = name.trim().split(/\s+/u).filter(Boolean);
-  const letters =
-    words.length > 1
-      ? `${words[0]?.[0]}${words.at(-1)?.[0]}`
-      : name.slice(0, 2);
-  return letters.toUpperCase();
-};
-
 // Light colors (yellow, mint) need dark text on top to stay readable
 export const isLightColor = (hex: string): boolean => {
   const value = Number.parseInt(hex.slice(1), 16);
