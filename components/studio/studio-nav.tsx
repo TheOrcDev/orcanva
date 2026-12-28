@@ -1,6 +1,11 @@
 "use client";
 
-import { RiGlobalLine, RiLockLine, RiTeamLine } from "@remixicon/react";
+import {
+  RiGlobalLine,
+  RiLayoutMasonryLine,
+  RiLockLine,
+  RiTeamLine,
+} from "@remixicon/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -14,6 +19,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import {
+  MY_TEMPLATES_PATH,
   PRIVATE_DESIGNS_PATH,
   PUBLIC_DESIGNS_PATH,
   SHARED_DESIGNS_PATH,
@@ -25,9 +31,16 @@ const PAGES = [
   { href: SHARED_DESIGNS_PATH, icon: RiTeamLine, label: "Shared with you" },
 ] as const;
 
+const MY_TEMPLATES = {
+  href: MY_TEMPLATES_PATH,
+  icon: RiLayoutMasonryLine,
+  label: "My templates",
+} as const;
+
 // The galleries: each design is on Private or Public, by its visibility.
 // Shared with you lists others' designs shared with the viewer, either way.
-export const StudioNav = () => {
+// My templates, for accounts only, lists the designs of theirs they marked.
+export const StudioNav = ({ signedIn }: { signedIn: boolean }) => {
   const pathname = usePathname();
   const { setOpenMobile } = useSidebar();
 
@@ -36,7 +49,7 @@ export const StudioNav = () => {
       <SidebarGroupLabel>Designs</SidebarGroupLabel>
       <SidebarGroupContent>
         <SidebarMenu>
-          {PAGES.map((page) => {
+          {(signedIn ? [...PAGES, MY_TEMPLATES] : PAGES).map((page) => {
             const isActive = pathname === page.href;
             return (
               <SidebarMenuItem key={page.href}>

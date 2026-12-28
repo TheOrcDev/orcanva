@@ -1,6 +1,8 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
+import type { Visibility } from "@/lib/auth/access";
 import { getDb } from "@/lib/db/client";
 import { pagesOrLegacy, visibleTo } from "@/lib/db/queries/designs";
 import { designElements, designPages, designs } from "@/lib/db/schema";
@@ -10,17 +12,26 @@ import { thumbnailKey } from "@/lib/storage/keys";
 import { copyObject } from "@/lib/storage/s3";
 
 // A full copy (pages, elements, preview) of a design the viewer can open,
-// owned by them and private. Version history stays with the original.
+// owned by them and private unless asked otherwise. Version history stays with the original, and
+// so does being a template. `allowed` narrows which designs may be copied.
 export const duplicateDesignForViewer = async (input: {
   sourceId: string;
   viewerId: string;
   name?: string;
+  allowed?: SQL;
+  visibility?: Visibility;
 }): Promise<{ id: string }> => {
   const db = getDb();
   const [source] = await db
     .select()
     .from(designs)
-    .where(and(eq(designs.id, input.sourceId), visibleTo(input.viewerId)))
+    .where(
+      and(
+        eq(designs.id, input.sourceId),
+        visibleTo(input.viewerId),
+        input.allowed
+      )
+    )
     .limit(1);
   if (!source) {
     throw new Error(
@@ -51,7 +62,7 @@ export const duplicateDesignForViewer = async (input: {
       name,
       ownerId: input.viewerId,
       version: source.version,
-      visibility: "private",
+      visibility: input.visibility ?? "private",
       width: source.width,
     }),
     db.insert(designPages).values(

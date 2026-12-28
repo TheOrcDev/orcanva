@@ -25,6 +25,9 @@ export const toDesignCards = (
     canManage: viewerId !== null && design.ownerId === viewerId,
     editedLabel: formatRelativeTime(design.updatedAt, now),
     id: design.id,
+    // Personal: someone else's public design never says it's a template
+    isTemplate:
+      viewerId !== null && design.ownerId === viewerId && design.isTemplate,
     name: design.name,
     ownerName: design.ownerName,
     pageCount: design.pageCount,

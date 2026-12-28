@@ -147,6 +147,8 @@ export interface EditorState {
   // What this person may do here: an editor can't rename the design
   role: DesignRole;
   visibility: Visibility;
+  // It's one of the viewer's own templates (My templates)
+  isTemplate: boolean;
   viewer: EditorViewer | null;
   // The viewer's brand kit; null for guests, who have none. Account data:
   // not part of the design or its undo history.
@@ -384,6 +386,8 @@ export interface EditorActions {
   markOutdated: () => void;
   // The owner changed who can see the design
   setVisibility: (visibility: Visibility) => void;
+  // The owner made it one of their templates, or no longer one
+  setIsTemplate: (isTemplate: boolean) => void;
   // One of the viewer's own uploads (or cutouts): drawable and in the library
   addAsset: (asset: EditorAsset) => void;
   // Assets looked up after the editor opened (e.g. a collaborator's upload)
@@ -446,6 +450,8 @@ export interface EditorInit {
   hasThumbnail: boolean;
   role: DesignRole;
   visibility: Visibility;
+  // One of the viewer's own templates; never set for anyone but the owner
+  isTemplate?: boolean;
   viewer: EditorViewer | null;
   // The signed-in viewer's brand kit; null or missing for guests
   brandKit?: BrandKit | null;
@@ -1088,6 +1094,7 @@ export const createEditorStore = (init: EditorInit) => {
     historyOpen: false,
     hold: (ids) => set((state) => ({ held: new Set([...state.held, ...ids]) })),
     imageJobs: {},
+    isTemplate: init.isTemplate ?? false,
     lastRestore: null,
     leaveComments: () => {
       const state = get();
@@ -1338,6 +1345,7 @@ export const createEditorStore = (init: EditorInit) => {
         const { [elementId]: _done, ...others } = state.imageJobs;
         return { imageJobs: job ? { ...others, [elementId]: job } : others };
       }),
+    setIsTemplate: (isTemplate) => set({ isTemplate }),
     setLiveStatus: (status) =>
       set((state) =>
         state.liveStatus === status ? state : { liveStatus: status }

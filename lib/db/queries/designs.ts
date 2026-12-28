@@ -31,6 +31,8 @@ export interface DesignSummary {
   ownerId: string | null;
   ownerName: string | null;
   visibility: Visibility;
+  // One of its owner's templates; nobody else is told (toDesignCards)
+  isTemplate: boolean;
   width: number;
   height: number;
   // How many pages it has (one for a design without page rows)
@@ -77,6 +79,7 @@ const summaries = () =>
     .select({
       height: designs.height,
       id: designs.id,
+      isTemplate: designs.isTemplate,
       name: designs.name,
       ownerId: designs.ownerId,
       ownerName: authUsers.name,
@@ -97,6 +100,13 @@ export const listPrivateDesigns = (ownerId: string): Promise<DesignSummary[]> =>
   summaries()
     .where(and(eq(designs.ownerId, ownerId), eq(designs.visibility, "private")))
     .orderBy(desc(designs.updatedAt));
+
+// The account's own designs it marked as templates, private or public
+export const ownTemplate = (ownerId: string): SQL =>
+  sql`(${designs.ownerId} = ${ownerId} AND ${designs.isTemplate})`;
+
+export const listOwnTemplates = (ownerId: string): Promise<DesignSummary[]> =>
+  summaries().where(ownTemplate(ownerId)).orderBy(desc(designs.updatedAt));
 
 // Other people's designs shared with the account, public or private
 export const listSharedDesigns = (viewerId: string): Promise<DesignSummary[]> =>

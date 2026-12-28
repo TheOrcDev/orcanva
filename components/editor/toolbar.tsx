@@ -8,6 +8,7 @@ import {
   RiEyeLine,
   RiFullscreenLine,
   RiHistoryLine,
+  RiLayoutMasonryLine,
   RiMore2Line,
   RiZoomInLine,
   RiZoomOutLine,
@@ -28,6 +29,7 @@ import { HistorySheet } from "@/components/editor/history/history-sheet";
 import { SAVE_LABELS, SaveStatus } from "@/components/editor/save-status";
 import { SharePopover } from "@/components/editor/share-popover";
 import { useYouTubePreview } from "@/components/editor/youtube-preview-context";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -266,6 +268,7 @@ export const EditorToolbar = ({
       state.previewVersionId === null &&
       state.eraseTargetId === null
   );
+  const isTemplate = useEditor((state) => state.isTemplate);
   const [isLeaving, startLeaving] = useTransition();
 
   const leave = () => {
@@ -277,7 +280,7 @@ export const EditorToolbar = ({
 
   if (compact) {
     return (
-      <header className="bg-background flex h-14 shrink-0 items-center gap-0.5 border-b px-1.5">
+      <header className="bg-background relative flex h-14 shrink-0 items-center gap-0.5 border-b px-1.5">
         <Button
           variant="ghost"
           size="icon-lg"
@@ -307,6 +310,15 @@ export const EditorToolbar = ({
         <SharePopover compact />
         {actions}
         <MoreMenu />
+        {/* Hangs below the bar, over the canvas: the bar has no room for it */}
+        {isTemplate ? (
+          <span className="pointer-events-none absolute top-full left-2 z-10 mt-2">
+            <Badge variant="secondary">
+              <RiLayoutMasonryLine />
+              Template
+            </Badge>
+          </span>
+        ) : null}
       </header>
     );
   }
@@ -330,6 +342,8 @@ export const EditorToolbar = ({
         <TooltipContent>Back to studio</TooltipContent>
       </Tooltip>
       <DesignNameInput />
+      {/* Edits here change the template, not a design made from it */}
+      {isTemplate ? <Badge variant="secondary">Template</Badge> : null}
       <Separator orientation="vertical" className="mx-1 h-6" />
       <ToolbarButton
         label="Undo (⌘Z)"
