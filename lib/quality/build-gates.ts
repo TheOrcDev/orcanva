@@ -88,7 +88,8 @@ const decode = (text: string): string =>
 const attributesOf = (text: string): Map<string, string> =>
   new Map(
     [...text.matchAll(ATTRIBUTE)].map((match) => [
-      match.groups?.key ?? "",
+      // HTML ignores case here, and React writes some in camelCase
+      (match.groups?.key ?? "").toLowerCase(),
       decode(match.groups?.value ?? ""),
     ])
   );
@@ -127,7 +128,7 @@ export const readPage = (html: string): PageFacts => {
     } else if (
       attributes.get("rel") === "preload" &&
       attributes.get("as") === "image" &&
-      attributes.get("fetchPriority") === "high"
+      attributes.get("fetchpriority") === "high"
     ) {
       facts.firstImages.push(attributes.get("media") ?? "");
     }

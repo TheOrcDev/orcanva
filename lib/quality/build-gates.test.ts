@@ -116,6 +116,7 @@ describe("readPage", () => {
       <link rel="preload" as="script" href="/_next/static/chunks/b.js?dpl=1"/>
       <script src="/_next/static/chunks/a.js"></script>
       <link rel="preload" as="image" fetchPriority="high" imageSrcSet="/a.webp 1x" media="(prefers-color-scheme: dark)"/>
+      <link rel="preload" as="image" fetchpriority="high" imagesrcset="/c.webp 1x" media="(prefers-color-scheme: light)"/>
       <link rel="preload" as="image" fetchPriority="auto" imageSrcSet="/b.webp 1x"/>
       </head><body>
       <img style="background-image:url(&quot;data:image/svg+xml;charset=utf-8,%3Csvg%3E%3Cfilter%3E%3CfeGaussianBlur stdDeviation=&#x27;20&#x27;/%3E&quot;)"/>
@@ -125,7 +126,7 @@ describe("readPage", () => {
     expect(read).toEqual({
       canonical: "https://www.orcanva.app/x",
       description: "Strip C2PA 'tags'",
-      firstImages: [DARK],
+      firstImages: [DARK, LIGHT],
       jsonLdBlocks: 2,
       jsonLdInvalid: 1,
       ogImage: "https://www.orcanva.app/x/opengraph-image-1?h",

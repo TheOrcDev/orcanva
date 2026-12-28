@@ -26,7 +26,7 @@ const candidates = (
   { alt, fill, sizes }: ThemedImageProps
 ) => {
   const { props } = getImageProps({ alt, fill, sizes, src });
-  return { sizes, src: props.src, srcSet: props.srcSet ?? "" };
+  return { sizes, srcSet: props.srcSet ?? "" };
 };
 
 // A lazy image is only found once the stylesheet and layout are done; this
@@ -37,7 +37,8 @@ const candidates = (
 // (WarmHiddenTheme), so it's never an extra download.
 const preloadFor = (
   scheme: "dark" | "light",
-  { sizes, src, srcSet }: ReturnType<typeof candidates>,
+  { src }: StaticImageData,
+  { sizes, srcSet }: ReturnType<typeof candidates>,
   fetchPriority: "auto" | "high"
 ) => {
   preload(src, {
@@ -59,8 +60,8 @@ export const ThemedImage = (props: ThemedImageProps) => {
   const lightCandidates = candidates(light, props);
   const darkCandidates = candidates(dark, props);
   if (early) {
-    preloadFor("light", lightCandidates, early);
-    preloadFor("dark", darkCandidates, early);
+    preloadFor("light", light, lightCandidates, early);
+    preloadFor("dark", dark, darkCandidates, early);
   }
   return (
     <>
