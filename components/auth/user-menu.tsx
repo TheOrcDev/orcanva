@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { signInUrl } from "@/lib/auth/redirect";
-import { initials } from "@/lib/collab/identity";
+import { initials } from "@/lib/initials";
 import { SETTINGS_API_TOKENS_PATH, SETTINGS_PATH } from "@/lib/routes";
 
 export interface UserMenuViewer {

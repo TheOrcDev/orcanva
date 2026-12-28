@@ -8,7 +8,7 @@ CI runs these on every pull request and on `main` ([ci.yml](../../../../.github/
 | Unused code | `pnpm knip` ([knip.jsonc](../../../../knip.jsonc)) | An unused file, dependency or export outside the folders it lists | PRs #28, #29 |
 | Types | `pnpm typecheck` | Any TypeScript error | PR #10 |
 | Tests and coverage | `pnpm test:coverage && pnpm coverage:check` | A failing test, or `lib/` or one of its directories under its floor | PRs #10, #18 |
-| Production build | `pnpm build && pnpm build:check` | Sitemap, metadata, JSON-LD or JavaScript sizes past their measured limits | PR #17 |
+| Production build | `pnpm build && pnpm build:check` | Sitemap, metadata, JSON-LD, the landing's hero preloads, or JavaScript sizes past their measured limits | PR #17 |
 | Download formats | `pnpm formats:check` | qpdf, poppler, Info-ZIP, Python's zipfile or bsdtar reject a PDF or ZIP Orcanva writes | PR #20 |
 | Metadata removal | `pnpm metadata:check` | exiftool still finds metadata after cleaning | PR #21 |
 | Agent skills | `pnpm skills:check` | A skill leaks a path, address, id or secret, a link breaks, or a rule cites nothing | Plan 10 |

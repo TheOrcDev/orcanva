@@ -7,6 +7,11 @@
       "measured": 1188904,
       "limit": 1249280
     },
+    "landingFirstLoadGzipBytes": {
+      "baseline": "the landing first-paint fix",
+      "measured": 293760,
+      "limit": 309248
+    },
     "largestChunkGzipBytes": {
       "measured": 186816,
       "limit": 196608

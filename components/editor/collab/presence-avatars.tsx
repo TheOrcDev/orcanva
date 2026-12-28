@@ -30,12 +30,12 @@ import type { Profile } from "@/lib/collab/identity";
 import {
   MAX_PROFILE_NAME,
   PROFILE_COLORS,
-  initials,
   isLightColor,
 } from "@/lib/collab/identity";
 import { peerPageId } from "@/lib/collab/presence";
 import type { Peer } from "@/lib/collab/presence";
 import type { EditorStoreApi } from "@/lib/editor/store";
+import { initials } from "@/lib/initials";
 import { cn } from "@/lib/utils";
 
 const MAX_SHOWN = 4;

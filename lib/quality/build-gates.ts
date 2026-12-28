@@ -12,6 +12,11 @@ export interface PageFacts {
   jsonLdInvalid: number;
   // Client chunks the page loads up front, as /_next/static/chunks paths
   scripts: string[];
+  // The media query of each picture the page asks for early and first
+  firstImages: string[];
+  // Placeholders drawn with an SVG blur filter (next/image's
+  // placeholder="blur"), which are slow to paint at full width
+  svgBlurs: number;
 }
 
 interface Gate {
@@ -25,16 +30,20 @@ interface Gate {
 export interface Budget {
   measured: number;
   limit: number;
+  // When it wasn't measured on the config's baseline
+  baseline?: string;
 }
 
 export interface GateConfig {
-  // The commit the budgets were measured on, and how they were set
+  // The commit the budgets were measured on (a budget may name its own),
+  // and how they were set
   baseline: string;
   // The production origin: sitemap URLs and og:image URLs must be on it
   origin: string;
   rule: string;
   budgets: {
     clientJsGzipBytes: Budget;
+    landingFirstLoadGzipBytes: Budget;
     largestChunkGzipBytes: Budget;
     pageFirstLoadGzipBytes: Budget;
   };
@@ -62,6 +71,7 @@ const TITLE = /<title>(?<text>[^<]*)<\/title>/u;
 const JSON_LD =
   /<script type="application\/ld\+json"[^>]*>(?<body>[\s\S]*?)<\/script>/gu;
 const CHUNK = /(?:src|href)="\/_next\/static\/chunks\/(?<chunk>[^"?]+\.js)/gu;
+const SVG_BLUR = /data:image\/svg\+xml[^"]*?feGaussianBlur/gu;
 const SITEMAP_URL = /<loc>(?<url>[^<]+)<\/loc>/gu;
 const ENTITIES: Record<string, string> = {
   "&#x27;": "'",
@@ -78,7 +88,8 @@ const decode = (text: string): string =>
 const attributesOf = (text: string): Map<string, string> =>
   new Map(
     [...text.matchAll(ATTRIBUTE)].map((match) => [
-      match.groups?.key ?? "",
+      // HTML ignores case here, and React writes some in camelCase
+      (match.groups?.key ?? "").toLowerCase(),
       decode(match.groups?.value ?? ""),
     ])
   );
@@ -97,10 +108,12 @@ export const readPage = (html: string): PageFacts => {
   const facts: PageFacts = {
     canonical: "",
     description: "",
+    firstImages: [],
     jsonLdBlocks: 0,
     jsonLdInvalid: 0,
     ogImage: "",
     scripts: [],
+    svgBlurs: [...html.matchAll(SVG_BLUR)].length,
     title: decode(html.match(TITLE)?.groups?.text ?? "").trim(),
   };
   for (const match of html.matchAll(TAG)) {
@@ -112,6 +125,12 @@ export const readPage = (html: string): PageFacts => {
       facts.ogImage ||= content;
     } else if (attributes.get("rel") === "canonical") {
       facts.canonical = attributes.get("href") ?? "";
+    } else if (
+      attributes.get("rel") === "preload" &&
+      attributes.get("as") === "image" &&
+      attributes.get("fetchpriority") === "high"
+    ) {
+      facts.firstImages.push(attributes.get("media") ?? "");
     }
   }
   const blocks = [...html.matchAll(JSON_LD)].map(
@@ -283,6 +302,37 @@ const jsonLdGate = (facts: BuildFacts, config: GateConfig): Gate => {
   };
 };
 
+// The landing's hero has a painting per theme, each asked for from the HTML
+// only by visitors on that theme
+const HERO_SCHEMES = [
+  "(prefers-color-scheme: dark)",
+  "(prefers-color-scheme: light)",
+];
+
+/** The landing asks for its hero painting early, one theme's only, and no
+ * page draws a placeholder with an SVG blur filter: a late painting and
+ * that filter were what made the landing slow to appear. */
+const firstPaintGate = (facts: BuildFacts): Gate => {
+  const failing = pagesOf(facts).flatMap(({ page, path }) =>
+    page && page.svgBlurs > 0
+      ? [`${path}: ${page.svgBlurs} placeholder(s) with an SVG blur filter`]
+      : []
+  );
+  const landing = facts.pages.get("/");
+  const media = (landing?.firstImages ?? []).toSorted();
+  if (media.join(",") !== HERO_SCHEMES.join(",")) {
+    failing.push(
+      `/: high-priority image preloads for [${media.join(", ")}], not one per theme`
+    );
+  }
+  return {
+    failing,
+    measured: `${media.length} hero preloads, ${failing.length} problems`,
+    name: "Landing preloads its hero painting per theme; no SVG blur placeholders",
+    threshold: "0 failing",
+  };
+};
+
 const kb = (bytes: number): string => `${(bytes / 1024).toFixed(1)} KB`;
 
 const budgetGate = (
@@ -298,7 +348,7 @@ const budgetGate = (
       : [],
   measured: `${kb(value)}${worst ? ` (${worst})` : ""}`,
   name,
-  threshold: `≤ ${kb(budget.limit)} (measured ${kb(budget.measured)} at ${baseline})`,
+  threshold: `≤ ${kb(budget.limit)} (measured ${kb(budget.measured)} at ${budget.baseline ?? baseline})`,
 });
 
 const firstLoad = (facts: BuildFacts, page: PageFacts): number => {
@@ -364,6 +414,16 @@ const jsGates = (facts: BuildFacts, config: GateConfig): Gate[] => {
       baseline
     ),
   ];
+  const landing = facts.pages.get("/");
+  gates.push(
+    budgetGate(
+      "JS the landing page loads up front, gzipped",
+      landing ? firstLoad(facts, landing) : 0,
+      budgets.landingFirstLoadGzipBytes,
+      "/",
+      baseline
+    )
+  );
   const perPage = budgetGate(
     "Most JS a sitemap page loads up front, gzipped",
     heaviest.bytes,
@@ -385,6 +445,7 @@ export const runGates = (facts: BuildFacts, config: GateConfig): Gate[] => {
     sitemap,
     metadataGate(facts, config),
     jsonLdGate(facts, config),
+    firstPaintGate(facts),
     ...jsGates(facts, config),
   ];
 };

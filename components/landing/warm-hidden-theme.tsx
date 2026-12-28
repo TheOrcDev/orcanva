@@ -2,6 +2,8 @@
 
 import { useEffect } from "react";
 
+import { afterLoad } from "@/components/landing/after-load";
+
 interface Candidates {
   sizes: string;
   srcSet: string;
@@ -19,42 +21,19 @@ export const WarmHiddenTheme = ({
   dark: Candidates;
   light: Candidates;
 }) => {
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let idle: number | undefined;
-
-    const warm = () => {
-      const hidden = document.documentElement.classList.contains("dark")
-        ? light
-        : dark;
-      // A loading image stays alive until it finishes, unreferenced or not
-      const image = new Image();
-      image.sizes = hidden.sizes;
-      image.srcset = hidden.srcSet;
-    };
-    // Safari has no requestIdleCallback
-    const whenIdle = () => {
-      if ("requestIdleCallback" in window) {
-        idle = window.requestIdleCallback(warm, { timeout: 3000 });
-      } else {
-        timer = setTimeout(warm, 1000);
-      }
-    };
-
-    if (document.readyState === "complete") {
-      whenIdle();
-    } else {
-      window.addEventListener("load", whenIdle, { once: true });
-    }
-
-    return () => {
-      window.removeEventListener("load", whenIdle);
-      clearTimeout(timer);
-      if (idle !== undefined) {
-        window.cancelIdleCallback(idle);
-      }
-    };
-  }, [dark, light]);
+  useEffect(
+    () =>
+      afterLoad(() => {
+        const hidden = document.documentElement.classList.contains("dark")
+          ? light
+          : dark;
+        // A loading image stays alive until it finishes, unreferenced or not
+        const image = new Image();
+        image.sizes = hidden.sizes;
+        image.srcset = hidden.srcSet;
+      }),
+    [dark, light]
+  );
 
   return null;
 };
