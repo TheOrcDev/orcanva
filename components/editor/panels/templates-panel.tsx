@@ -9,6 +9,7 @@ import {
   useEditor,
   useEditorStoreApi,
 } from "@/components/editor/editor-store-context";
+import { MyTemplateSwitch } from "@/components/editor/panels/my-template-switch";
 import { PanelSection } from "@/components/editor/panels/panel-section";
 import {
   AlertDialog,
@@ -205,6 +206,7 @@ export const TemplatesPanel = () => {
 
   return (
     <>
+      <MyTemplateSwitch />
       {matching.length > 0 ? (
         <PanelSection title="Templates">
           <p className="text-muted-foreground text-xs">

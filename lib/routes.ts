@@ -9,6 +9,9 @@ export const PRIVATE_DESIGNS_PATH = "/studio/private";
 // Other people's designs shared with the signed-in person
 export const SHARED_DESIGNS_PATH = "/studio/shared";
 
+// The signed-in person's own designs marked as templates, to start from
+export const MY_TEMPLATES_PATH = "/studio/templates";
+
 // Everyone's public designs, the viewer's own included
 export const PUBLIC_DESIGNS_PATH = "/studio/public";
 

@@ -1,5 +1,5 @@
 {
-  "id": "ecee64ad-da8b-414e-8a6a-22942e71b41a",
+  "id": "0ac38eb1-d215-4d2b-8852-989d17651fb2",
   "prevId": "0baef15e-3309-4083-b2b8-81e9ff026ab9",
   "version": "7",
   "dialect": "postgresql",
@@ -77,9 +77,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -87,10 +87,10 @@
       "uniqueConstraints": {
         "api_tokens_token_hash_unique": {
           "name": "api_tokens_token_hash_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "token_hash"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -212,9 +212,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "assets_owner_created_idx": {
           "name": "assets_owner_created_idx",
@@ -233,9 +233,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "assets_owner_sha256_idx": {
           "name": "assets_owner_sha256_idx",
@@ -254,9 +254,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "assets_owner_source_variant_idx": {
           "name": "assets_owner_source_variant_idx",
@@ -281,35 +281,35 @@
             }
           ],
           "isUnique": true,
-          "with": {},
-          "method": "btree",
           "where": "\"assets\".\"variant\" >= 'no-background'",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
         "assets_source_asset_id_assets_id_fk": {
           "name": "assets_source_asset_id_assets_id_fk",
           "tableFrom": "assets",
+          "tableTo": "assets",
           "columnsFrom": [
             "source_asset_id"
           ],
-          "tableTo": "assets",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "assets_key_unique": {
           "name": "assets_key_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "key"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -384,9 +384,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "brand_kit_items_owner_created_idx": {
           "name": "brand_kit_items_owner_created_idx",
@@ -405,24 +405,24 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "brand_kit_items_asset_id_assets_id_fk": {
           "name": "brand_kit_items_asset_id_assets_id_fk",
           "tableFrom": "brand_kit_items",
+          "tableTo": "assets",
           "columnsFrom": [
             "asset_id"
           ],
-          "tableTo": "assets",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -485,37 +485,37 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "comment_mentions_comment_id_design_comments_id_fk": {
           "name": "comment_mentions_comment_id_design_comments_id_fk",
           "tableFrom": "comment_mentions",
+          "tableTo": "design_comments",
           "columnsFrom": [
             "comment_id"
           ],
-          "tableTo": "design_comments",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "comment_mentions_design_id_designs_id_fk": {
           "name": "comment_mentions_design_id_designs_id_fk",
           "tableFrom": "comment_mentions",
+          "tableTo": "designs",
           "columnsFrom": [
             "design_id"
           ],
-          "tableTo": "designs",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -678,9 +678,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "design_comments_thread_idx": {
           "name": "design_comments_thread_idx",
@@ -693,9 +693,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "design_comments_author_created_idx": {
           "name": "design_comments_author_created_idx",
@@ -714,37 +714,37 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "design_comments_design_id_designs_id_fk": {
           "name": "design_comments_design_id_designs_id_fk",
           "tableFrom": "design_comments",
+          "tableTo": "designs",
           "columnsFrom": [
             "design_id"
           ],
-          "tableTo": "designs",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "design_comments_thread_id_design_comments_id_fk": {
           "name": "design_comments_thread_id_design_comments_id_fk",
           "tableFrom": "design_comments",
+          "tableTo": "design_comments",
           "columnsFrom": [
             "thread_id"
           ],
-          "tableTo": "design_comments",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -811,30 +811,30 @@
         "design_elements_design_id_designs_id_fk": {
           "name": "design_elements_design_id_designs_id_fk",
           "tableFrom": "design_elements",
+          "tableTo": "designs",
           "columnsFrom": [
             "design_id"
           ],
-          "tableTo": "designs",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "design_elements_page_fk": {
           "name": "design_elements_page_fk",
           "tableFrom": "design_elements",
+          "tableTo": "design_pages",
           "columnsFrom": [
             "design_id",
             "page_id"
           ],
-          "tableTo": "design_pages",
           "columnsTo": [
             "design_id",
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -898,15 +898,15 @@
         "design_pages_design_id_designs_id_fk": {
           "name": "design_pages_design_id_designs_id_fk",
           "tableFrom": "design_pages",
+          "tableTo": "designs",
           "columnsFrom": [
             "design_id"
           ],
-          "tableTo": "designs",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -1007,15 +1007,15 @@
         "design_presence_design_id_designs_id_fk": {
           "name": "design_presence_design_id_designs_id_fk",
           "tableFrom": "design_presence",
+          "tableTo": "designs",
           "columnsFrom": [
             "design_id"
           ],
-          "tableTo": "designs",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -1087,9 +1087,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "design_shares_email_idx": {
           "name": "design_shares_email_idx",
@@ -1102,24 +1102,24 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "design_shares_design_id_designs_id_fk": {
           "name": "design_shares_design_id_designs_id_fk",
           "tableFrom": "design_shares",
+          "tableTo": "designs",
           "columnsFrom": [
             "design_id"
           ],
-          "tableTo": "designs",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -1134,10 +1134,10 @@
       "uniqueConstraints": {
         "design_shares_token_hash_unique": {
           "name": "design_shares_token_hash_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "token_hash"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -1285,9 +1285,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "design_versions_asset_ids_idx": {
           "name": "design_versions_asset_ids_idx",
@@ -1300,37 +1300,37 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "gin",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "design_versions_design_id_designs_id_fk": {
           "name": "design_versions_design_id_designs_id_fk",
           "tableFrom": "design_versions",
+          "tableTo": "designs",
           "columnsFrom": [
             "design_id"
           ],
-          "tableTo": "designs",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "design_versions_restored_from_id_design_versions_id_fk": {
           "name": "design_versions_restored_from_id_design_versions_id_fk",
           "tableFrom": "design_versions",
+          "tableTo": "design_versions",
           "columnsFrom": [
             "restored_from_id"
           ],
-          "tableTo": "design_versions",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1381,6 +1381,13 @@
           "primaryKey": true,
           "notNull": true,
           "default": "gen_random_uuid()"
+        },
+        "is_template": {
+          "name": "is_template",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "last_version_at": {
           "name": "last_version_at",
@@ -1459,9 +1466,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "designs_owner_updated_idx": {
           "name": "designs_owner_updated_idx",
@@ -1480,9 +1487,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "designs_visibility_updated_idx": {
           "name": "designs_visibility_updated_idx",
@@ -1501,9 +1508,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -1569,10 +1576,10 @@
     }
   },
   "schemas": {},
-  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
+  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},

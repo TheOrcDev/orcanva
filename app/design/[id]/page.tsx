@@ -90,6 +90,8 @@ const loadDesign = async (id: string, commentParam?: string | string[]) => {
     designId: content.row.id,
     document: firstPage.document,
     hasThumbnail: content.row.thumbnailKey !== null,
+    // Personal, so nobody else on the design is told
+    isTemplate: role === "owner" && content.row.isTemplate,
     libraryIds: [...libraryIds],
     live,
     name: content.row.name,

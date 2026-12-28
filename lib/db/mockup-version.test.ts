@@ -4,13 +4,14 @@ import { readFile } from "node:fs/promises";
 
 import { expect, it } from "vitest";
 
+import journal from "@/drizzle/meta/_journal.json";
 import { migratedDatabase } from "@/lib/testing/pglite";
 
 const SOURCE = "11111111-1111-4111-8111-111111111111";
 const COPY = "22222222-2222-4222-8222-222222222222";
 const TIGHT = '{"type":"mockup","tightBox":true}';
 const PADDED = '{"type":"mockup"}';
-const MIGRATION = "0018_tight_mockup_version.sql";
+const MIGRATION = "0019_tight_mockup_version.sql";
 const seed = `
   INSERT INTO designs (id, name, width, height, version)
     VALUES ('${SOURCE}', 'Source', 800, 800, 3);
@@ -19,6 +20,21 @@ const seed = `
   INSERT INTO design_elements (design_id, page_id, id, position, data)
     VALUES ('${SOURCE}', 'page', 'phone', 'a0', '${PADDED}');
 `;
+
+// The test database replays filenames. Drizzle upgrades an existing database
+// only when the journal timestamp exceeds the last one it recorded.
+it("runs the mockup migration on databases already at design templates", () => {
+  const deployedAt = 1_798_395_590_613;
+  const [templates, mockups] = journal.entries.slice(18);
+  expect(templates).toMatchObject({
+    idx: 18,
+    tag: "0018_design_templates",
+    when: deployedAt,
+  });
+  expect(mockups?.idx).toBe(19);
+  expect(`${mockups?.tag}.sql`).toBe(MIGRATION);
+  expect(mockups?.when).toBeGreaterThan(deployedAt);
+});
 
 it("repairs mislabeled designs and snapshots, leaving padded history intact", async () => {
   const db = await migratedDatabase(MIGRATION);
