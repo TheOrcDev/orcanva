@@ -44,15 +44,28 @@ Browsers upload straight to the private bucket with short-lived presigned URLs. 
 
 ### Rolling out mockup version 4
 
-Merging deploys production, and the build does not run database migrations. Complete steps 1 and 2 before merging, or hold production promotion until both steps are complete. Serving the version 4 editor enables tight mockup writes immediately.
+Migration `0019_tight_mockup_version` has to be in the database before version 4 code serves it. The version 3 app keeps working on the migrated database. While the migration runs, saves to elements wait and reads don't, so pick a quiet moment.
 
-1. During a quiet period, apply `0019_tight_mockup_version` after `0018_design_templates` and confirm the migration committed on the shared database. [PostgreSQL locks](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-TABLES) `design_elements` when it creates the trigger, so element writes wait while the transaction scans existing elements and snapshots and repairs incorrect version labels.
-2. Pause new requests to the version 3 editor pages and `/api/mcp`, including retained deployments. Stop local stdio MCP servers that use this database. Let in-flight reads and copies finish.
-3. Route editor and hosted MCP requests to version 4 and resume traffic. Restart local stdio servers from the updated checkout. Open a design in the editor and check that `get_design` returns the same pages.
+**Vercel (production).** The build doesn't run migrations, and merging deploys at once:
 
-The trigger protects the version labels on saves and copies from older handlers. A version 3 page load or export that spans a format change can still combine old metadata with new geometry. Reload that design in version 4. An older MCP server can also report failure after committing a copy. Check `list_designs` for the private copy before retrying.
+1. Before merging, check out the PR branch and run `pnpm db:migrate` with production's `DATABASE_URL`. To apply the SQL by hand instead, run the file and add its row to `drizzle.__drizzle_migrations` (the file's SHA-256 and its `when` from `drizzle/meta/_journal.json`) in one transaction.
+2. Check that the newest `created_at` in `drizzle.__drizzle_migrations` is `1798449555601`, then merge.
 
-Keep the migration in place during a rollback. Padded mockups alone still work with version 3, but version 3 readers cannot open version 4 designs. Keep compatible editor and MCP readers available for those designs. Lowering the stored version does not convert the coordinates.
+Traffic doesn't need pausing. Once a design is saved as version 4, a tab still on version 3 can't save to it and asks for a reload.
+
+**Docker.** The new image applies the migration when it starts, unless `SKIP_MIGRATIONS=1` is set:
+
+- One container: replace it with the new image, without `SKIP_MIGRATIONS=1`.
+- Several on one database: stop the old containers, start one new container without `SKIP_MIGRATIONS=1`, and wait for `Migrations applied` in its log. Then start the others with `SKIP_MIGRATIONS=1`. An old container left running can't open designs saved as version 4.
+
+Restart local `pnpm mcp` servers from the updated checkout too: older ones can't read version 4 designs.
+
+**Going back.** Leave the migration in place. Version 3 code still opens version 3 designs, but a design saved as version 4 shows an error page until version 4 code is back or the design is converted. Prefer fixing forward. To convert, back up the database, put the version 3 code live, then in one transaction:
+
+1. In `design_elements` and in the snapshots in `design_versions.elements`, give every mockup with `tightBox: true` its padded box back. This is `trimLegacyMockup` (`lib/mockups/device-box.ts`) in reverse, using each device's `size` and `bounds` from `lib/mockups/devices.json`. Remove `tightBox` and `legacyAnchorDeviceId`.
+2. Only then set `designs.version` and `design_versions.doc_version` from 4 to 3. Lowering them without step 1 leaves mockups at the wrong size and place.
+
+Version 3 doesn't draw effects on mockups, and shows a placeholder for the views added in version 4. A version 4 tab left open can save the new format again, so check for `tightBox` rows later and repeat if needed.
 
 ### Accounts
 
