@@ -206,7 +206,8 @@ export const DesignCard = ({
         </CardOpener>
       </CardContent>
       <CardHeader>
-        <CardTitle>
+        {/* Both shrink below their longest word, or the menu leaves the card */}
+        <CardTitle className="min-w-0">
           <CardOpener
             href={href}
             onStart={handleStart}
@@ -217,7 +218,7 @@ export const DesignCard = ({
             {name}
           </CardOpener>
         </CardTitle>
-        <CardDescription>
+        <CardDescription className="wrap-anywhere">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {/* Among everyone's public designs, mark the viewer's own */}
             {canManage && visibility === "public" ? (
