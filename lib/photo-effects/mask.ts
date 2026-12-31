@@ -1,7 +1,9 @@
 import { cropToPixels } from "@/lib/document/crop";
 import { frameShape } from "@/lib/document/frame-shapes";
 import type { Size } from "@/lib/document/geometry";
-import type { ImageCrop, PhotoElement } from "@/lib/document/schema";
+import type { ImageCrop, EffectElement } from "@/lib/document/schema";
+import { findDevice } from "@/lib/mockups/catalog";
+import { deviceCrop } from "@/lib/mockups/device-box";
 import type { EffectsLayout } from "@/lib/photo-effects/geometry";
 
 // What clips the photo: an image's (rounded) box, or a frame's shape as an
@@ -13,12 +15,30 @@ export type PhotoClip =
 // What the effects follow besides the photo's own transparency: the
 // (rounded) box of an image, the shape of a frame (a square for a shape
 // this version doesn't know, as the frame draws)
-export const photoClip = (element: PhotoElement): PhotoClip =>
-  element.type === "image"
-    ? { kind: "box", radius: element.cornerRadius }
-    : { kind: "shape", path: frameShape(element.shape).path };
+export const photoClip = (element: EffectElement): PhotoClip =>
+  element.type === "frame"
+    ? { kind: "shape", path: frameShape(element.shape).path }
+    : {
+        kind: "box",
+        radius: element.type === "image" ? element.cornerRadius : 0,
+      };
 
-export type PhotoSource = HTMLImageElement | HTMLCanvasElement;
+// The device silhouette stays fixed while the picture on its screen moves.
+export const effectSource = (element: EffectElement) => {
+  if (element.type !== "mockup") {
+    return element;
+  }
+  const device = findDevice(element.deviceId);
+  return {
+    assetId: null,
+    crop: device ? deviceCrop(device) : null,
+    filter: null,
+    flipX: false,
+    flipY: false,
+  };
+};
+
+export type PhotoSource = HTMLImageElement | HTMLCanvasElement | ImageBitmap;
 
 export interface PhotoMask {
   // The photo's pixels as drawn on the canvas: the photo, or its filtered

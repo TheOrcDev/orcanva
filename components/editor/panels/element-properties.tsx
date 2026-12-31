@@ -19,7 +19,10 @@ import { GraphicProperties } from "@/components/editor/panels/graphic-properties
 import { IconAction } from "@/components/editor/panels/icon-action";
 import { ImageProperties } from "@/components/editor/panels/image-properties";
 import { LineProperties } from "@/components/editor/panels/line-properties";
-import { MockupProperties } from "@/components/editor/panels/mockup-properties";
+import {
+  MockupPictureProperties,
+  MockupAppearanceProperties,
+} from "@/components/editor/panels/mockup-properties";
 import { NumberInput } from "@/components/editor/panels/number-input";
 import { PanelSection } from "@/components/editor/panels/panel-section";
 import { TableProperties } from "@/components/editor/panels/table-properties";
@@ -37,6 +40,7 @@ import {
   MAX_ELEMENT_LENGTH,
 } from "@/lib/editor/document-ops";
 import type { ArrangeDirection } from "@/lib/editor/document-ops";
+import { scalePhotoEffects } from "@/lib/photo-effects/geometry";
 
 const TYPE_LABELS: Record<DesignElement["type"], string> = {
   arrow: "Arrow",
@@ -86,11 +90,14 @@ const sizePatch = (
     return { [side]: value };
   }
   const ratio = element.height / element.width;
-  return boundEvenSize(
+  const size = boundEvenSize(
     side === "width"
       ? { height: value * ratio, width: value }
       : { height: value, width: value / ratio }
   );
+  return element.type === "mockup"
+    ? { ...size, ...scalePhotoEffects(element, size.width / element.width) }
+    : size;
 };
 
 const GeometryFields = ({ element }: { element: DesignElement }) => {
@@ -172,7 +179,7 @@ const TypeProperties = ({ element }: { element: DesignElement }) => {
       return <TableProperties element={element} />;
     }
     case "mockup": {
-      return <MockupProperties element={element} />;
+      return <MockupAppearanceProperties element={element} />;
     }
     case "text": {
       return (
@@ -242,6 +249,10 @@ export const ElementProperties = ({ element }: { element: DesignElement }) => {
           />
         </div>
       </div>
+
+      {element.type === "mockup" ? (
+        <MockupPictureProperties element={element} />
+      ) : null}
 
       <PanelSection title="Arrange">
         <div className="flex gap-1">

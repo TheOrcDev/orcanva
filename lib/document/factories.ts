@@ -316,7 +316,7 @@ export const createMockupElement = (
   assetId: string | null = null,
   photo?: Size
 ): MockupElement => {
-  const size = fitWithin(device.size, {
+  const size = fitWithin(device.bounds ?? device.size, {
     height: page.height * MOCKUP_PAGE_RATIO,
     width: page.width * MOCKUP_PAGE_RATIO,
   });
@@ -326,7 +326,11 @@ export const createMockupElement = (
     assetId,
     crop: assetId && photo ? mockupCoverCrop(photo, device) : null,
     deviceId: device.id,
+    glow: null,
     height: size.height,
+    outline: null,
+    shadow: null,
+    tightBox: true,
     type: "mockup",
     width: size.width,
     x: origin.x,
@@ -334,22 +338,14 @@ export const createMockupElement = (
   };
 };
 
-// A new design's mockup takes this much of its page, leaving a margin round
-// the device
-const MOCKUP_DESIGN_FILL = 0.9;
-
-// "Use in a design" → "New design": a white page the size of the device's
-// art (within the canvas limits) with an empty mockup of it, centred and
-// filling 90% of the page
+// A new mockup design fits the device without a margin.
 export const createMockupDocument = (device: DeviceMockup): DesignDocument => {
+  const bounds = device.bounds ?? device.size;
   const page = {
-    height: clampCanvasSize(device.size.height),
-    width: clampCanvasSize(device.size.width),
+    height: clampCanvasSize(bounds.height),
+    width: clampCanvasSize(bounds.width),
   };
-  const size = fitWithin(device.size, {
-    height: page.height * MOCKUP_DESIGN_FILL,
-    width: page.width * MOCKUP_DESIGN_FILL,
-  });
+  const size = fitWithin(bounds, page);
   const mockup: MockupElement = {
     ...createMockupElement(page, device),
     ...size,

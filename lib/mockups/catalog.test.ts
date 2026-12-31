@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 
 import type { Size } from "@/lib/document/geometry";
@@ -81,6 +82,32 @@ describe("device catalog", () => {
     expect(findDevice("not-a-device")).toBeUndefined();
   });
 
+  it("offers distinct new views and resolves old designs without a duplicate tile", () => {
+    expect(DEVICES.some((device) => device.id === "laptop-open")).toBe(false);
+    const retired = findDevice("laptop-open");
+    expect(retired?.id).toBe("laptop-open");
+    expect(retired?.bounds).toEqual({
+      height: 928,
+      width: 1183,
+      x: 185,
+      y: 147,
+    });
+    if (!retired) {
+      throw new Error("Missing legacy laptop");
+    }
+    for (const file of [retired.base, retired.mask, retired.overlay]) {
+      expect(webpSize(onDisk(file))).toEqual(retired.size);
+    }
+    for (const id of [
+      "phone-side",
+      "phone-isometric",
+      "laptop-left",
+      "laptop-above",
+    ]) {
+      expect(findDevice(id)?.id).toBe(id);
+    }
+  });
+
   it("gives each device a finite screen and its four pictures", () => {
     for (const device of DEVICES) {
       expect(device.screenAspect).toBeGreaterThan(0);
@@ -116,6 +143,56 @@ describe("device catalog", () => {
         expect(corner.y).toBeLessThanOrEqual(size.height);
       }
     }
+  });
+
+  it.each(DEVICES)(
+    "bounds $id at the outermost visible pixels of the shipped layer",
+    async (device) => {
+      const { data, info } = await sharp(onDisk(device.base))
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const columns = new Uint8Array(info.width);
+      const rows = new Uint8Array(info.height);
+      for (let i = 0; i < info.height * info.width; i += 1) {
+        if (data[i * 4 + 3]) {
+          columns[i % info.width] = 1;
+          rows[Math.floor(i / info.width)] = 1;
+        }
+      }
+      const x = columns.indexOf(1);
+      const y = rows.indexOf(1);
+      expect(device.bounds, device.id).toEqual({
+        height: rows.lastIndexOf(1) - y + 1,
+        width: columns.lastIndexOf(1) - x + 1,
+        x,
+        y,
+      });
+    }
+  );
+
+  it("keeps the side phone's glass from washing out dark screens", async () => {
+    const device = findDevice("phone-side");
+    if (!device) {
+      throw new Error("Missing side phone");
+    }
+    const [mask, overlay] = await Promise.all(
+      [device.mask, device.overlay].map((file) =>
+        sharp(onDisk(file)).extractChannel("alpha").raw().toBuffer()
+      )
+    );
+    let pixels = 0;
+    let reflection = 0;
+    for (let i = 0; i < mask.length; i += 1) {
+      if (mask[i] === 255) {
+        pixels += 1;
+        reflection += overlay[i];
+      }
+    }
+    expect(pixels).toBeGreaterThan(0);
+    // The other views average at most 8% white over the screen. Allow
+    // local highlights but keep the average below 10% after a re-render.
+    expect(reflection / (pixels * 255)).toBeLessThan(0.1);
   });
 
   it("keeps previews small, at the device's proportions", () => {

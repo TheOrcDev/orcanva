@@ -1,6 +1,7 @@
 import sharp from "sharp";
 
 import { isNonePaint } from "@/lib/document/color";
+import { cropToPixels, fullPhotoSize } from "@/lib/document/crop";
 import type { Rect, Size } from "@/lib/document/geometry";
 import type {
   Background,
@@ -32,6 +33,7 @@ import { artTransform, outlineReach } from "@/lib/graphics/draw";
 import { paletteColor } from "@/lib/graphics/paint";
 import { findDevice } from "@/lib/mockups/catalog";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
+import { deviceCrop } from "@/lib/mockups/device-box";
 import {
   UnreadablePictureError,
   mockupRasterSize,
@@ -463,9 +465,11 @@ const mockupSvg = (
   if (!drawn) {
     return `<rect width="${element.width}" height="${element.height}" fill="#e5e5e5"/>`;
   }
-  const sx = element.width / drawn.size.width;
-  const sy = element.height / drawn.size.height;
-  return `<use href="#${drawn.id}" transform="scale(${sx} ${sy})"/>`;
+  const device = findDevice(element.deviceId);
+  const crop = device ? deviceCrop(device) : null;
+  const area = cropToPixels(crop, drawn.size);
+  const view = `${area.x} ${area.y} ${area.width} ${area.height}`;
+  return `<svg width="${element.width}" height="${element.height}" viewBox="${view}" preserveAspectRatio="none" overflow="hidden"><use href="#${drawn.id}"/></svg>`;
 };
 
 const tableCellFill = (
@@ -696,7 +700,10 @@ const mockupJobs = (
         `${mockupLabel(element)}: its picture (asset ${element.assetId}) couldn't be read from storage, or is gone. Export again, or replace or remove the picture.`
       );
     }
-    const size = mockupRasterSize(device.size, element);
+    const size = mockupRasterSize(
+      device.size,
+      fullPhotoSize(element, deviceCrop(device))
+    );
     const key = JSON.stringify([device.id, element.assetId, element.crop]);
     const job = jobs.get(key);
     if (job) {

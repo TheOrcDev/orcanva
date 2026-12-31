@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { DeviceMockup } from "@/lib/mockups/catalog";
-import { paintMockup } from "@/lib/mockups/paint";
+import { paintMockup, createMockupPreview } from "@/lib/mockups/paint";
 import type { MockupSources } from "@/lib/mockups/render";
 import { isUndrawnMockup } from "@/lib/mockups/undrawn";
 
@@ -41,6 +41,22 @@ const painters = ({
 }) => ({ cpu: vi.fn(cpu), empty: vi.fn(), gpu: vi.fn(gpu) });
 
 describe("paintMockup", () => {
+  it("paints one shared preset preview per picture and crop, including an empty screen", () => {
+    const paint = vi.fn(() => "gpu" as const);
+    const crop = { height: 0.5, width: 0.6, x: 0.2, y: 0.1 };
+    for (const photo of [PHOTO, null]) {
+      const look = { ...sources(photo), crop: photo ? crop : null };
+      const preview = createMockupPreview(look, 200, target, paint);
+      const canvas = preview();
+      expect(preview()).toBe(canvas);
+      expect(paint).toHaveBeenLastCalledWith(canvas, look, {
+        height: 200,
+        width: 120,
+      });
+    }
+    expect(paint).toHaveBeenCalledTimes(2);
+  });
+
   it("draws on the GPU when it can", () => {
     const used = painters({});
     const canvas = target();

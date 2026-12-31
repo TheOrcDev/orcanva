@@ -14,7 +14,7 @@ export const PHOTO_EFFECTS_NAME = "photo-effects";
 export const TOOL_UI_NAME = "tool-ui";
 
 // Editor guidance drawn on the page itself, where page elements cover it
-// and the page clips it (an empty mockup's "Drop an image"); renders leave
+// and the page clips it (an empty mockup’s picture hint); renders leave
 // it out
 export const EDITOR_HINT_NAME = "editor-hint";
 

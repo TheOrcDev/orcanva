@@ -16,6 +16,7 @@ import {
 } from "@/lib/editor/document-ops";
 import { findDevice } from "@/lib/mockups/catalog";
 import type { DeviceMockup } from "@/lib/mockups/catalog";
+import { scalePhotoEffects } from "@/lib/photo-effects/geometry";
 
 // The size limits live with the document operations, which resize pages
 // too; the panels that size mockups take them from here
@@ -33,11 +34,10 @@ const findMockup = (
 };
 
 // The box a device takes at a given width, kept within the size limits
-const mockupSize = (device: DeviceMockup, width: number): Size =>
-  boundEvenSize({
-    height: (width * device.size.height) / device.size.width,
-    width,
-  });
+const mockupSize = (device: DeviceMockup, width: number): Size => {
+  const art = device.bounds ?? device.size;
+  return boundEvenSize({ height: (width * art.height) / art.width, width });
+};
 
 // Boxes turn about their top-left corner, so a turned box's centre isn't
 // its unturned one
@@ -127,27 +127,20 @@ export const switchDevice = (
     crop: mockup.assetId && photo ? mockupCoverCrop(photo, device) : null,
     deviceId: device.id,
     name: namedAfterDevice ? device.label : mockup.name,
+    tightBox: true,
   });
 };
 
-// Whether an image is mirrored, filtered or has effects (shadow, glow,
-// outline), which its mockup won't show, so the Mockups tab can say so
-// before the change
+// Only flips and filters are lost. Effects move to the device silhouette.
 export const mockupDropsLook = (image: ImageElement): boolean =>
-  image.flipX ||
-  image.flipY ||
-  image.filter !== null ||
-  image.shadow !== null ||
-  image.glow !== null ||
-  image.outline !== null;
+  image.flipX || image.flipY || image.filter !== null;
 
 // Turns an image into a mockup showing its picture: centred where the image
 // was, as wide as it (or as wide as the size limits allow), in its place in
 // the stack, with the whole picture covering the screen. The mockup keeps
 // the image's id, so whatever pointed at the image (the selection,
-// comments) points at the mockup. A mockup has no mirroring, filter or
-// effects, so the screen shows the picture as uploaded (see
-// `mockupDropsLook`). The crop is cover fit: the document doesn't hold the
+// comments) points at the mockup. The screen shows the original picture
+// without flips or filters. The crop is cover fit: the document doesn't hold the
 // picture's pixel size, and the image's box can't stand in for it, since an
 // image can be stretched to any shape. A locked image (or one that's gone,
 // or isn't an image) is left as it is: callers decide on the design as it
@@ -165,6 +158,7 @@ export const mockupFromImage = (
   const mockup: MockupElement = {
     ...size,
     ...originAround(centreOf(image), size, image.rotation),
+    ...scalePhotoEffects(image, size.width / image.width),
     assetId: image.assetId,
     crop: null,
     deviceId: device.id,
@@ -174,6 +168,7 @@ export const mockupFromImage = (
     name: device.label,
     opacity: image.opacity,
     rotation: image.rotation,
+    tightBox: true,
     type: "mockup",
     visible: image.visible,
   };
@@ -210,12 +205,14 @@ export const bakeMockupTransform = (
     MIN_ELEMENT_SIZE / element.width,
     MIN_ELEMENT_SIZE / element.height
   );
+  const size = boundEvenSize({
+    height: element.height * even,
+    width: element.width * even,
+  });
   return {
     ...element,
-    ...boundEvenSize({
-      height: element.height * even,
-      width: element.width * even,
-    }),
+    ...size,
+    ...scalePhotoEffects(element, size.width / element.width),
     rotation: normalizeRotation(transform.rotation),
     x: transform.x,
     y: transform.y,

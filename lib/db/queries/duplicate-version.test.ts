@@ -78,9 +78,26 @@ describe("duplicateDesignForViewer", () => {
     expect(await versionOf(id)).toBe(1);
   });
 
+  it("keeps a copy of padded mockups compatible with version 3", async () => {
+    await insertElement(
+      { ...createMockupElement(PAGE, TEST_PHONE), tightBox: undefined },
+      "padded"
+    );
+    const { id } = await duplicateDesignForViewer({
+      sourceId: SOURCE,
+      viewerId: VIEWER,
+    });
+    expect(await versionOf(id)).toBe(3);
+  });
+
   // The source row says 1, as it did when it was read, but a mockup is
   // among the rows the copy gets
   it("gives a copy holding a mockup the mockups version", async () => {
+    // Exercise the handler's own version check independently of the
+    // database fallback for older deployments.
+    await db.exec(
+      "ALTER TABLE design_elements DISABLE TRIGGER require_tight_mockup_version"
+    );
     await insertElement(createMockupElement(PAGE, TEST_PHONE), "mockup");
     const { id } = await duplicateDesignForViewer({
       sourceId: SOURCE,

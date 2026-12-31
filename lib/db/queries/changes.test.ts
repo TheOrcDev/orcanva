@@ -77,7 +77,10 @@ const elementIds = async () => {
 
 beforeEach(async () => {
   db = await migratedDatabase();
+  // Test the save statement on its own. The fallback for retained servers
+  // has separate coverage in mockup-version.test.ts.
   await db.exec(`
+    ALTER TABLE design_elements DISABLE TRIGGER require_tight_mockup_version;
     INSERT INTO designs (id, name, width, height, background, version, visibility)
     VALUES ('${DESIGN}', 'Design', 800, 800, '{"type":"solid","color":"#ffffff"}', 1, 'public');
     INSERT INTO design_pages (design_id, id, position, background)
@@ -106,6 +109,100 @@ describe("changesStatement and document versions", () => {
   it("raises a design to the mockups version when a mockup is written", async () => {
     await save(CURRENT, { writes: [write(mockup, "a0")] });
     expect(await versionOf()).toBe(MOCKUPS_VERSION);
+  });
+
+  it("keeps padded writes editable by version 3 until tight geometry arrives", async () => {
+    const padded = { ...mockup, tightBox: undefined };
+    const writes = [write(padded, "a0")];
+    expect(await save(3, { writes })).toMatchObject({
+      found: 1,
+      outdated: false,
+    });
+    expect(await versionOf()).toBe(3);
+    expect(await save(3, { writes })).toMatchObject({
+      found: 1,
+      outdated: false,
+    });
+    expect(await save(2, { writes })).toMatchObject({
+      found: 0,
+      outdated: true,
+    });
+    await save(CURRENT, {
+      writes: [write(padded, "a0"), write({ ...mockup, id: "tight" }, "a1")],
+    });
+    expect(await versionOf()).toBe(CURRENT);
+    expect(await save(3, { writes })).toMatchObject({
+      found: 0,
+      outdated: true,
+    });
+  });
+
+  it("ignores missing rows and missing pages when choosing the minimum editor version", async () => {
+    const padded = { ...mockup, tightBox: undefined };
+    await save(3, { writes: [write(padded, "a0")] });
+    const stale = {
+      ...write({ ...mockup, id: "gone" }, "a1"),
+      mode: "update" as const,
+    };
+    const orphan = {
+      ...write({ ...mockup, id: "orphan" }, "a2"),
+      pageId: "deleted-page",
+    };
+    await save(CURRENT, { writes: [stale, orphan] });
+    expect(await elementIds()).toEqual([mockup.id]);
+    expect(await versionOf()).toBe(3);
+    expect(await save(3, { writes: [write(padded, "a0")] })).toMatchObject({
+      found: 1,
+      outdated: false,
+    });
+    await save(CURRENT, {
+      writes: [{ ...write(mockup, "a0"), mode: "update" }],
+    });
+    expect(await versionOf()).toBe(CURRENT);
+  });
+
+  it("rejects both creates and updates from a stale writer", async () => {
+    await save(CURRENT, { writes: [write(mockup, "a0")] });
+    expect(
+      await save(3, {
+        writes: [
+          {
+            ...write({ ...mockup, tightBox: undefined }, "a0"),
+            mode: "update",
+          },
+          write(rect, "a1"),
+        ],
+      })
+    ).toMatchObject({ found: 0, outdated: true });
+    expect(await elementIds()).toEqual([mockup.id]);
+    const row = await db.query<{ tight: boolean }>(
+      "SELECT (data->>'tightBox')::boolean AS tight FROM design_elements"
+    );
+    expect(row.rows[0]?.tight).toBe(true);
+  });
+
+  it("allows a mockup on a page created in the same batch", async () => {
+    const page = {
+      background: { color: "#ffffff", type: "solid" as const },
+      id: "new-page",
+      mode: "create" as const,
+      position: "a1",
+    };
+    await save(CURRENT, {
+      pages: [page],
+      writes: [{ ...write(mockup, "a0"), pageId: page.id }],
+    });
+    expect(await elementIds()).toEqual([mockup.id]);
+    expect(await versionOf()).toBe(CURRENT);
+  });
+
+  it("refuses a version 3 editor after tight geometry is saved", async () => {
+    await save(CURRENT, { writes: [write(mockup, "a0")] });
+    expect(await save(3, { deletes: [mockup.id] })).toMatchObject({
+      found: 0,
+      outdated: true,
+    });
+    expect(await elementIds()).toEqual([mockup.id]);
   });
 
   it("refuses a batch from older code once the design holds a mockup", async () => {
@@ -158,8 +255,12 @@ describe("changesStatement under concurrent writes", () => {
 
   it("updates the design only through the locked row", () => {
     expect(text).toMatch(
-      /WHERE id IN \(SELECT id FROM locked WHERE version <= \$\d+\)\s+RETURNING/u
+      /writable AS \(\s*SELECT id FROM locked WHERE version <= \$\d+\s*\)/u
     );
+    expect(text).toMatch(
+      /WHERE id IN \(SELECT id FROM writable\)\s+RETURNING/u
+    );
+    expect(text.match(/FROM placed, writable AS design/gu)).toHaveLength(2);
   });
 
   it("says outdated from the locked row, not the statement's snapshot", () => {

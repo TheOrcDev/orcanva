@@ -9,7 +9,11 @@ import {
 import { TEST_PHONE } from "@/lib/document/mockup-test-devices";
 import type { DesignDocument, DesignElement } from "@/lib/document/schema";
 import { removeElements, updateElement } from "@/lib/editor/document-ops";
-import { fillTargetAtDrop, isFillTarget } from "@/lib/editor/photo-drop";
+import {
+  fillTargetAtDrop,
+  isFillTarget,
+  hoveredFrame,
+} from "@/lib/editor/photo-drop";
 
 const PAGE = { height: 720, width: 1280 };
 const PHOTO = {
@@ -32,11 +36,42 @@ const targets = [
   ["mockup", mockup],
 ] as const;
 
+it("a visible mockup blocks the frame below it during image drag", () => {
+  for (const locked of [false, true]) {
+    expect(
+      hoveredFrame(
+        pageWith(frame, { ...mockup, locked }, image),
+        image.id,
+        () => true
+      )
+    ).toBeNull();
+  }
+  expect(
+    hoveredFrame(
+      pageWith(frame, { ...mockup, visible: false }, image),
+      image.id,
+      () => true
+    )
+  ).toBe(frame.id);
+  expect(
+    hoveredFrame(pageWith(mockup, frame, image), image.id, () => true)
+  ).toBe(frame.id);
+  expect(
+    hoveredFrame(
+      pageWith(frame, mockup, image),
+      image.id,
+      (element) => element === frame
+    )
+  ).toBe(frame.id);
+});
+
 describe("fillTargetAtDrop", () => {
   for (const [kind, target] of targets) {
-    it(`fills a ${kind} that is still visible and unlocked`, () => {
+    it(`only allows frames as drop targets (over ${kind})`, () => {
       const doc = pageWith(target, image);
-      expect(fillTargetAtDrop(doc, target.id, image.id)).toBe(target);
+      expect(fillTargetAtDrop(doc, target.id, image.id)).toBe(
+        kind === "frame" ? frame : undefined
+      );
     });
 
     it(`moves the image instead when the ${kind} was locked during the drag`, () => {
@@ -59,10 +94,10 @@ describe("fillTargetAtDrop", () => {
     });
   }
 
-  it("fills a mockup whose device isn't in the catalog, as hovering does", () => {
+  it("ignores a mockup even if the device is unknown", () => {
     const unknown = { ...mockup, deviceId: "gone-phone" };
     const doc = pageWith(unknown, image);
-    expect(fillTargetAtDrop(doc, unknown.id, image.id)).toBe(unknown);
+    expect(fillTargetAtDrop(doc, unknown.id, image.id)).toBeUndefined();
   });
 
   it("has nothing to fill without a hovered target", () => {
@@ -80,9 +115,9 @@ describe("fillTargetAtDrop", () => {
 });
 
 describe("isFillTarget", () => {
-  it("takes visible, unlocked frames and mockups only", () => {
+  it("only highlights visible, unlocked frames", () => {
     expect(isFillTarget(frame, image.id)).toBe(true);
-    expect(isFillTarget(mockup, image.id)).toBe(true);
+    expect(isFillTarget(mockup, image.id)).toBe(false);
     expect(isFillTarget({ ...frame, locked: true }, image.id)).toBe(false);
     expect(isFillTarget({ ...mockup, visible: false }, image.id)).toBe(false);
     expect(isFillTarget(image, "someone-else")).toBe(false);

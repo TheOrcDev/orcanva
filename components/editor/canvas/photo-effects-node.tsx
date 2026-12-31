@@ -10,7 +10,7 @@ import type {
   EffectBitmap,
   PhotoEffectBitmaps,
 } from "@/hooks/use-photo-effects";
-import type { PhotoElement } from "@/lib/document/schema";
+import type { EffectElement } from "@/lib/document/schema";
 import {
   LIVE_CROP_ATTR,
   PHOTO_EFFECTS_NAME,
@@ -81,12 +81,21 @@ const drawPhotoEffects = (context: Konva.Context, shape: Konva.Shape) => {
 // A photo's outline, glow and shadow, drawn behind it from bitmaps made off
 // screen. The shape is the size of the box, so handles, snapping and the
 // click area stay on the box; it doesn't listen, and draws beyond itself.
-export const PhotoEffectsNode = ({ element }: { element: PhotoElement }) => {
+export const PhotoEffectsNode = ({
+  element,
+  deviceBase,
+}: {
+  element: EffectElement;
+  deviceBase?: ImageBitmap;
+}) => {
   const shapeRef = useRef<Konva.Shape>(null);
-  const cropping = useEditor((state) => state.cropTargetId === element.id);
+  // Adjusting a mockup's screen leaves the device silhouette unchanged.
+  const cropping = useEditor(
+    (state) => element.type !== "mockup" && state.cropTargetId === element.id
+  );
   const clipKey = JSON.stringify(photoClip(element));
   const clip = useMemo(() => JSON.parse(clipKey) as PhotoClip, [clipKey]);
-  usePhotoEffects(shapeRef, element, clip, !cropping);
+  usePhotoEffects(shapeRef, element, clip, !cropping, deviceBase);
   const offsetX = element.shadow?.offsetX ?? 0;
   const offsetY = element.shadow?.offsetY ?? 0;
   const shadowOffset = useMemo(

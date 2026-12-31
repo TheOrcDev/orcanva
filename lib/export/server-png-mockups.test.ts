@@ -30,7 +30,13 @@ const phone = (id: string): DeviceMockup => ({
 });
 const PHONE = phone("small-phone");
 const OTHER = phone("other-phone");
-const DEVICES = new Map([PHONE, OTHER].map((device) => [device.id, device]));
+const PADDED = {
+  ...phone("padded"),
+  bounds: { height: 90, width: 48, x: 5, y: 4 },
+};
+const DEVICES = new Map(
+  [PHONE, OTHER, PADDED].map((device) => [device.id, device])
+);
 
 vi.mock("@/lib/mockups/catalog", () => ({
   findDevice: (id: string) => DEVICES.get(id),
@@ -95,7 +101,7 @@ const solid = (size: { width: number; height: number }, rgba: number[]) =>
 const deviceFiles = async () =>
   new Map<string, Buffer>(
     await Promise.all(
-      [PHONE, OTHER].flatMap((device) =>
+      [PHONE, OTHER, PADDED].flatMap((device) =>
         (
           [
             [device.base, [0, 0, 0, 255]],
@@ -179,6 +185,39 @@ beforeEach(() => {
 });
 
 describe("renderPagePng's mockups", () => {
+  it.each([1, 0.5])(
+    "draws only the device pixels at scale %s",
+    async (scale) => {
+      const document = createDocument(PAGE);
+      const element = createMockupElement(PAGE, PADDED);
+      const files = await deviceFiles();
+      files.set(
+        PADDED.base,
+        await sharp(await solid(PADDED.bounds, [0, 0, 0, 255]))
+          .extend({
+            background: "#00000000",
+            bottom: 6,
+            left: 5,
+            right: 7,
+            top: 4,
+          })
+          .png()
+          .toBuffer()
+      );
+      const { read } = countingReader(files);
+      const width = PADDED.bounds.width * scale;
+      const height = PADDED.bounds.height * scale;
+      document.elements = [{ ...element, height, width, x: 30, y: 30 }];
+      const png = await renderPagePng(document, new Map(), read);
+      expect(await pixelAt(png, 28, 44)).toEqual([255, 255, 255]);
+      // Downsampling blends the first pixels at the bezel with the margin.
+      const topLeft = await pixelAt(png, 31, 31);
+      const bottomRight = await pixelAt(png, 30 + width - 2, 30 + height - 2);
+      expect(Math.max(...topLeft, ...bottomRight)).toBeLessThan(12);
+      expect(await pixelAt(png, 30 + width + 1, 44)).toEqual([255, 255, 255]);
+    }
+  );
+
   it("reads a device's files once and draws identical mockups once", async () => {
     const document = createDocument(PAGE);
     document.elements = mockupRow(8, PHONE, 60);

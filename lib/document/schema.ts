@@ -1,11 +1,15 @@
 import { z } from "zod";
 
+import { trimLegacyMockup } from "@/lib/mockups/device-box";
+
 // 2: designs have pages (plan 10). The elements and each page's document
 // are as in 1, so 1 upgrades as it is (lib/document/migrate.ts).
 // 3: mockup elements. Nothing else changed, so 2 upgrades as it is; a
 // design's version says whether code from before mockups may still edit it
-// (MOCKUPS_VERSION in lib/document/pages.ts).
-export const DOCUMENT_VERSION = 3;
+// (PADDED_MOCKUPS_VERSION in lib/document/pages.ts).
+// 4: mockup boxes now describe visible art. A row carries its own marker
+// because a design can have both padded and tight boxes.
+export const DOCUMENT_VERSION = 4;
 export const MIN_CANVAS_SIZE = 16;
 export const MAX_CANVAS_SIZE = 4096;
 // Per design, across all its pages
@@ -183,12 +187,17 @@ export const frameElementSchema = z.object({
 // keeps the element (it draws a placeholder).
 export const mockupElementSchema = z.object({
   ...baseElement,
+  ...photoEffectFields,
   // The picture on the screen; null = empty
   assetId: z.uuid().nullable(),
   // The part of the picture on the screen; null = cover fit
   crop: imageCropSchema.nullable().default(null),
   deviceId: z.string().min(1).max(64),
   height: length,
+  // Comments on migrated elements stay in their original coordinate system.
+  legacyAnchorDeviceId: z.string().min(1).max(64).optional(),
+  // Older rows describe the whole padded layer, even when stretched.
+  tightBox: z.literal(true).optional(),
   type: z.literal("mockup"),
   width: length,
 });
@@ -486,6 +495,7 @@ export type FrameElement = z.infer<typeof frameElementSchema>;
 export type MockupElement = z.infer<typeof mockupElementSchema>;
 // Elements that show a photo
 export type PhotoElement = ImageElement | FrameElement;
+export type EffectElement = PhotoElement | MockupElement;
 export type PhotoEffects = Pick<PhotoElement, "glow" | "outline" | "shadow">;
 export type TextElement = z.infer<typeof textElementSchema>;
 export type TextAlign = z.infer<typeof textAlignSchema>;
@@ -530,5 +540,9 @@ export const keepUnknownFields = (
 // Validates an element, keeping fields this version doesn't know
 export const parseElement = (raw: unknown): DesignElement | null => {
   const parsed = elementSchema.safeParse(raw);
-  return parsed.success ? keepUnknownFields(raw, parsed.data) : null;
+  if (!parsed.success) {
+    return null;
+  }
+  const element = keepUnknownFields(raw, parsed.data);
+  return element.type === "mockup" ? trimLegacyMockup(element) : element;
 };

@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { TEST_PHONE } from "@/lib/document/mockup-test-devices";
+import { DEVICES } from "@/lib/mockups/catalog";
 import { screenHomography } from "@/lib/mockups/homography";
 import { panCrop, zoomCropAt } from "@/lib/mockups/placement";
 import {
   devicePixel,
   isOnScreenUv,
   screenCentre,
+  screenHintLayout,
   screenQuad,
   screenUv,
   shownCrop,
@@ -27,6 +29,49 @@ const ANGLED = {
 } as const;
 
 describe("screen points", () => {
+  it("fits both lines of the picture hint inside tilted screens", () => {
+    for (const device of DEVICES) {
+      const box = device.bounds ?? device.size;
+      const { inverse } = screenHomography(device.corners);
+      const hint = screenHintLayout(device, box);
+      expect(hint.fontSize).toBeGreaterThan(0);
+      for (const x of [hint.x, hint.x + hint.width]) {
+        for (const y of [hint.y, hint.y + hint.height]) {
+          expect(
+            isOnScreenUv(screenUv(device, inverse, box, { x, y })),
+            device.id
+          ).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("keeps the adjustment polygon inside each visible device", () => {
+    for (const device of DEVICES) {
+      const box = device.bounds ?? device.size;
+      for (const point of screenQuad(device, box)) {
+        expect(point.x).toBeGreaterThanOrEqual(0);
+        expect(point.x).toBeLessThanOrEqual(box.width);
+        expect(point.y).toBeGreaterThanOrEqual(0);
+        expect(point.y).toBeLessThanOrEqual(box.height);
+      }
+    }
+  });
+  it("locates a screen relative to a tight, off-centre device box", () => {
+    const device = {
+      ...TEST_PHONE,
+      bounds: { height: 920, width: 520, x: 60, y: 30 },
+    };
+    const box = { height: 460, width: 260 };
+    const { forward, inverse } = screenHomography(device.corners);
+    expect(screenQuad(device, box)[0]).toEqual({ x: 20, y: 35 });
+    expect(screenCentre(device, forward, box)).toEqual({ x: 120, y: 235 });
+    expect(screenUv(device, inverse, box, { x: 120, y: 235 })).toEqual({
+      x: 0.5,
+      y: 0.5,
+    });
+  });
+
   it("scales a point in the box to device pixels", () => {
     expect(devicePixel(TEST_PHONE, BOX, { x: 150, y: 250 })).toEqual({
       x: 300,

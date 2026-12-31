@@ -63,7 +63,7 @@ describe("arrivingHandoff", () => {
     expect(await arriving(path, store)).toBeNull();
   });
 
-  it("places an empty mockup for a stash with only the device", async () => {
+  it("opens a stash made with the retired laptop on the original device", async () => {
     const { store } = memoryStore();
     await stashMockup(
       TOKEN,

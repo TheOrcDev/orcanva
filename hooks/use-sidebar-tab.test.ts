@@ -1,16 +1,44 @@
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 import {
   endPictureTarget,
   getPictureTarget,
   requestSidebarTab,
   syncPictureTarget,
+  usePictureTarget,
+  useSidebarRequest,
 } from "@/hooks/use-sidebar-tab";
+
+// Exercise the client subscriptions, including their unmount callbacks.
+// Server rendering always returns a null picture target.
+const { cleanups } = vi.hoisted(() => ({ cleanups: [] as (() => void)[] }));
+vi.mock("react", () => ({
+  useSyncExternalStore: (
+    subscribe: (listener: () => void) => () => void,
+    read: () => unknown
+  ) => {
+    cleanups.push(subscribe(() => {}));
+    return read();
+  },
+}));
 
 const isMockup = () => true;
 
 beforeEach(() => {
   endPictureTarget();
+});
+
+it("ends a pick when leaving the editor or switching layouts, not when a picture control unmounts", () => {
+  useSidebarRequest();
+  requestSidebarTab("uploads", "mockup-1");
+  expect(usePictureTarget()).toBe("mockup-1");
+
+  // Hiding the Add picture control must leave the new pick intact.
+  cleanups.pop()?.();
+  expect(getPictureTarget()).toBe("mockup-1");
+  // Back navigation or a layout change removes the sidebar or mobile bar.
+  cleanups.pop()?.();
+  expect(getPictureTarget()).toBeNull();
 });
 
 it("ends a mockup's picture target when the sidebar leaves Uploads, so opening it again adds pictures", () => {

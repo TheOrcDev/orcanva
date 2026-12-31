@@ -81,7 +81,7 @@ const storeWith = (element: DesignElement) => {
 const file = new File(["x"], "photo.png", { type: "image/png" });
 
 describe("uploads dropped on a target", () => {
-  it("fill the mockup they were dropped on when they finish", async () => {
+  it("fill a mockup explicitly targeted from the panel", async () => {
     const mockup = createMockupElement(PAGE, TEST_PHONE);
     const store = storeWith(mockup);
     const failures = await uploadImagesToCanvas(
@@ -101,6 +101,16 @@ describe("uploads dropped on a target", () => {
       type: "mockup",
     });
     expect(store.getState().selectedIds).toEqual([mockup.id]);
+  });
+
+  it("keeps a file dropped over a mockup as a separate image", async () => {
+    const mockup = createMockupElement(PAGE, TEST_PHONE);
+    const store = storeWith(mockup);
+    await uploadImagesToCanvas(store, [file], { x: 100, y: 100 }, mockup.id);
+    expect(selectDocument(store.getState()).elements).toMatchObject([
+      { assetId: null, id: mockup.id },
+      { assetId: ASSET.id, type: "image" },
+    ]);
   });
 
   it("still fill frames", async () => {
@@ -161,6 +171,16 @@ const elementsOn = (store: EditorStoreApi, pageId: string) =>
   store.getState().pages.find((page) => page.id === pageId)?.doc.document
     .elements ?? [];
 
+const uploadFromPanelWhile = async (
+  store: EditorStoreApi,
+  targetId: string,
+  meanwhile: () => void
+) => {
+  const upload = uploadImagesToCanvas(store, [file], undefined, targetId);
+  meanwhile();
+  expect(await upload).toEqual([]);
+};
+
 // Drops the file on `targetId`, runs `meanwhile` while it uploads, then
 // waits for the upload to finish
 const dropWhile = async (
@@ -179,10 +199,10 @@ const dropWhile = async (
 };
 
 describe("uploads finishing after the viewer or the target moved on", () => {
-  it("fill a mockup on the page they were dropped on after the viewer moved to another", async () => {
+  it("fill a mockup on the page the panel targeted after the viewer moved to another", async () => {
     const mockup = createMockupElement(PAGE, TEST_PHONE);
     const store = twoPagesWith(mockup);
-    await dropWhile(store, mockup.id, () =>
+    await uploadFromPanelWhile(store, mockup.id, () =>
       store.getState().setActivePage("p2")
     );
     expect(elementsOn(store, "d")).toMatchObject([
@@ -226,7 +246,7 @@ describe("uploads finishing after the viewer or the target moved on", () => {
   it("leave a picture someone put on the mockup meanwhile, and add a mockup of their own", async () => {
     const mockup = createMockupElement(PAGE, TEST_PHONE);
     const store = twoPagesWith(mockup);
-    await dropWhile(store, mockup.id, () =>
+    await uploadFromPanelWhile(store, mockup.id, () =>
       store
         .getState()
         .change((doc) =>
@@ -250,7 +270,7 @@ describe("uploads finishing after the viewer or the target moved on", () => {
   it("leave a mockup someone locked meanwhile", async () => {
     const mockup = createMockupElement(PAGE, TEST_PHONE);
     const store = twoPagesWith(mockup);
-    await dropWhile(store, mockup.id, () =>
+    await uploadFromPanelWhile(store, mockup.id, () =>
       store
         .getState()
         .change((doc) => updateElement(doc, mockup.id, { locked: true }))
@@ -265,7 +285,7 @@ describe("uploads finishing after the viewer or the target moved on", () => {
   it("leave a mockup switched to another device meanwhile", async () => {
     const mockup = createMockupElement(PAGE, TEST_PHONE);
     const store = twoPagesWith(mockup);
-    await dropWhile(store, mockup.id, () =>
+    await uploadFromPanelWhile(store, mockup.id, () =>
       store
         .getState()
         .change((doc) =>
@@ -281,7 +301,7 @@ describe("uploads finishing after the viewer or the target moved on", () => {
   it("put a mockup deleted meanwhile back as a new one, on its page", async () => {
     const mockup = createMockupElement(PAGE, TEST_PHONE);
     const store = twoPagesWith(mockup);
-    await dropWhile(store, mockup.id, () => {
+    await uploadFromPanelWhile(store, mockup.id, () => {
       store.getState().change((doc) => removeElements(doc, [mockup.id]));
       store.getState().setActivePage("p2");
     });
@@ -308,7 +328,7 @@ describe("uploads finishing after the viewer or the target moved on", () => {
   it("still replace the picture on a mockup no one changed", async () => {
     const mockup = createMockupElement(PAGE, TEST_PHONE, OTHER_ASSET.id);
     const store = twoPagesWith(mockup);
-    await dropWhile(store, mockup.id, () => null);
+    await uploadFromPanelWhile(store, mockup.id, () => null);
     expect(elementsOn(store, "d")).toMatchObject([
       { assetId: ASSET.id, id: mockup.id },
     ]);
@@ -319,7 +339,9 @@ describe("uploads finishing after the viewer or the target moved on", () => {
     const store = twoPagesWith(createFrameElement(PAGE));
     store.getState().setActivePage("p2");
     store.getState().change((doc) => insertElement(doc, mockup));
-    await dropWhile(store, mockup.id, () => store.getState().deletePage("p2"));
+    await uploadFromPanelWhile(store, mockup.id, () =>
+      store.getState().deletePage("p2")
+    );
     expect(store.getState().activePageId).toBe("d");
     expect(elementsOn(store, "d")).toMatchObject([
       { type: "frame" },
@@ -339,7 +361,7 @@ describe("uploads finishing after the target was reframed", () => {
       OTHER_ASSET
     );
     const store = twoPagesWith(mockup);
-    await dropWhile(store, mockup.id, () =>
+    await uploadFromPanelWhile(store, mockup.id, () =>
       store.getState().change((doc) => setMockupCrop(doc, mockup.id, REFRAMED))
     );
     expect(elementsOn(store, "d")).toMatchObject([
@@ -412,7 +434,7 @@ describe("uploads for the mockup being adjusted", () => {
     const store = twoPagesWith(mockup);
     store.getState().startCrop(mockup.id);
     store.getState().change((doc) => setMockupCrop(doc, mockup.id, REFRAMED));
-    await dropWhile(store, mockup.id, () => null);
+    await uploadFromPanelWhile(store, mockup.id, () => null);
     expect(store.getState().cropTargetId).toBeNull();
     // Filled in place, not a second mockup beside it
     expect(elementsOn(store, "d")).toMatchObject([
@@ -424,7 +446,9 @@ describe("uploads for the mockup being adjusted", () => {
 describe("uploads finishing while something else is being adjusted", () => {
   it("keep their picture when the adjustment is cancelled", async () => {
     const { cropped, store, target } = twoMockups();
-    await dropWhile(store, target.id, () => adjust(store, cropped.id));
+    await uploadFromPanelWhile(store, target.id, () =>
+      adjust(store, cropped.id)
+    );
     expect(shownOn(store, "d", target.id)).toMatchObject({
       assetId: ASSET.id,
     });
@@ -446,7 +470,9 @@ describe("uploads finishing while something else is being adjusted", () => {
 
   it("are undone apart from a kept adjustment", async () => {
     const { cropped, store, target } = twoMockups();
-    await dropWhile(store, target.id, () => adjust(store, cropped.id));
+    await uploadFromPanelWhile(store, target.id, () =>
+      adjust(store, cropped.id)
+    );
     store.getState().finishCrop(true);
     store.getState().undo();
     expect(shownOn(store, "d", cropped.id)).toMatchObject({
@@ -474,7 +500,7 @@ describe("uploads finishing while something else is being adjusted", () => {
       OTHER_ASSET
     );
     const store = twoPagesWith(target);
-    await dropWhile(store, target.id, () => {
+    await uploadFromPanelWhile(store, target.id, () => {
       store.getState().setActivePage("p2");
       store.getState().change((doc) => insertElement(doc, cropped));
       adjust(store, cropped.id);
@@ -491,7 +517,7 @@ describe("uploads finishing while something else is being adjusted", () => {
   it("leave a target that's part of a change still under way", async () => {
     const { store, target } = twoMockups();
     // A drag of the target, cancelled after the upload lands
-    await dropWhile(store, target.id, () => {
+    await uploadFromPanelWhile(store, target.id, () => {
       store.getState().begin();
       store
         .getState()

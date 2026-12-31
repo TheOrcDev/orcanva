@@ -2,7 +2,11 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import { FIRST_PAGE_POSITION } from "@/lib/document/pages";
+import {
+  FIRST_PAGE_POSITION,
+  MOCKUPS_VERSION,
+  PADDED_MOCKUPS_VERSION,
+} from "@/lib/document/pages";
 
 // What a design without a stored background shows (see migrateDocument)
 export const WHITE_BACKGROUND = JSON.stringify({
@@ -13,6 +17,14 @@ export const WHITE_BACKGROUND = JSON.stringify({
 // Page order in SQL: code-unit order of the fractional keys, then the id,
 // as comparePositioned sorts them in the browser
 export const PAGE_ORDER = sql.raw(`position COLLATE "C", id COLLATE "C"`);
+
+// SQL counterpart of documentVersionFor for a stored element. Used by
+// saves and copies so both promote a design only for rows they wrote.
+export const elementVersion = (data: SQL): SQL => sql`CASE
+  WHEN ${data}->>'type' = 'mockup' THEN
+    CASE WHEN ${data}->>'tightBox' = 'true'
+      THEN ${MOCKUPS_VERSION}::int ELSE ${PADDED_MOCKUPS_VERSION}::int END
+  ELSE 1 END`;
 
 // A design's pages (id, position, background) as a statement sees them:
 // its rows in design_pages, or, for a design that has none (code from

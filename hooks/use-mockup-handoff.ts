@@ -52,7 +52,7 @@ const fillFromHandoff = async (
       description:
         error instanceof UploadError
           ? error.message
-          : "Drop it on the mockup to try again.",
+          : "Choose Add picture on the mockup to try again.",
       title: "Could not add your picture",
       type: "error",
     });

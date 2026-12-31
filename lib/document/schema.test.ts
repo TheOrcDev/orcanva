@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { anchorFor, pinPoint } from "@/lib/comments/anchor";
 import {
   createBoxElement,
   createDocument,
@@ -21,7 +22,7 @@ import {
   parseElement,
 } from "@/lib/document/schema";
 import { BUILTIN_GRAPHICS } from "@/lib/graphics/builtin";
-import { DEVICES } from "@/lib/mockups/catalog";
+import { DEVICES, DEFAULT_DEVICE } from "@/lib/mockups/catalog";
 
 const PAGE = { height: 720, width: 1280 };
 const ASSET = {
@@ -181,6 +182,95 @@ describe("design document schema", () => {
     expect(() => elementSchema.parse({ ...mockup, deviceId: "" })).toThrow();
   });
 
+  it("trims a rotated old mockup on read without moving the visible artwork or trimming it twice", () => {
+    const device = DEFAULT_DEVICE;
+    const { bounds } = device;
+    if (!bounds) {
+      throw new Error("Missing device bounds");
+    }
+    const old = {
+      ...createMockupElement(PAGE, device),
+      glow: undefined,
+      height: device.size.height / 2,
+      outline: undefined,
+      rotation: 90,
+      shadow: undefined,
+      tightBox: undefined,
+      width: device.size.width / 2,
+      x: 700,
+      y: 20,
+    };
+    const parsed = parseElement(old);
+    expect(parsed).toMatchObject({
+      glow: null,
+      height: bounds.height / 2,
+      outline: null,
+      shadow: null,
+      type: "mockup",
+      width: bounds.width / 2,
+    });
+    expect(parsed?.x).toBeCloseTo(700 - bounds.y / 2);
+    expect(parsed?.y).toBeCloseTo(20 + bounds.x / 2);
+    expect(parseElement(parsed)).toEqual(parsed);
+  });
+
+  it("keeps a tight box resized to the old layer proportions", () => {
+    const saved = {
+      ...createMockupElement(PAGE, DEFAULT_DEVICE),
+      height: 800,
+      width: 600,
+    };
+    expect(parseElement(saved)).toEqual(saved);
+  });
+
+  it("trims a stretched legacy box once and preserves existing and new pins", () => {
+    const old = {
+      ...createMockupElement(PAGE, DEFAULT_DEVICE),
+      height: 800,
+      rotation: 30,
+      tightBox: undefined,
+      width: 500,
+    };
+    const point = { x: old.x + 50, y: old.y + 200 };
+    const anchor = anchorFor(old, point);
+    const trimmed = parseElement(old);
+    if (!anchor || trimmed?.type !== "mockup") {
+      throw new Error("Missing anchor or mockup");
+    }
+    expect(trimmed.width).toBeCloseTo(247.5);
+    const fresh = anchorFor(trimmed, point);
+    expect(fresh).not.toBeNull();
+    for (const pin of [anchor, fresh ?? anchor]) {
+      const placed = pinPoint(
+        { ...pin, ...point },
+        parseElement(trimmed) ?? undefined
+      );
+      expect(placed.x).toBeCloseTo(point.x);
+      expect(placed.y).toBeCloseTo(point.y);
+    }
+  });
+
+  it("preserves a pin on a rotated version 3 phone", () => {
+    const old = {
+      ...createMockupElement(PAGE, DEFAULT_DEVICE),
+      height: 800,
+      rotation: 90,
+      tightBox: undefined,
+      width: 600,
+    };
+    const point = { x: old.x - 200, y: old.y + 180 };
+    const anchor = anchorFor(old, point);
+    if (!anchor) {
+      throw new Error("Missing anchor");
+    }
+    const placed = pinPoint(
+      { ...anchor, ...point },
+      parseElement(old) ?? undefined
+    );
+    expect(placed.x).toBeCloseTo(point.x);
+    expect(placed.y).toBeCloseTo(point.y);
+  });
+
   it("reads a mockup saved without a crop as cover fit", () => {
     const { crop, ...saved } = createMockupElement(PAGE, TEST_PHONE);
     expect(crop).toBeNull();
@@ -196,15 +286,16 @@ describe("design document schema", () => {
       if (mockup?.type !== "mockup") {
         throw new Error("The design should hold one mockup");
       }
-      // Centred, 90% of the page on its tighter side, at the art's aspect
-      expect(mockup.x * 2 + mockup.width).toBeCloseTo(document.width);
-      expect(mockup.y * 2 + mockup.height).toBeCloseTo(document.height);
-      expect(
-        Math.max(mockup.width / document.width, mockup.height / document.height)
-      ).toBeCloseTo(0.9);
-      expect(mockup.width / mockup.height).toBeCloseTo(
-        device.size.width / device.size.height
-      );
+      // The device fills the new design right to its edges.
+      const art = device.bounds ?? device.size;
+      expect(document.width).toBe(art.width);
+      expect(document.height).toBe(art.height);
+      expect(mockup).toMatchObject({
+        height: document.height,
+        width: document.width,
+        x: 0,
+        y: 0,
+      });
     }
   });
 
@@ -261,7 +352,7 @@ describe("migrateDocument", () => {
       ...document,
       version: DOCUMENT_VERSION,
     });
-    expect(DOCUMENT_VERSION).toBe(3);
+    expect(DOCUMENT_VERSION).toBe(4);
   });
 
   it("keeps fields newer code added to elements", () => {

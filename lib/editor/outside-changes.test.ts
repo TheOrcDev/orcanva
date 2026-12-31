@@ -75,7 +75,13 @@ describe("a picture from Uploads or a drop while a mockup's picture is adjusted"
   it("replaces the picture as an undo step of its own that Cancel keeps", () => {
     const { before, id, store } = adjusting();
 
-    fillAfterAdjusting(store, { id, type: "mockup" }, REPLACEMENT);
+    fillAfterAdjusting(
+      store,
+      { id, type: "mockup" },
+      REPLACEMENT,
+      undefined,
+      "panel"
+    );
     // Escape or the toolbar's Cancel: nothing left of the adjustment to
     // take back, and not the replacement
     store.getState().finishCrop(false);
@@ -191,11 +197,29 @@ describe("a picture from the library for a target that stopped taking it", () =>
     expect(store.getState().selectedIds).toEqual([frame.id]);
   });
 
-  it("reports a mockup that still takes it as filled", () => {
+  it("places a library drop separately over a filled, unlocked mockup", () => {
     const { id, store } = adjusting();
     expect(fillAfterAdjusting(store, { id, type: "mockup" }, REPLACEMENT)).toBe(
-      "filled"
+      "inserted"
     );
+    expect(mockupOf(store, id).assetId).toBe(PICTURE_ID);
+    expect(selectDocument(store.getState()).elements.at(-1)).toMatchObject({
+      assetId: REPLACEMENT.id,
+      type: "image",
+    });
+  });
+
+  it("reports a mockup that still takes a panel picture as filled", () => {
+    const { id, store } = adjusting();
+    expect(
+      fillAfterAdjusting(
+        store,
+        { id, type: "mockup" },
+        REPLACEMENT,
+        undefined,
+        "panel"
+      )
+    ).toBe("filled");
   });
 });
 

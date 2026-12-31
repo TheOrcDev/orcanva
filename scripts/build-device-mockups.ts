@@ -20,6 +20,7 @@ import path from "node:path";
 
 import sharp from "sharp";
 
+import type { Rgba } from "../lib/mockups/raster";
 import {
   composeMockup,
   fitPhotoToScreen,
@@ -54,6 +55,7 @@ interface CatalogEntry {
 
 // One entry of lib/mockups/devices.json, keys in the order they're written
 interface BuiltDevice {
+  bounds: { height: number; width: number; x: number; y: number };
   corners: RenderMetadata["corners"];
   id: string;
   kind: string;
@@ -107,6 +109,30 @@ const checkMetadata = (id: string, metadata: RenderMetadata) => {
   }
 };
 
+// Keep the standalone tool's composition. In designs the selection box
+// follows the visible device, including any hand holding it.
+const deviceBounds = ({ data, width, height }: Rgba) => {
+  let left = width;
+  let top = height;
+  let right = -1;
+  let bottom = -1;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (data[(y * width + x) * 4 + 3] === 0) {
+        continue;
+      }
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x);
+      bottom = Math.max(bottom, y);
+    }
+  }
+  if (right < left) {
+    throw new Error("The device layer is entirely transparent");
+  }
+  return { height: bottom - top + 1, width: right - left + 1, x: left, y: top };
+};
+
 const build = async ({ id, label }: CatalogEntry): Promise<BuiltDevice> => {
   const folder = path.join(RENDERS, id);
   const out = path.join(PUBLIC, id);
@@ -152,6 +178,7 @@ const build = async ({ id, label }: CatalogEntry): Promise<BuiltDevice> => {
   ]);
   process.stdout.write(`Built ${id}\n`);
   return {
+    bounds: deviceBounds(base),
     corners: metadata.corners,
     id,
     kind,

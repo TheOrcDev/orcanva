@@ -51,11 +51,13 @@ describe("documentVersionFor", () => {
     expect(documentVersionFor(3)).toBe(PAGES_VERSION);
   });
 
-  it("gives a design holding a mockup the mockups version", () => {
-    expect(documentVersionFor(1, [{ type: "rect" }, { type: "mockup" }])).toBe(
-      MOCKUPS_VERSION
-    );
-    expect(documentVersionFor(4, [{ type: "mockup" }])).toBe(MOCKUPS_VERSION);
+  it("requires version 4 only for tight mockup boxes", () => {
+    const padded = { type: "mockup" };
+    const tight = { ...padded, tightBox: true };
+    expect(documentVersionFor(1, [{ type: "rect" }, padded])).toBe(3);
+    expect(documentVersionFor(4, [padded])).toBe(3);
+    expect(documentVersionFor(1, [padded, tight])).toBe(MOCKUPS_VERSION);
+    expect(documentVersionFor(4, [tight, padded])).toBe(MOCKUPS_VERSION);
     expect(MOCKUPS_VERSION).toBeGreaterThan(PAGES_VERSION);
     expect(MOCKUPS_VERSION).toBe(DOCUMENT_VERSION);
   });

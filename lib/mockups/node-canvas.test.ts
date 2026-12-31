@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { DeviceMockup } from "@/lib/mockups/catalog";
 import { createCompositeCache } from "@/lib/mockups/composites";
-import { holdMockupComposite } from "@/lib/mockups/node-canvas";
+import {
+  finishCompositePaint,
+  holdMockupComposite,
+  showComposite,
+} from "@/lib/mockups/node-canvas";
 import type {
   CompositeNode,
   HeldComposite,
@@ -31,6 +35,7 @@ const konvaImage = () => {
   let shown: CanvasImageSource | undefined;
   const draw = vi.fn();
   const node = {
+    crop: vi.fn(),
     getLayer: () => ({ batchDraw: draw }),
     image: (canvas?: CanvasImageSource) => {
       if (canvas === undefined) {
@@ -48,6 +53,7 @@ const setup = () => {
     create: () => ({
       canvas: {} as HTMLCanvasElement,
       painted: false,
+      paintedCrop: null,
       size: { height: 0, width: 0 },
       sources: null,
       viewers: new Set(),
@@ -66,7 +72,12 @@ const setup = () => {
   // The frame: paints what was asked
   const paint = () => {
     for (const composite of painting.splice(0)) {
-      composite.painted = true;
+      composite.canvas.width = composite.size.width;
+      composite.canvas.height = composite.size.height;
+      if (!composite.sources) {
+        throw new Error("Missing sources");
+      }
+      finishCompositePaint(composite, composite.sources.device);
     }
   };
   return { deps, paint, waiting };
@@ -138,6 +149,43 @@ describe("holdMockupComposite", () => {
     paint();
     holdMockupComposite(held, node, look(PHONE, "none"), deps);
     expect(mockupNodeProblem(node)).toBe(null);
+  });
+
+  it("crops the canvas still on screen during a pending resize and after repaint", () => {
+    const { deps, paint } = setup();
+    const node = konvaImage();
+    const device = {
+      ...PHONE,
+      bounds: { height: 720, width: 240, x: 80, y: 40 },
+    };
+    const first = holdMockupComposite(
+      null,
+      node,
+      {
+        ...look(device, "ready", OLD_PHOTO),
+        size: { height: 400, width: 200 },
+      },
+      deps
+    );
+    paint();
+    const pending = holdMockupComposite(
+      first,
+      node,
+      look(device, "loading"),
+      deps
+    );
+    const half = { height: 360, width: 120, x: 40, y: 20 };
+    expect(node.crop).toHaveBeenLastCalledWith(half);
+    const next = holdMockupComposite(
+      pending,
+      node,
+      look(device, "ready", NEW_PHOTO),
+      deps
+    );
+    expect(node.crop).toHaveBeenLastCalledWith(half);
+    paint();
+    showComposite(node, next);
+    expect(node.crop).toHaveBeenLastCalledWith(device.bounds);
   });
 
   it("keeps the picture being replaced up, marked loading, and waits for the new one", () => {

@@ -333,6 +333,9 @@ const scaleElement = (
       });
       return {
         ...element,
+        ...(element.type === "mockup"
+          ? scalePhotoEffects(element, width / element.width)
+          : {}),
         height,
         width,
         x: (element.x + element.width / 2) * sx - width / 2,

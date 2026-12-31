@@ -42,6 +42,31 @@ pnpm storage:setup https://my.app   # or restrict uploads to specific origins
 
 Browsers upload straight to the private bucket with short-lived presigned URLs. If the bucket's CORS doesn't allow the page's origin, uploads fall back to going through the app (`PUT /api/assets/[id]/file`), so they work on any dev port. Images are read back through the same-origin `/api/storage/*` route, which keeps exports from being tainted.
 
+### Rolling out mockup version 4
+
+Migration `0019_tight_mockup_version` has to be in the database before version 4 code serves it. The version 3 app keeps working on the migrated database. While the migration runs, saves to elements wait and reads don't, so pick a quiet moment.
+
+**Vercel (production).** The build doesn't run migrations, and merging deploys at once:
+
+1. Before merging, check out the PR branch and run `pnpm db:migrate` with production's `DATABASE_URL`. To apply the SQL by hand instead, run the file and add its row to `drizzle.__drizzle_migrations` (the file's SHA-256 and its `when` from `drizzle/meta/_journal.json`) in one transaction.
+2. Check that the newest `created_at` in `drizzle.__drizzle_migrations` is `1798449555601`, then merge.
+
+Traffic doesn't need pausing. Once a design is saved as version 4, a tab still on version 3 can't save to it and asks for a reload.
+
+**Docker.** The new image applies the migration when it starts, unless `SKIP_MIGRATIONS=1` is set:
+
+- One container: replace it with the new image, without `SKIP_MIGRATIONS=1`.
+- Several on one database: stop the old containers, start one new container without `SKIP_MIGRATIONS=1`, and wait for `Migrations applied` in its log. Then start the others with `SKIP_MIGRATIONS=1`. An old container left running can't open designs saved as version 4.
+
+Restart local `pnpm mcp` servers from the updated checkout too: older ones can't read version 4 designs.
+
+**Going back.** Leave the migration in place. Version 3 code still opens version 3 designs, but a design saved as version 4 shows an error page until version 4 code is back or the design is converted. Prefer fixing forward. To convert, back up the database, put the version 3 code live, then in one transaction:
+
+1. In `design_elements` and in the snapshots in `design_versions.elements`, give every mockup with `tightBox: true` its padded box back. This is `trimLegacyMockup` (`lib/mockups/device-box.ts`) in reverse, using each device's `size` and `bounds` from `lib/mockups/devices.json`. Remove `tightBox` and `legacyAnchorDeviceId`.
+2. Only then set `designs.version` and `design_versions.doc_version` from 4 to 3. Lowering them without step 1 leaves mockups at the wrong size and place.
+
+Version 3 doesn't draw effects on mockups, and shows a placeholder for the views added in version 4. A version 4 tab left open can save the new format again, so check for `tightBox` rows later and repeat if needed.
+
 ### Accounts
 
 Sign-in uses [Neon Auth](https://neon.com/docs/auth/overview) (Managed Better Auth), with Google and email + password. Users live in the branch's own `neon_auth` schema. Enable it on the branch, add the app's domain, and copy the base URL into `NEON_AUTH_BASE_URL`:

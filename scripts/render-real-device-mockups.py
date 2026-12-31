@@ -133,6 +133,23 @@ def render(scene, path):
     scene.render.filepath = str(path)
     bpy.ops.render.render(write_still=True)
 
+# Camera location, horizontal field width and roll in degrees. Keep the
+# original reference views reproducible alongside the catalog views.
+VIEWS = {
+    'phone': {
+        'front': ((0, 0, .5), .11, 0),
+        'angle': ((.17, -.12, .5), .137, 0),
+        'side': ((-.52, -.17, .43), .132, -12),
+        'isometric': ((.29, -.48, .36), .145, 32),
+    },
+    'laptop': {
+        'front': ((0, -.65, .36), .46, 0),
+        'angle': ((.43, -.6, .35), .51, 0),
+        'left': ((-.52, -.52, .25), .49, 0),
+        'above': ((.10, -.47, .80), .65, 0),
+    },
+}
+
 metadata_path = OUTPUT/'metadata.json'
 metadata = json.loads(metadata_path.read_text()) if ONLY and metadata_path.exists() else {}
 for kind in ['phone','laptop']:
@@ -144,19 +161,22 @@ for kind in ['phone','laptop']:
     glass = screen.data.materials[0]
     holdout = special_material('Mask occluder','ShaderNodeHoldout')
     white = special_material('Screen mask','ShaderNodeEmission')
-    for angle in ['front','angle']:
+    for angle, (location, scale, roll) in VIEWS[kind].items():
         id = kind+'-'+angle
         if ONLY and ONLY != id: continue
         folder = OUTPUT/id
         folder.mkdir(exist_ok=True)
         if kind=='phone':
+            # The side camera sees the entire edge softbox in the glass.
+            # Move it off the reflection axis, restoring it for other views.
+            edge = scene.objects['Edge softbox']
+            edge.location = (.4, -.18 if angle == 'side' else .2, .4)
+            aim(edge, target)
             scene.render.resolution_x,scene.render.resolution_y = (1000,1600) if angle=='front' else (1200,1600)
-            scene.camera.location = (0,0,.5) if angle=='front' else (.17,-.12,.5)
-            scene.camera.data.ortho_scale = .11 if angle=='front' else .137
         else:
             scene.render.resolution_x,scene.render.resolution_y = 1600,1200
-            scene.camera.location = (0,-.65,.36) if angle=='front' else (.43,-.6,.35)
-            scene.camera.data.ortho_scale = .46 if angle=='front' else .51
+        scene.camera.location = location
+        scene.camera.data.ortho_scale = scale
         scene.render.resolution_percentage = 50 if PREVIEW else 100
         aim(scene.camera,target)
         if kind == 'phone':
@@ -164,6 +184,8 @@ for kind in ['phone','laptop']:
             right = direction.cross(Vector((0,1,0))).normalized()
             up = right.cross(direction).normalized()
             scene.camera.rotation_euler = Matrix((right,up,-direction)).transposed().to_euler()
+        if roll:
+            scene.camera.rotation_euler.rotate_axis('Z', math.radians(roll))
         bpy.context.view_layer.update()
         width = int(scene.render.resolution_x*scene.render.resolution_percentage/100)
         height = int(scene.render.resolution_y*scene.render.resolution_percentage/100)
